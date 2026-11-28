@@ -197,7 +197,6 @@
   color-scheme: light;
   color: var(--value-type-color, var(--muted-foreground));
   background-color: color-mix(in srgb, currentColor 12%, transparent);
-  font-size: inherit;
 }
 
 .dark .value-type-badge {

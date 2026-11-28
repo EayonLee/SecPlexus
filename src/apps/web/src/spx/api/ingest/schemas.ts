@@ -145,6 +145,7 @@ export type CreateInputResult = z.infer<typeof zCreateInputResult>;
 
 // zSampleResult 是样本验证结果：编译是否通过、命中数与失败明细。
 export const zSampleResult = z.object({
+  verified: z.boolean(),
   compiled: z.boolean(),
   total: z.number(),
   matched: z.number(),

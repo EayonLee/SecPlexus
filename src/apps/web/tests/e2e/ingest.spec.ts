@@ -14,7 +14,7 @@ const environment = z
     SPX_E2E_KAFKA_BROKERS: z.string().min(1),
     SPX_E2E_INPUT_TOPIC: z.string().min(1),
     SPX_E2E_EVENT_TOPIC: z.string().min(1),
-    SPX_E2E_CLICKHOUSE_URL: z.url().optional(),
+    SPX_E2E_VERIFY_EVENT_STORE: z.literal("1").optional(),
   })
   .parse(process.env);
 const baseURL = environment.SPX_E2E_BASE_URL;
@@ -324,6 +324,7 @@ test("解析规则与数据接入可在页面上完成创建，并真实接收�
     await sheet.getByRole("button", { name: "验证输出", exact: true }).click();
     await expect(sheet.getByText("解析成功", { exact: true })).toBeVisible();
     await sheet.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(page.locator('[data-sonner-toast][data-type="success"]').filter({ hasText: mappingName })).toBeVisible();
     await expect(savedRule.getByText(description)).toBeVisible();
     await savedRule.getByRole("link", { name: mappingName, exact: true }).click();
     await expect(sheet.getByLabel("规则描述", { exact: true })).toHaveValue(description);
@@ -890,6 +891,10 @@ test("认证活动按标准字段配置，样本缺失时使用枚举默认值",
     const supplement = page.getByRole("dialog", { name: "添加字段" });
     await supplement.getByLabel("源字段", { exact: true }).fill("outcome");
     await supplement.getByLabel("样本值", { exact: true }).fill("1");
+    const kind = supplement.getByRole("combobox", { name: "值类型", exact: true });
+    await kind.press("ArrowDown");
+    await page.getByRole("option", { name: "number", exact: true }).press("Enter");
+    await expect(kind).toHaveText("number");
     await supplement.getByRole("button", { name: "添加一行" }).click();
     await supplement.getByLabel("源字段", { exact: true }).last().fill("tenant");
     await supplement.getByLabel("样本值", { exact: true }).last().fill("sample-only-tenant");
@@ -974,8 +979,21 @@ test("HTTP 映射预览区分非法状态码与缺失时的默认值", async ({ 
     await main.getByRole("textbox", { name: "样本 1", exact: true }).fill('{"code":42,"path":"/first"}');
     await main.getByRole("textbox", { name: "样本 2", exact: true }).fill('{"path":"/second"}');
     await main.getByRole("button", { name: "提取字段", exact: true }).last().click();
+    await main.getByRole("button", { name: "高级设置" }).click();
+    const encoding = main.getByRole("textbox", { name: "来源编码", exact: true });
+    await encoding.fill("no-such-encoding");
+    await main.getByRole("button", { name: "字段映射", exact: true }).last().click();
+    await expect(encoding).toBeFocused();
+    await expect(encoding).toHaveAttribute("aria-invalid", "true");
+    await encoding.fill("GBK");
     await main.getByRole("button", { name: "字段映射", exact: true }).last().click();
     await expect(main.getByText(/至少配置一项/)).toHaveCount(0);
+    await main.getByRole("button", { name: "验证输出", exact: true }).click();
+    const firstChoice = main.locator('[data-mapping-path] [aria-invalid="true"]');
+    await expect(firstChoice).toHaveCount(1);
+    await expect(firstChoice).toBeFocused();
+    await expect(firstChoice).toHaveAccessibleDescription(/HTTP 状态码/);
+    await expect(main.getByRole("alert")).toHaveCount(1);
     const receiptTime = main.getByRole("combobox", { name: "默认值 · 事件发生时间", exact: true });
     await receiptTime.click();
     await page.getByRole("option", { name: "接收时间", exact: true }).click();
@@ -1010,9 +1028,23 @@ test("HTTP 映射预览区分非法状态码与缺失时的默认值", async ({ 
     await main.getByRole("button", { name: "验证输出", exact: true }).click();
 
     const result = main.getByRole("region", { name: "事件预览", exact: true });
+    await expect(result).toHaveCount(0);
+    const statusSource = main.getByRole("combobox", { name: "源字段 · HTTP 状态码", exact: true });
+    await expect(statusSource).toBeFocused();
+    await expect(statusSource).toHaveAccessibleDescription(/样本 1.*100.*599/);
+    await expect(main.getByRole("button", { name: "新建", exact: true })).toHaveCount(0);
+    await main.getByRole("list", { name: "解析规则" }).getByRole("button", { name: /预览保存/ }).click();
+    await expect(statusSource).toBeFocused();
+    await expect(result).toHaveCount(0);
+    await main.getByRole("list", { name: "解析规则" }).getByRole("button", { name: /基础配置/ }).click();
+    await main.getByRole("textbox", { name: "样本 1", exact: true }).fill('{"code":"200","path":"/first"}');
+    await main.getByRole("button", { name: "提取字段", exact: true }).last().click();
+    await main.getByRole("button", { name: "字段映射", exact: true }).last().click();
+    await main.getByRole("button", { name: "验证输出", exact: true }).click();
+
     const statusRow = result.getByRole("row").filter({ hasText: "HTTP 状态码" });
-    await expect(statusRow.getByRole("button", { name: "返回修改", exact: true })).toBeVisible();
-    await expect(statusRow).not.toContainText("499");
+    await expect(statusRow).toContainText("200");
+    await expect(statusRow).not.toContainText("默认值");
     await main.getByRole("combobox", { name: "当前样本", exact: true }).click();
     await page.getByRole("option", { name: /^样本 2/ }).click();
     await expect(statusRow).toContainText("499");
@@ -1026,8 +1058,18 @@ test("HTTP 映射预览区分非法状态码与缺失时的默认值", async ({ 
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await result.getByRole("combobox", { name: "当前样本", exact: true }).click();
     await page.getByRole("option", { name: /^样本 1/ }).click();
-    await statusRow.getByRole("button", { name: "返回修改", exact: true }).click();
-    await expect(main.getByRole("combobox", { name: "源字段 · HTTP 状态码", exact: true })).toBeFocused();
+    await expect(statusRow).toContainText("200");
+    await expect(main.getByRole("button", { name: "新建", exact: true })).toBeEnabled();
+    await main.getByRole("button", { name: "上一步", exact: true }).click();
+    await main.getByRole("button", { name: "添加字段映射", exact: true }).click();
+    await main.getByRole("button", { name: "验证输出", exact: true }).click();
+    const missingTarget = pending.getByRole("combobox", { name: "搜索标准字段" });
+    await expect(missingTarget).toBeFocused();
+    await expect(missingTarget).toHaveAttribute("aria-invalid", "true");
+    await expect(result).toHaveCount(0);
+    await pending.getByRole("button", { name: "删除", exact: true }).click();
+    await main.getByRole("button", { name: "验证输出", exact: true }).click();
+    await expect(result.getByRole("table")).toBeVisible();
   } finally {
     await admin.dispose();
   }
@@ -1318,6 +1360,13 @@ test("同一接入点归一化网络、认证和异常事件", async ({ page }) 
     await main.getByRole("button", { name: "复制规则", exact: true }).click();
     await main.getByRole("textbox", { name: "名称", exact: true }).fill(customName);
     await main.getByRole("textbox", { name: "日志样本", exact: true }).fill(exampleLog);
+    await main.getByRole("button", { name: "提取字段", exact: true }).last().click();
+    await main.getByRole("button", { name: "字段映射", exact: true }).last().click();
+    await main.getByRole("button", { name: "验证输出", exact: true }).click();
+    await expect(main.getByRole("region", { name: "事件预览" })).toHaveCount(0);
+    await expect(main.getByRole("alert")).toContainText("Sign in");
+    await expect(main.getByRole("heading", { name: "日志分流" })).toBeVisible();
+    await main.getByRole("list", { name: "解析规则" }).getByRole("button", { name: "基础配置" }).click();
     await main.getByRole("button", { name: "添加样本" }).click();
     await main.getByRole("textbox", { name: "样本 2", exact: true }).fill(signInLog);
     await main.getByRole("button", { name: "提取字段", exact: true }).last().click();
@@ -1415,7 +1464,8 @@ test("同一接入点归一化网络、认证和异常事件", async ({ page }) 
         z.object({
           class_uid: z.int(),
           status_id: z.int().optional(),
-          metadata: z.object({ spx: z.object({ "parse.outcome": z.string() }) }),
+          time: z.number(),
+          metadata: z.object({ uid: z.uuid(), spx: z.object({ "parse.outcome": z.string() }) }),
         }),
       )
       .parse(readTopic(environment.SPX_E2E_EVENT_TOPIC, inputId, 5));
@@ -1429,33 +1479,16 @@ test("同一接入点归一化网络、认证和异常事件", async ({ page }) 
       ]),
     );
     await expect(main.getByTestId("received-count")).toHaveText("5");
-    if (environment.SPX_E2E_CLICKHOUSE_URL) {
-      const endpoint = new URL(environment.SPX_E2E_CLICKHOUSE_URL);
-      endpoint.searchParams.set(
-        "query",
-        "SELECT class_uid, parse_outcome FROM secplexus.events FINAL WHERE input_id={input:UUID} ORDER BY class_uid, parse_outcome FORMAT JSONEachRow",
-      );
-      endpoint.searchParams.set("param_input", inputId);
-      await expect
-        .poll(
-          async () => {
-            const response = await fetch(endpoint, { method: "POST" });
-            if (!response.ok) throw new Error(`Event query returned ${response.status}`);
-            return (await response.text())
-              .trim()
-              .split("\n")
-              .filter(Boolean)
-              .map((line) => JSON.parse(line));
-          },
-          { timeout: 30_000 },
-        )
-        .toEqual([
-          { class_uid: 0, parse_outcome: "error" },
-          { class_uid: 0, parse_outcome: "partial" },
-          { class_uid: 3002, parse_outcome: "ok" },
-          { class_uid: 3002, parse_outcome: "ok" },
-          { class_uid: 4001, parse_outcome: "ok" },
-        ]);
+    if (environment.SPX_E2E_VERIFY_EVENT_STORE) {
+      for (const event of events) {
+        const params = { from: new Date(event.time).toISOString(), to: new Date(event.time + 1).toISOString() };
+        await expect.poll(async () => {
+          const response = await admin.get(`/api/v1/ingest/events/${event.metadata.uid}`, { params });
+          if (response.status() === 404) return null;
+          expect(response.status()).toBe(200);
+          return (await response.json()).data;
+        }, { timeout: 30_000 }).toMatchObject(event);
+      }
     }
   } finally {
     await device.dispose();

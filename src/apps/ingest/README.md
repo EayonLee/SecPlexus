@@ -212,3 +212,10 @@ make test-e2e ARGS="ingest.spec.ts"
 接入配置每 5 秒刷新，读取失败时上一份快照最多可继续受理 15 秒。配置或规则错误只隔离对应来源。实例在 Redis 登记租期并确认实际采用的接入配置、凭据代次及规则修订。管理面只有在仍可受理的节点均确认并有监听或消费入口可用时才显示已生效。Kafka 批次发布前，按来源、主题 UUID 及分区登记已准备的位移和规则边界。已发布但确认不明的记录重试时沿用原配置。Broker 位移缺失或超出可用范围时暂停分区。归一化事件保留独立的来源记录 ID 与事件 ID。
 
 接入详情从 Redis 读取最近五个分钟桶。接收与 Kafka 确认分开统计，进程纪元内按累积值合并。仍可受理的实例均有近期上报时，统计可用。历史确认时间过期且无法确定来源是否曾收到日志时，显示暂不可确认。事件表结构校验按已部署 DDL 核对。`ingest check-kafka --store` 检查写入消费组权限，`ingest check-event-store` 检查事件表及写入账号权限。[Kafka ACL](https://kafka.apache.org/42/security/authorization-and-acls/) · [ClickHouse CHECK GRANT](https://clickhouse.com/docs/reference/statements/check-grant)
+
+
+### 事件字段的来源与约束
+
+字段目录按 OCSF 类和对象发布必填及择一条件。缺少推荐项可以保存规则。时间和严重度允许使用平台回退，事件 ID 由平台生成。来源记录编号使用 `metadata.original_event_uid`，设备事件代码使用 `metadata.event_code`。用户管理的新规则使用 3007，3001 仅用于解释已有记录。
+
+HTTP 请求或响应至少一侧有值，只有响应时需提供状态码。DNS 应答、漏洞与资源支持结构化数组；每个成员单独校验。来源报告 CVE、CWE 或厂商公告时，每条漏洞选取其中一种身份。发布校验在独立的上游编译产物上验证组合条件。维护入口和逐类推荐见[字段清单](../../../docs/plans/event-field-coverage/spec.md)。

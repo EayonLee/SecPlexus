@@ -32,7 +32,8 @@ EXTENSION = {
 }
 
 
-def object_schema(attributes, types):
+def object_schema(definition, types):
+    attributes = definition["attributes"]
     properties = {}
     required = []
     for name, rule in attributes.items():
@@ -45,12 +46,17 @@ def object_schema(attributes, types):
             shape = {"type": TYPES[scalar]}
         if "enum" in rule and scalar in ("integer_t", "long_t"):
             shape["enum"] = sorted(map(int, rule["enum"]))
+        elif "enum" in rule and scalar == "string_t":
+            shape["enum"] = list(rule["enum"])
         if rule.get("is_array", False):
             shape = {"type": "array", "items": shape}
         properties[name] = shape
         if rule.get("requirement") == "required" and not rule.get("profiles"):
             required.append(name)
-    return {"type": "object", "properties": properties, "required": required, "additionalProperties": False}
+    groups = [{"anyOf" if mode == "at_least_one" else "oneOf": [{"required": [p]} for p in paths]}
+              for mode, paths in definition.get("constraints", {}).items() if mode in ("at_least_one", "just_one")]
+    return {"type": "object", "properties": properties, "required": required, "additionalProperties": False,
+            **({"allOf": groups} if groups else {})}
 
 
 def main():
@@ -64,7 +70,7 @@ def main():
         parser.error("The validator requires the pinned OCSF input")
 
     types = upstream["dictionary"]["types"]["attributes"]
-    definitions = {name: object_schema(value["attributes"], types) for name, value in upstream["objects"].items()}
+    definitions = {name: object_schema(value, types) for name, value in upstream["objects"].items()}
     definitions["metadata"]["properties"]["spx"] = EXTENSION
     definitions["metadata"]["required"].append("spx")
     classes = {value["uid"]: value for value in upstream["classes"].values() if "uid" in value}
@@ -72,8 +78,15 @@ def main():
     events = json.loads(args.corpus.read_text())
     for event in events:
         number = event["class_uid"]
-        document = object_schema(classes[number]["attributes"], types)
+        document = object_schema(classes[number], types)
         schema = document | {"$defs": definitions}
+        active_profiles = set(event["metadata"].get("profiles", []))
+        for name, rule in classes[number]["attributes"].items():
+            profiles = set(rule.get("profiles") or [])
+            if profiles and name in event and not active_profiles.intersection(profiles):
+                parser.exit(1, f"OCSF class {number}: missing profile for {name}\n")
+            if rule.get("requirement") == "required" and active_profiles.intersection(profiles):
+                schema["required"].append(name)
         problems = list(Draft202012Validator(schema).iter_errors(event))
         if problems:
             for issue in problems:

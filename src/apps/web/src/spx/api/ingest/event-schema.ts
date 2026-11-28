@@ -10,6 +10,7 @@ const version = {
 };
 const eventClass = z.object({
   class_uid: z.int(),
+  deprecated: z.boolean().optional(),
   name: text,
   description: text,
   category: text,
@@ -28,8 +29,8 @@ const field = z.object({
   condition: text.optional(),
   owner: z.enum(["mapping", "platform", "derived"]),
   unit: z.string().optional(),
+  string_enum: z.array(z.string()).optional(),
   object_fields: z.array(z.string()).optional(),
-  required_output: z.array(z.string()).optional(),
   enum: z.array(z.object({ value: z.int(), name: text, description: text.partial().optional() })).optional(),
   integer_range: z.object({ min: z.int(), max: z.int() }).optional(),
   value_suggestions: z.array(z.object({ value: z.int(), label: z.string() })).optional(),

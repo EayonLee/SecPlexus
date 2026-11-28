@@ -119,7 +119,7 @@
           "path": "class_uid",
           "name": {
             "en": "Class ID",
-            "zh-CN": "事件类别 ID"
+            "zh-CN": "事件类 ID"
           },
           "description": {
             "en": "The unique identifier of a class. A class describes the attributes available in an event. Producers and mappers must set this to the uid defined in the event class definition. For example, Detection Finding is 2004 .",
@@ -177,6 +177,22 @@
           "owner": "platform"
         },
         {
+          "path": "metadata.event_code",
+          "name": {
+            "en": "Event Code",
+            "zh-CN": "来源事件代码"
+          },
+          "description": {
+            "en": "The identifier of the original event. For example the numerical Windows Event Code or Cisco syslog code.",
+            "zh-CN": "来源产品定义的事件代码，例如 Windows 4624。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
+          "requirement": "optional",
+          "owner": "mapping"
+        },
+        {
           "path": "metadata.labels",
           "name": {
             "en": "Labels",
@@ -189,6 +205,22 @@
           "logical_type": "string_t",
           "json_type": "string",
           "array": true,
+          "requirement": "optional",
+          "owner": "mapping"
+        },
+        {
+          "path": "metadata.original_event_uid",
+          "name": {
+            "en": "Original Event ID",
+            "zh-CN": "来源事件 ID"
+          },
+          "description": {
+            "en": "The unique identifier assigned to the event in its original logging system before transformation to OCSF format. This field preserves the source system's native event identifier, enabling traceability back to the raw log entry. For example, a Windows Event Record ID, a syslog message ID, a Splunk _cd value, or a database transaction log sequence number.",
+            "zh-CN": "来源系统为单条事件分配的唯一标识。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
           "requirement": "optional",
           "owner": "mapping"
         },
@@ -255,6 +287,22 @@
           "array": false,
           "requirement": "recommended",
           "owner": "mapping"
+        },
+        {
+          "path": "metadata.profiles",
+          "name": {
+            "en": "Profiles",
+            "zh-CN": "OCSF Profile 列表"
+          },
+          "description": {
+            "en": "The list of profiles used to create the event. Profiles should be referenced by their name attribute for core profiles, or extension/name for profiles from extensions.",
+            "zh-CN": "本条事件实际使用的 OCSF Profile。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": true,
+          "requirement": "optional",
+          "owner": "platform"
         },
         {
           "path": "metadata.spx",
@@ -812,55 +860,84 @@
       "recommended_mapping_paths": [
         "file.path",
         "file.size",
+        "actor.process.uid",
         "message",
         "status_id"
       ],
       "constraints": [
         {
-          "paths": [
-            "device.hostname",
-            "device.uid"
-          ],
           "mode": "at_least_one",
-          "mapping_paths": [
-            "device.hostname",
-            "device.uid"
-          ]
-        },
-        {
           "paths": [
-            "device.type_id"
+            "actor.process",
+            "actor.user"
           ],
-          "mode": "at_least_one",
           "mapping_paths": [
-            "device.type_id"
-          ]
-        },
-        {
-          "paths": [
-            "actor.user.name",
-            "actor.user.uid"
-          ],
-          "mode": "at_least_one",
-          "mapping_paths": [
+            "actor.process.pid",
+            "actor.process.uid",
             "actor.user.name",
             "actor.user.uid"
           ]
         },
         {
+          "mode": "at_least_one",
+          "paths": [
+            "actor.process.pid",
+            "actor.process.uid"
+          ],
+          "when": "actor.process",
+          "mapping_paths": [
+            "actor.process.pid",
+            "actor.process.uid"
+          ]
+        },
+        {
+          "mode": "at_least_one",
+          "paths": [
+            "actor.user.name",
+            "actor.user.uid"
+          ],
+          "when": "actor.user",
+          "mapping_paths": [
+            "actor.user.name",
+            "actor.user.uid"
+          ]
+        },
+        {
+          "mode": "at_least_one",
+          "paths": [
+            "device.hostname",
+            "device.ip",
+            "device.uid"
+          ],
+          "mapping_paths": [
+            "device.hostname",
+            "device.ip",
+            "device.uid"
+          ]
+        },
+        {
+          "mode": "at_least_one",
+          "paths": [
+            "device.type_id"
+          ],
+          "mapping_paths": [
+            "device.type_id"
+          ]
+        },
+        {
+          "mode": "at_least_one",
           "paths": [
             "file.name"
           ],
-          "mode": "at_least_one",
           "mapping_paths": [
             "file.name"
           ]
         },
         {
+          "mode": "at_least_one",
           "paths": [
             "file.type_id"
           ],
-          "mode": "at_least_one",
           "mapping_paths": [
             "file.type_id"
           ]
@@ -1070,6 +1147,38 @@
           }
         },
         {
+          "path": "actor.process.pid",
+          "name": {
+            "en": "Process ID",
+            "zh-CN": "发起进程 PID"
+          },
+          "description": {
+            "en": "The process identifier, as reported by the operating system. Process ID (PID) is a number used by the operating system to uniquely identify an active process.",
+            "zh-CN": "操作系统分配给发起进程的编号。"
+          },
+          "logical_type": "integer_t",
+          "json_type": "integer",
+          "array": false,
+          "requirement": "recommended",
+          "owner": "mapping"
+        },
+        {
+          "path": "actor.process.uid",
+          "name": {
+            "en": "Unique ID",
+            "zh-CN": "发起进程唯一标识"
+          },
+          "description": {
+            "en": "A unique identifier for this process assigned by the producer (tool). Facilitates correlation of a process event with other events for that process.",
+            "zh-CN": "来源产品分配的进程标识，可跨同一进程的多条活动关联。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
+          "requirement": "recommended",
+          "owner": "mapping"
+        },
+        {
           "path": "actor.user.name",
           "name": {
             "en": "Name",
@@ -1133,7 +1242,7 @@
           "path": "class_uid",
           "name": {
             "en": "Class ID",
-            "zh-CN": "事件类别 ID"
+            "zh-CN": "事件类 ID"
           },
           "description": {
             "en": "The unique identifier of a class. A class describes the attributes available in an event. Producers and mappers must set this to the uid defined in the event class definition. For example, Detection Finding is 2004 .",
@@ -1168,6 +1277,22 @@
             "zh-CN": "产生日志的设备主机名"
           },
           "logical_type": "hostname_t",
+          "json_type": "string",
+          "array": false,
+          "requirement": "recommended",
+          "owner": "mapping"
+        },
+        {
+          "path": "device.ip",
+          "name": {
+            "en": "IP Address",
+            "zh-CN": "设备 IP"
+          },
+          "description": {
+            "en": "The device IP address, in either IPv4 or IPv6 format.",
+            "zh-CN": "产生活动的设备地址。"
+          },
+          "logical_type": "ip_t",
           "json_type": "string",
           "array": false,
           "requirement": "recommended",
@@ -1331,6 +1456,118 @@
           "array": false,
           "requirement": "recommended",
           "owner": "mapping"
+        },
+        {
+          "path": "file.hashes",
+          "name": {
+            "en": "Hashes",
+            "zh-CN": "文件哈希"
+          },
+          "description": {
+            "en": "An array of hash attributes.",
+            "zh-CN": "每项包含哈希算法和文件摘要。"
+          },
+          "logical_type": "fingerprint",
+          "json_type": "object",
+          "array": true,
+          "requirement": "recommended",
+          "owner": "mapping",
+          "object_fields": [
+            "algorithm_id",
+            "value"
+          ],
+          "members": {
+            "algorithm_id": {
+              "json_type": "integer",
+              "logical_type": "integer_t",
+              "enum": [
+                {
+                  "value": 0
+                },
+                {
+                  "value": 99
+                },
+                {
+                  "value": 1
+                },
+                {
+                  "value": 2
+                },
+                {
+                  "value": 3
+                },
+                {
+                  "value": 4
+                },
+                {
+                  "value": 5
+                },
+                {
+                  "value": 6
+                },
+                {
+                  "value": 7
+                },
+                {
+                  "value": 8
+                },
+                {
+                  "value": 9
+                },
+                {
+                  "value": 10
+                },
+                {
+                  "value": 11
+                },
+                {
+                  "value": 12
+                },
+                {
+                  "value": 13
+                },
+                {
+                  "value": 14
+                },
+                {
+                  "value": 15
+                },
+                {
+                  "value": 16
+                },
+                {
+                  "value": 17
+                },
+                {
+                  "value": 18
+                },
+                {
+                  "value": 19
+                },
+                {
+                  "value": 20
+                }
+              ]
+            },
+            "value": {
+              "json_type": "string",
+              "logical_type": "file_hash_t"
+            }
+          },
+          "member_constraints": [
+            {
+              "mode": "at_least_one",
+              "paths": [
+                "algorithm_id"
+              ]
+            },
+            {
+              "mode": "at_least_one",
+              "paths": [
+                "value"
+              ]
+            }
+          ]
         },
         {
           "path": "file.name",
@@ -1508,6 +1745,22 @@
           "owner": "platform"
         },
         {
+          "path": "metadata.event_code",
+          "name": {
+            "en": "Event Code",
+            "zh-CN": "来源事件代码"
+          },
+          "description": {
+            "en": "The identifier of the original event. For example the numerical Windows Event Code or Cisco syslog code.",
+            "zh-CN": "来源产品定义的事件代码，例如 Windows 4624。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
+          "requirement": "optional",
+          "owner": "mapping"
+        },
+        {
           "path": "metadata.labels",
           "name": {
             "en": "Labels",
@@ -1520,6 +1773,22 @@
           "logical_type": "string_t",
           "json_type": "string",
           "array": true,
+          "requirement": "optional",
+          "owner": "mapping"
+        },
+        {
+          "path": "metadata.original_event_uid",
+          "name": {
+            "en": "Original Event ID",
+            "zh-CN": "来源事件 ID"
+          },
+          "description": {
+            "en": "The unique identifier assigned to the event in its original logging system before transformation to OCSF format. This field preserves the source system's native event identifier, enabling traceability back to the raw log entry. For example, a Windows Event Record ID, a syslog message ID, a Splunk _cd value, or a database transaction log sequence number.",
+            "zh-CN": "来源系统为单条事件分配的唯一标识。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
           "requirement": "optional",
           "owner": "mapping"
         },
@@ -1586,6 +1855,22 @@
           "array": false,
           "requirement": "recommended",
           "owner": "mapping"
+        },
+        {
+          "path": "metadata.profiles",
+          "name": {
+            "en": "Profiles",
+            "zh-CN": "OCSF Profile 列表"
+          },
+          "description": {
+            "en": "The list of profiles used to create the event. Profiles should be referenced by their name attribute for core profiles, or extension/name for profiles from extensions.",
+            "zh-CN": "本条事件实际使用的 OCSF Profile。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": true,
+          "requirement": "optional",
+          "owner": "platform"
         },
         {
           "path": "metadata.spx",
@@ -2277,48 +2562,78 @@
       "recommended_mapping_paths": [
         "process.name",
         "process.cmd_line",
+        "process.uid",
+        "process.parent_process.uid",
         "message",
         "status_id"
       ],
       "constraints": [
         {
-          "paths": [
-            "device.hostname",
-            "device.uid"
-          ],
           "mode": "at_least_one",
-          "mapping_paths": [
-            "device.hostname",
-            "device.uid"
-          ]
-        },
-        {
           "paths": [
-            "device.type_id"
+            "actor.process",
+            "actor.user"
           ],
-          "mode": "at_least_one",
           "mapping_paths": [
-            "device.type_id"
-          ]
-        },
-        {
-          "paths": [
-            "actor.user.name",
-            "actor.user.uid"
-          ],
-          "mode": "at_least_one",
-          "mapping_paths": [
+            "actor.process.pid",
+            "actor.process.uid",
             "actor.user.name",
             "actor.user.uid"
           ]
         },
         {
+          "mode": "at_least_one",
           "paths": [
+            "actor.process.pid",
+            "actor.process.uid"
+          ],
+          "when": "actor.process",
+          "mapping_paths": [
+            "actor.process.pid",
+            "actor.process.uid"
+          ]
+        },
+        {
+          "mode": "at_least_one",
+          "paths": [
+            "actor.user.name",
+            "actor.user.uid"
+          ],
+          "when": "actor.user",
+          "mapping_paths": [
+            "actor.user.name",
+            "actor.user.uid"
+          ]
+        },
+        {
+          "mode": "at_least_one",
+          "paths": [
+            "device.hostname",
+            "device.ip",
+            "device.uid"
+          ],
+          "mapping_paths": [
+            "device.hostname",
+            "device.ip",
+            "device.uid"
+          ]
+        },
+        {
+          "mode": "at_least_one",
+          "paths": [
+            "device.type_id"
+          ],
+          "mapping_paths": [
+            "device.type_id"
+          ]
+        },
+        {
+          "mode": "at_least_one",
+          "paths": [
+            "process.cpid",
             "process.pid",
-            "process.uid",
-            "process.cpid"
+            "process.uid"
           ],
-          "mode": "at_least_one",
           "mapping_paths": [
             "process.cpid",
             "process.pid",
@@ -2326,23 +2641,35 @@
           ]
         },
         {
+          "mode": "at_least_one",
           "paths": [
             "process.file.name"
           ],
-          "mode": "at_least_one",
           "when": "process.file",
           "mapping_paths": [
             "process.file.name"
           ]
         },
         {
+          "mode": "at_least_one",
           "paths": [
             "process.file.type_id"
           ],
-          "mode": "at_least_one",
           "when": "process.file",
           "mapping_paths": [
             "process.file.type_id"
+          ]
+        },
+        {
+          "mode": "at_least_one",
+          "paths": [
+            "process.parent_process.pid",
+            "process.parent_process.uid"
+          ],
+          "when": "process.parent_process",
+          "mapping_paths": [
+            "process.parent_process.pid",
+            "process.parent_process.uid"
           ]
         }
       ],
@@ -2460,6 +2787,38 @@
           }
         },
         {
+          "path": "actor.process.pid",
+          "name": {
+            "en": "Process ID",
+            "zh-CN": "发起进程 PID"
+          },
+          "description": {
+            "en": "The process identifier, as reported by the operating system. Process ID (PID) is a number used by the operating system to uniquely identify an active process.",
+            "zh-CN": "操作系统分配给发起进程的编号。"
+          },
+          "logical_type": "integer_t",
+          "json_type": "integer",
+          "array": false,
+          "requirement": "recommended",
+          "owner": "mapping"
+        },
+        {
+          "path": "actor.process.uid",
+          "name": {
+            "en": "Unique ID",
+            "zh-CN": "发起进程唯一标识"
+          },
+          "description": {
+            "en": "A unique identifier for this process assigned by the producer (tool). Facilitates correlation of a process event with other events for that process.",
+            "zh-CN": "来源产品分配的进程标识，可跨同一进程的多条活动关联。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
+          "requirement": "recommended",
+          "owner": "mapping"
+        },
+        {
           "path": "actor.user.name",
           "name": {
             "en": "Name",
@@ -2523,7 +2882,7 @@
           "path": "class_uid",
           "name": {
             "en": "Class ID",
-            "zh-CN": "事件类别 ID"
+            "zh-CN": "事件类 ID"
           },
           "description": {
             "en": "The unique identifier of a class. A class describes the attributes available in an event. Producers and mappers must set this to the uid defined in the event class definition. For example, Detection Finding is 2004 .",
@@ -2558,6 +2917,22 @@
             "zh-CN": "产生日志的设备主机名"
           },
           "logical_type": "hostname_t",
+          "json_type": "string",
+          "array": false,
+          "requirement": "recommended",
+          "owner": "mapping"
+        },
+        {
+          "path": "device.ip",
+          "name": {
+            "en": "IP Address",
+            "zh-CN": "设备 IP"
+          },
+          "description": {
+            "en": "The device IP address, in either IPv4 or IPv6 format.",
+            "zh-CN": "产生活动的设备地址。"
+          },
+          "logical_type": "ip_t",
           "json_type": "string",
           "array": false,
           "requirement": "recommended",
@@ -2755,6 +3130,22 @@
           "owner": "platform"
         },
         {
+          "path": "metadata.event_code",
+          "name": {
+            "en": "Event Code",
+            "zh-CN": "来源事件代码"
+          },
+          "description": {
+            "en": "The identifier of the original event. For example the numerical Windows Event Code or Cisco syslog code.",
+            "zh-CN": "来源产品定义的事件代码，例如 Windows 4624。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
+          "requirement": "optional",
+          "owner": "mapping"
+        },
+        {
           "path": "metadata.labels",
           "name": {
             "en": "Labels",
@@ -2767,6 +3158,22 @@
           "logical_type": "string_t",
           "json_type": "string",
           "array": true,
+          "requirement": "optional",
+          "owner": "mapping"
+        },
+        {
+          "path": "metadata.original_event_uid",
+          "name": {
+            "en": "Original Event ID",
+            "zh-CN": "来源事件 ID"
+          },
+          "description": {
+            "en": "The unique identifier assigned to the event in its original logging system before transformation to OCSF format. This field preserves the source system's native event identifier, enabling traceability back to the raw log entry. For example, a Windows Event Record ID, a syslog message ID, a Splunk _cd value, or a database transaction log sequence number.",
+            "zh-CN": "来源系统为单条事件分配的唯一标识。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
           "requirement": "optional",
           "owner": "mapping"
         },
@@ -2833,6 +3240,22 @@
           "array": false,
           "requirement": "recommended",
           "owner": "mapping"
+        },
+        {
+          "path": "metadata.profiles",
+          "name": {
+            "en": "Profiles",
+            "zh-CN": "OCSF Profile 列表"
+          },
+          "description": {
+            "en": "The list of profiles used to create the event. Profiles should be referenced by their name attribute for core profiles, or extension/name for profiles from extensions.",
+            "zh-CN": "本条事件实际使用的 OCSF Profile。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": true,
+          "requirement": "optional",
+          "owner": "platform"
         },
         {
           "path": "metadata.spx",
@@ -3092,6 +3515,118 @@
           "owner": "mapping"
         },
         {
+          "path": "process.file.hashes",
+          "name": {
+            "en": "Hashes",
+            "zh-CN": "映像文件哈希"
+          },
+          "description": {
+            "en": "An array of hash attributes.",
+            "zh-CN": "可执行文件的哈希算法及摘要。"
+          },
+          "logical_type": "fingerprint",
+          "json_type": "object",
+          "array": true,
+          "requirement": "recommended",
+          "owner": "mapping",
+          "object_fields": [
+            "algorithm_id",
+            "value"
+          ],
+          "members": {
+            "algorithm_id": {
+              "json_type": "integer",
+              "logical_type": "integer_t",
+              "enum": [
+                {
+                  "value": 0
+                },
+                {
+                  "value": 99
+                },
+                {
+                  "value": 1
+                },
+                {
+                  "value": 2
+                },
+                {
+                  "value": 3
+                },
+                {
+                  "value": 4
+                },
+                {
+                  "value": 5
+                },
+                {
+                  "value": 6
+                },
+                {
+                  "value": 7
+                },
+                {
+                  "value": 8
+                },
+                {
+                  "value": 9
+                },
+                {
+                  "value": 10
+                },
+                {
+                  "value": 11
+                },
+                {
+                  "value": 12
+                },
+                {
+                  "value": 13
+                },
+                {
+                  "value": 14
+                },
+                {
+                  "value": 15
+                },
+                {
+                  "value": 16
+                },
+                {
+                  "value": 17
+                },
+                {
+                  "value": 18
+                },
+                {
+                  "value": 19
+                },
+                {
+                  "value": 20
+                }
+              ]
+            },
+            "value": {
+              "json_type": "string",
+              "logical_type": "file_hash_t"
+            }
+          },
+          "member_constraints": [
+            {
+              "mode": "at_least_one",
+              "paths": [
+                "algorithm_id"
+              ]
+            },
+            {
+              "mode": "at_least_one",
+              "paths": [
+                "value"
+              ]
+            }
+          ]
+        },
+        {
           "path": "process.file.name",
           "name": {
             "en": "Name",
@@ -3250,6 +3785,22 @@
           "owner": "mapping"
         },
         {
+          "path": "process.parent_process.uid",
+          "name": {
+            "en": "Unique ID",
+            "zh-CN": "父进程唯一标识"
+          },
+          "description": {
+            "en": "A unique identifier for this process assigned by the producer (tool). Facilitates correlation of a process event with other events for that process.",
+            "zh-CN": "来源产品为父进程分配的标识。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
+          "requirement": "recommended",
+          "owner": "mapping"
+        },
+        {
           "path": "process.pid",
           "name": {
             "en": "Process ID",
@@ -3269,7 +3820,7 @@
           "path": "process.uid",
           "name": {
             "en": "Unique ID",
-            "zh-CN": "进程 ID"
+            "zh-CN": "进程唯一标识"
           },
           "description": {
             "en": "A unique identifier for this process assigned by the producer (tool). Facilitates correlation of a process event with other events for that process.",
@@ -3656,24 +4207,25 @@
       "recommended_mapping_paths": [
         "finding_info.title",
         "confidence_id",
+        "resources",
         "message",
         "status_id"
       ],
       "constraints": [
         {
+          "mode": "at_least_one",
           "paths": [
             "finding_info.uid"
           ],
-          "mode": "at_least_one",
           "mapping_paths": [
             "finding_info.uid"
           ]
         },
         {
+          "mode": "at_least_one",
           "paths": [
             "vulnerabilities"
           ],
-          "mode": "at_least_one",
           "mapping_paths": [
             "vulnerabilities"
           ]
@@ -3804,7 +4356,7 @@
           "path": "class_uid",
           "name": {
             "en": "Class ID",
-            "zh-CN": "事件类别 ID"
+            "zh-CN": "事件类 ID"
           },
           "description": {
             "en": "The unique identifier of a class. A class describes the attributes available in an event. Producers and mappers must set this to the uid defined in the event class definition. For example, Detection Finding is 2004 .",
@@ -3968,6 +4520,22 @@
           "owner": "platform"
         },
         {
+          "path": "metadata.event_code",
+          "name": {
+            "en": "Event Code",
+            "zh-CN": "来源事件代码"
+          },
+          "description": {
+            "en": "The identifier of the original event. For example the numerical Windows Event Code or Cisco syslog code.",
+            "zh-CN": "来源产品定义的事件代码，例如 Windows 4624。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
+          "requirement": "optional",
+          "owner": "mapping"
+        },
+        {
           "path": "metadata.labels",
           "name": {
             "en": "Labels",
@@ -3980,6 +4548,22 @@
           "logical_type": "string_t",
           "json_type": "string",
           "array": true,
+          "requirement": "optional",
+          "owner": "mapping"
+        },
+        {
+          "path": "metadata.original_event_uid",
+          "name": {
+            "en": "Original Event ID",
+            "zh-CN": "来源事件 ID"
+          },
+          "description": {
+            "en": "The unique identifier assigned to the event in its original logging system before transformation to OCSF format. This field preserves the source system's native event identifier, enabling traceability back to the raw log entry. For example, a Windows Event Record ID, a syslog message ID, a Splunk _cd value, or a database transaction log sequence number.",
+            "zh-CN": "来源系统为单条事件分配的唯一标识。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
           "requirement": "optional",
           "owner": "mapping"
         },
@@ -4046,6 +4630,22 @@
           "array": false,
           "requirement": "recommended",
           "owner": "mapping"
+        },
+        {
+          "path": "metadata.profiles",
+          "name": {
+            "en": "Profiles",
+            "zh-CN": "OCSF Profile 列表"
+          },
+          "description": {
+            "en": "The list of profiles used to create the event. Profiles should be referenced by their name attribute for core profiles, or extension/name for profiles from extensions.",
+            "zh-CN": "本条事件实际使用的 OCSF Profile。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": true,
+          "requirement": "optional",
+          "owner": "platform"
         },
         {
           "path": "metadata.spx",
@@ -4271,6 +4871,50 @@
           "array": false,
           "requirement": "required",
           "owner": "platform"
+        },
+        {
+          "path": "resources",
+          "name": {
+            "en": "Affected Resources",
+            "zh-CN": "受影响资源"
+          },
+          "description": {
+            "en": "Describes details about the resource/resources that are affected by the vulnerability/vulnerabilities.",
+            "zh-CN": "保留每个目标资源的名称或标识及其类型。"
+          },
+          "logical_type": "resource_details",
+          "json_type": "object",
+          "array": true,
+          "requirement": "recommended",
+          "owner": "mapping",
+          "object_fields": [
+            "name",
+            "uid",
+            "type"
+          ],
+          "members": {
+            "name": {
+              "json_type": "string",
+              "logical_type": "string_t"
+            },
+            "type": {
+              "json_type": "string",
+              "logical_type": "string_t"
+            },
+            "uid": {
+              "json_type": "string",
+              "logical_type": "resource_uid_t"
+            }
+          },
+          "member_constraints": [
+            {
+              "mode": "at_least_one",
+              "paths": [
+                "name",
+                "uid"
+              ]
+            }
+          ]
         },
         {
           "path": "severity",
@@ -4660,11 +5304,115 @@
           "owner": "mapping",
           "object_fields": [
             "cve.uid",
+            "advisory.uid",
+            "cwe.uid",
+            "affected_packages.name",
+            "affected_packages.version",
             "title",
             "severity"
           ],
-          "required_output": [
-            "cve.uid"
+          "members": {
+            "advisory": {
+              "json_type": "object",
+              "logical_type": "advisory",
+              "members": {
+                "uid": {
+                  "json_type": "string",
+                  "logical_type": "string_t"
+                }
+              },
+              "member_constraints": [
+                {
+                  "mode": "at_least_one",
+                  "paths": [
+                    "uid"
+                  ]
+                }
+              ]
+            },
+            "affected_packages": {
+              "json_type": "object",
+              "logical_type": "affected_package",
+              "array": true,
+              "members": {
+                "name": {
+                  "json_type": "string",
+                  "logical_type": "string_t"
+                },
+                "version": {
+                  "json_type": "string",
+                  "logical_type": "string_t"
+                }
+              },
+              "member_constraints": [
+                {
+                  "mode": "at_least_one",
+                  "paths": [
+                    "name"
+                  ]
+                },
+                {
+                  "mode": "at_least_one",
+                  "paths": [
+                    "version"
+                  ]
+                }
+              ]
+            },
+            "cve": {
+              "json_type": "object",
+              "logical_type": "cve",
+              "members": {
+                "uid": {
+                  "json_type": "string",
+                  "logical_type": "string_t"
+                }
+              },
+              "member_constraints": [
+                {
+                  "mode": "at_least_one",
+                  "paths": [
+                    "uid"
+                  ]
+                }
+              ]
+            },
+            "cwe": {
+              "json_type": "object",
+              "logical_type": "cwe",
+              "members": {
+                "uid": {
+                  "json_type": "string",
+                  "logical_type": "string_t"
+                }
+              },
+              "member_constraints": [
+                {
+                  "mode": "at_least_one",
+                  "paths": [
+                    "uid"
+                  ]
+                }
+              ]
+            },
+            "severity": {
+              "json_type": "string",
+              "logical_type": "string_t"
+            },
+            "title": {
+              "json_type": "string",
+              "logical_type": "string_t"
+            }
+          },
+          "member_constraints": [
+            {
+              "mode": "just_one",
+              "paths": [
+                "advisory",
+                "cve",
+                "cwe"
+              ]
+            }
           ]
         }
       ]
@@ -4688,15 +5436,38 @@
         "finding_info.title",
         "confidence_id",
         "is_alert",
+        "resources",
         "message",
         "status_id"
       ],
       "constraints": [
         {
+          "mode": "at_least_one",
+          "paths": [
+            "finding_info.analytic.name",
+            "finding_info.analytic.uid"
+          ],
+          "when": "finding_info.analytic",
+          "mapping_paths": [
+            "finding_info.analytic.name",
+            "finding_info.analytic.uid"
+          ]
+        },
+        {
+          "mode": "at_least_one",
+          "paths": [
+            "finding_info.analytic.type_id"
+          ],
+          "when": "finding_info.analytic",
+          "mapping_paths": [
+            "finding_info.analytic.type_id"
+          ]
+        },
+        {
+          "mode": "at_least_one",
           "paths": [
             "finding_info.uid"
           ],
-          "mode": "at_least_one",
           "mapping_paths": [
             "finding_info.uid"
           ]
@@ -4827,7 +5598,7 @@
           "path": "class_uid",
           "name": {
             "en": "Class ID",
-            "zh-CN": "事件类别 ID"
+            "zh-CN": "事件类 ID"
           },
           "description": {
             "en": "The unique identifier of a class. A class describes the attributes available in an event. Producers and mappers must set this to the uid defined in the event class definition. For example, Detection Finding is 2004 .",
@@ -4909,6 +5680,186 @@
               }
             }
           ]
+        },
+        {
+          "path": "finding_info.analytic.name",
+          "name": {
+            "en": "Name",
+            "zh-CN": "检测规则名称"
+          },
+          "description": {
+            "en": "The name of the analytic that generated the finding.",
+            "zh-CN": "产生这项发现的分析规则名称。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
+          "requirement": "recommended",
+          "owner": "mapping"
+        },
+        {
+          "path": "finding_info.analytic.type_id",
+          "name": {
+            "en": "Type ID",
+            "zh-CN": "检测规则类型"
+          },
+          "description": {
+            "en": "The analytic type ID.",
+            "zh-CN": "产生这项发现的分析规则类型。"
+          },
+          "logical_type": "integer_t",
+          "json_type": "integer",
+          "array": false,
+          "requirement": "required",
+          "owner": "mapping",
+          "enum": [
+            {
+              "value": 0,
+              "name": {
+                "en": "Unknown",
+                "zh-CN": "未知"
+              },
+              "description": {
+                "en": "The type is unknown."
+              }
+            },
+            {
+              "value": 1,
+              "name": {
+                "en": "Rule",
+                "zh-CN": "Rule"
+              },
+              "description": {
+                "en": "A Rule in security analytics refers to predefined criteria or conditions set to monitor, alert, or enforce policies, playing a crucial role in access control, threat detection, and regulatory compliance across security systems."
+              }
+            },
+            {
+              "value": 2,
+              "name": {
+                "en": "Behavioral",
+                "zh-CN": "Behavioral"
+              },
+              "description": {
+                "en": "Behavioral analytics focus on monitoring and analyzing user or system actions to identify deviations from established patterns, aiding in the detection of insider threats, fraud, and advanced persistent threats (APTs)."
+              }
+            },
+            {
+              "value": 3,
+              "name": {
+                "en": "Statistical",
+                "zh-CN": "Statistical"
+              },
+              "description": {
+                "en": "Statistical analytics pertains to analyzing data patterns and anomalies using statistical models to predict, detect, and respond to potential threats, enhancing overall security posture through informed decision-making."
+              }
+            },
+            {
+              "value": 4,
+              "name": {
+                "en": "Learning (ML/DL)",
+                "zh-CN": "Learning (ML/DL)"
+              },
+              "description": {
+                "en": "Learning (ML/DL) encompasses techniques that can \"learn\" from known data to create analytics that generalize to new data. There may be a statistical component to these techniques, but it is not a requirement."
+              }
+            },
+            {
+              "value": 5,
+              "name": {
+                "en": "Fingerprinting",
+                "zh-CN": "Fingerprinting"
+              },
+              "description": {
+                "en": "Fingerprinting is the technique of collecting detailed system data, including software versions and configurations, to enhance threat detection, data loss prevention (DLP), and endpoint detection and response (EDR) capabilities."
+              }
+            },
+            {
+              "value": 6,
+              "name": {
+                "en": "Tagging",
+                "zh-CN": "Tagging"
+              },
+              "description": {
+                "en": "Tagging refers to the practice of assigning labels or identifiers to data, users, assets, or activities to monitor, control access, and facilitate incident response across various security domains such as DLP and EDR."
+              }
+            },
+            {
+              "value": 7,
+              "name": {
+                "en": "Keyword Match",
+                "zh-CN": "Keyword Match"
+              },
+              "description": {
+                "en": "Keyword Match involves scanning content for specific terms to identify sensitive information, potential threats, or policy violations, aiding in DLP and compliance monitoring."
+              }
+            },
+            {
+              "value": 8,
+              "name": {
+                "en": "Regular Expressions",
+                "zh-CN": "Regular Expressions"
+              },
+              "description": {
+                "en": "Regular Expressions are used to define complex search patterns for identifying, validating, and extracting specific data sets or threats within digital content, enhancing DLP, EDR, and threat detection mechanisms."
+              }
+            },
+            {
+              "value": 9,
+              "name": {
+                "en": "Exact Data Match",
+                "zh-CN": "Exact Data Match"
+              },
+              "description": {
+                "en": "Exact Data Match is a precise comparison technique used to detect the unauthorized use or exposure of specific, sensitive information, crucial for enforcing DLP policies and protecting against data breaches."
+              }
+            },
+            {
+              "value": 10,
+              "name": {
+                "en": "Partial Data Match",
+                "zh-CN": "Partial Data Match"
+              },
+              "description": {
+                "en": "Partial Data Match involves identifying instances where segments of sensitive information or patterns match, facilitating nuanced DLP and threat detection without requiring complete data conformity."
+              }
+            },
+            {
+              "value": 11,
+              "name": {
+                "en": "Indexed Data Match",
+                "zh-CN": "Indexed Data Match"
+              },
+              "description": {
+                "en": "Indexed Data Match refers to comparing content against a pre-compiled index of sensitive information to efficiently detect and prevent unauthorized access or breaches, streamlining DLP and compliance efforts."
+              }
+            },
+            {
+              "value": 99,
+              "name": {
+                "en": "Other",
+                "zh-CN": "其他"
+              },
+              "description": {
+                "en": "The type is not mapped. See the type attribute, which contains a data source specific value."
+              }
+            }
+          ]
+        },
+        {
+          "path": "finding_info.analytic.uid",
+          "name": {
+            "en": "Unique ID",
+            "zh-CN": "检测规则标识"
+          },
+          "description": {
+            "en": "The unique identifier of the analytic that generated the finding.",
+            "zh-CN": "来源系统为分析规则分配的标识。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
+          "requirement": "recommended",
+          "owner": "mapping"
         },
         {
           "path": "finding_info.desc",
@@ -5007,6 +5958,22 @@
           "owner": "platform"
         },
         {
+          "path": "metadata.event_code",
+          "name": {
+            "en": "Event Code",
+            "zh-CN": "来源事件代码"
+          },
+          "description": {
+            "en": "The identifier of the original event. For example the numerical Windows Event Code or Cisco syslog code.",
+            "zh-CN": "来源产品定义的事件代码，例如 Windows 4624。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
+          "requirement": "optional",
+          "owner": "mapping"
+        },
+        {
           "path": "metadata.labels",
           "name": {
             "en": "Labels",
@@ -5019,6 +5986,22 @@
           "logical_type": "string_t",
           "json_type": "string",
           "array": true,
+          "requirement": "optional",
+          "owner": "mapping"
+        },
+        {
+          "path": "metadata.original_event_uid",
+          "name": {
+            "en": "Original Event ID",
+            "zh-CN": "来源事件 ID"
+          },
+          "description": {
+            "en": "The unique identifier assigned to the event in its original logging system before transformation to OCSF format. This field preserves the source system's native event identifier, enabling traceability back to the raw log entry. For example, a Windows Event Record ID, a syslog message ID, a Splunk _cd value, or a database transaction log sequence number.",
+            "zh-CN": "来源系统为单条事件分配的唯一标识。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
           "requirement": "optional",
           "owner": "mapping"
         },
@@ -5085,6 +6068,22 @@
           "array": false,
           "requirement": "recommended",
           "owner": "mapping"
+        },
+        {
+          "path": "metadata.profiles",
+          "name": {
+            "en": "Profiles",
+            "zh-CN": "OCSF Profile 列表"
+          },
+          "description": {
+            "en": "The list of profiles used to create the event. Profiles should be referenced by their name attribute for core profiles, or extension/name for profiles from extensions.",
+            "zh-CN": "本条事件实际使用的 OCSF Profile。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": true,
+          "requirement": "optional",
+          "owner": "platform"
         },
         {
           "path": "metadata.spx",
@@ -5310,6 +6309,50 @@
           "array": false,
           "requirement": "required",
           "owner": "platform"
+        },
+        {
+          "path": "resources",
+          "name": {
+            "en": "Affected Resources",
+            "zh-CN": "受影响资源"
+          },
+          "description": {
+            "en": "Describes details about resources that were the target of the activity that triggered the finding.",
+            "zh-CN": "保留每个目标资源的名称或标识及其类型。"
+          },
+          "logical_type": "resource_details",
+          "json_type": "object",
+          "array": true,
+          "requirement": "recommended",
+          "owner": "mapping",
+          "object_fields": [
+            "name",
+            "uid",
+            "type"
+          ],
+          "members": {
+            "name": {
+              "json_type": "string",
+              "logical_type": "string_t"
+            },
+            "type": {
+              "json_type": "string",
+              "logical_type": "string_t"
+            },
+            "uid": {
+              "json_type": "string",
+              "logical_type": "resource_uid_t"
+            }
+          },
+          "member_constraints": [
+            {
+              "mode": "at_least_one",
+              "paths": [
+                "name",
+                "uid"
+              ]
+            }
+          ]
         },
         {
           "path": "severity",
@@ -5686,6 +6729,7 @@
     },
     {
       "class_uid": 3001,
+      "deprecated": true,
       "name": {
         "en": "Account Change",
         "zh-CN": "账号变更"
@@ -5707,11 +6751,44 @@
       ],
       "constraints": [
         {
+          "mode": "at_least_one",
+          "paths": [
+            "actor.user"
+          ],
+          "when": "actor",
+          "mapping_paths": [
+            "actor.user.name",
+            "actor.user.uid"
+          ]
+        },
+        {
+          "mode": "at_least_one",
+          "paths": [
+            "actor.user.name",
+            "actor.user.uid"
+          ],
+          "when": "actor.user",
+          "mapping_paths": [
+            "actor.user.name",
+            "actor.user.uid"
+          ]
+        },
+        {
+          "mode": "at_least_one",
+          "paths": [
+            "src_endpoint.ip"
+          ],
+          "when": "src_endpoint",
+          "mapping_paths": [
+            "src_endpoint.ip"
+          ]
+        },
+        {
+          "mode": "at_least_one",
           "paths": [
             "user.name",
             "user.uid"
           ],
-          "mode": "at_least_one",
           "mapping_paths": [
             "user.name",
             "user.uid"
@@ -5965,7 +7042,7 @@
           "path": "class_uid",
           "name": {
             "en": "Class ID",
-            "zh-CN": "事件类别 ID"
+            "zh-CN": "事件类 ID"
           },
           "description": {
             "en": "The unique identifier of a class. A class describes the attributes available in an event. Producers and mappers must set this to the uid defined in the event class definition. For example, Detection Finding is 2004 .",
@@ -6022,6 +7099,22 @@
           "owner": "platform"
         },
         {
+          "path": "metadata.event_code",
+          "name": {
+            "en": "Event Code",
+            "zh-CN": "来源事件代码"
+          },
+          "description": {
+            "en": "The identifier of the original event. For example the numerical Windows Event Code or Cisco syslog code.",
+            "zh-CN": "来源产品定义的事件代码，例如 Windows 4624。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
+          "requirement": "optional",
+          "owner": "mapping"
+        },
+        {
           "path": "metadata.labels",
           "name": {
             "en": "Labels",
@@ -6034,6 +7127,22 @@
           "logical_type": "string_t",
           "json_type": "string",
           "array": true,
+          "requirement": "optional",
+          "owner": "mapping"
+        },
+        {
+          "path": "metadata.original_event_uid",
+          "name": {
+            "en": "Original Event ID",
+            "zh-CN": "来源事件 ID"
+          },
+          "description": {
+            "en": "The unique identifier assigned to the event in its original logging system before transformation to OCSF format. This field preserves the source system's native event identifier, enabling traceability back to the raw log entry. For example, a Windows Event Record ID, a syslog message ID, a Splunk _cd value, or a database transaction log sequence number.",
+            "zh-CN": "来源系统为单条事件分配的唯一标识。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
           "requirement": "optional",
           "owner": "mapping"
         },
@@ -6100,6 +7209,22 @@
           "array": false,
           "requirement": "recommended",
           "owner": "mapping"
+        },
+        {
+          "path": "metadata.profiles",
+          "name": {
+            "en": "Profiles",
+            "zh-CN": "OCSF Profile 列表"
+          },
+          "description": {
+            "en": "The list of profiles used to create the event. Profiles should be referenced by their name attribute for core profiles, or extension/name for profiles from extensions.",
+            "zh-CN": "本条事件实际使用的 OCSF Profile。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": true,
+          "requirement": "optional",
+          "owner": "platform"
         },
         {
           "path": "metadata.spx",
@@ -6843,28 +7968,95 @@
       ],
       "constraints": [
         {
-          "paths": [
-            "user"
-          ],
           "mode": "at_least_one",
+          "paths": [
+            "dst_endpoint",
+            "service"
+          ],
           "mapping_paths": [
-            "user.name",
-            "user.uid"
+            "dst_endpoint.domain",
+            "dst_endpoint.hostname",
+            "dst_endpoint.intermediate_ips",
+            "dst_endpoint.ip",
+            "dst_endpoint.mac",
+            "dst_endpoint.port",
+            "dst_endpoint.uid",
+            "service.name",
+            "service.uid"
           ]
         },
         {
-          "paths": [
-            "service",
-            "dst_endpoint"
-          ],
           "mode": "at_least_one",
+          "paths": [
+            "dst_endpoint.domain",
+            "dst_endpoint.hostname",
+            "dst_endpoint.ip",
+            "dst_endpoint.mac",
+            "dst_endpoint.uid"
+          ],
+          "when": "dst_endpoint",
           "mapping_paths": [
             "dst_endpoint.domain",
             "dst_endpoint.hostname",
             "dst_endpoint.ip",
             "dst_endpoint.mac",
-            "dst_endpoint.uid",
-            "service.name"
+            "dst_endpoint.uid"
+          ]
+        },
+        {
+          "mode": "at_least_one",
+          "paths": [
+            "service.name",
+            "service.uid"
+          ],
+          "when": "service",
+          "mapping_paths": [
+            "service.name",
+            "service.uid"
+          ]
+        },
+        {
+          "mode": "at_least_one",
+          "paths": [
+            "src_endpoint.domain",
+            "src_endpoint.hostname",
+            "src_endpoint.ip",
+            "src_endpoint.mac",
+            "src_endpoint.uid"
+          ],
+          "when": "src_endpoint",
+          "mapping_paths": [
+            "src_endpoint.domain",
+            "src_endpoint.hostname",
+            "src_endpoint.ip",
+            "src_endpoint.mac",
+            "src_endpoint.uid"
+          ]
+        },
+        {
+          "mode": "at_least_one",
+          "paths": [
+            "user.account",
+            "user.name",
+            "user.uid"
+          ],
+          "mapping_paths": [
+            "user.account.name",
+            "user.account.uid",
+            "user.name",
+            "user.uid"
+          ]
+        },
+        {
+          "mode": "at_least_one",
+          "paths": [
+            "user.account.name",
+            "user.account.uid"
+          ],
+          "when": "user.account",
+          "mapping_paths": [
+            "user.account.name",
+            "user.account.uid"
           ]
         }
       ],
@@ -7104,7 +8296,7 @@
               "value": 11,
               "name": {
                 "en": "Basic Authentication",
-                "zh-CN": "Basic Authentication"
+                "zh-CN": "基本认证"
               }
             },
             {
@@ -7159,7 +8351,7 @@
           "path": "class_uid",
           "name": {
             "en": "Class ID",
-            "zh-CN": "事件类别 ID"
+            "zh-CN": "事件类 ID"
           },
           "description": {
             "en": "The unique identifier of a class. A class describes the attributes available in an event. Producers and mappers must set this to the uid defined in the event class definition. For example, Detection Finding is 2004 .",
@@ -7362,7 +8554,7 @@
               "value": 1,
               "name": {
                 "en": "System",
-                "zh-CN": "System"
+                "zh-CN": "系统"
               },
               "description": {
                 "en": "Used only by the System account, for example at system startup."
@@ -7372,7 +8564,7 @@
               "value": 2,
               "name": {
                 "en": "Interactive",
-                "zh-CN": "Interactive"
+                "zh-CN": "交互式登录"
               },
               "description": {
                 "en": "A local logon to device console."
@@ -7382,7 +8574,7 @@
               "value": 3,
               "name": {
                 "en": "Network",
-                "zh-CN": "Network"
+                "zh-CN": "网络登录"
               },
               "description": {
                 "en": "A user or device logged onto this device from the network."
@@ -7392,7 +8584,7 @@
               "value": 4,
               "name": {
                 "en": "Batch",
-                "zh-CN": "Batch"
+                "zh-CN": "批处理登录"
               },
               "description": {
                 "en": "A batch server logon, where processes may be executing on behalf of a user without their direct intervention."
@@ -7402,7 +8594,7 @@
               "value": 5,
               "name": {
                 "en": "OS Service",
-                "zh-CN": "OS Service"
+                "zh-CN": "系统服务登录"
               },
               "description": {
                 "en": "A logon by a service or daemon that was started by the OS."
@@ -7422,7 +8614,7 @@
               "value": 8,
               "name": {
                 "en": "Network Cleartext",
-                "zh-CN": "Network Cleartext"
+                "zh-CN": "网络明文登录"
               },
               "description": {
                 "en": "A user logged on to this device from the network. The user's password in the authentication package was not hashed."
@@ -7432,7 +8624,7 @@
               "value": 9,
               "name": {
                 "en": "New Credentials",
-                "zh-CN": "New Credentials"
+                "zh-CN": "新凭据登录"
               },
               "description": {
                 "en": "A caller cloned its current token and specified new credentials for outbound connections. The new logon session has the same local identity, but uses different credentials for other network connections."
@@ -7442,7 +8634,7 @@
               "value": 10,
               "name": {
                 "en": "Remote Interactive",
-                "zh-CN": "Remote Interactive"
+                "zh-CN": "远程交互式登录"
               },
               "description": {
                 "en": "A remote logon using Terminal Services or remote desktop application."
@@ -7452,7 +8644,7 @@
               "value": 11,
               "name": {
                 "en": "Cached Interactive",
-                "zh-CN": "Cached Interactive"
+                "zh-CN": "缓存交互式登录"
               },
               "description": {
                 "en": "A user logged on to this device with network credentials that were stored locally on the device and the domain controller was not contacted to verify the credentials."
@@ -7462,7 +8654,7 @@
               "value": 12,
               "name": {
                 "en": "Cached Remote Interactive",
-                "zh-CN": "Cached Remote Interactive"
+                "zh-CN": "缓存远程交互式登录"
               },
               "description": {
                 "en": "Same as Remote Interactive. This is used for internal auditing."
@@ -7472,7 +8664,7 @@
               "value": 13,
               "name": {
                 "en": "Cached Unlock",
-                "zh-CN": "Cached Unlock"
+                "zh-CN": "缓存解锁"
               },
               "description": {
                 "en": "Workstation logon."
@@ -7523,6 +8715,22 @@
           "owner": "platform"
         },
         {
+          "path": "metadata.event_code",
+          "name": {
+            "en": "Event Code",
+            "zh-CN": "来源事件代码"
+          },
+          "description": {
+            "en": "The identifier of the original event. For example the numerical Windows Event Code or Cisco syslog code.",
+            "zh-CN": "来源产品定义的事件代码，例如 Windows 4624。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
+          "requirement": "optional",
+          "owner": "mapping"
+        },
+        {
           "path": "metadata.labels",
           "name": {
             "en": "Labels",
@@ -7535,6 +8743,22 @@
           "logical_type": "string_t",
           "json_type": "string",
           "array": true,
+          "requirement": "optional",
+          "owner": "mapping"
+        },
+        {
+          "path": "metadata.original_event_uid",
+          "name": {
+            "en": "Original Event ID",
+            "zh-CN": "来源事件 ID"
+          },
+          "description": {
+            "en": "The unique identifier assigned to the event in its original logging system before transformation to OCSF format. This field preserves the source system's native event identifier, enabling traceability back to the raw log entry. For example, a Windows Event Record ID, a syslog message ID, a Splunk _cd value, or a database transaction log sequence number.",
+            "zh-CN": "来源系统为单条事件分配的唯一标识。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
           "requirement": "optional",
           "owner": "mapping"
         },
@@ -7601,6 +8825,22 @@
           "array": false,
           "requirement": "recommended",
           "owner": "mapping"
+        },
+        {
+          "path": "metadata.profiles",
+          "name": {
+            "en": "Profiles",
+            "zh-CN": "OCSF Profile 列表"
+          },
+          "description": {
+            "en": "The list of profiles used to create the event. Profiles should be referenced by their name attribute for core profiles, or extension/name for profiles from extensions.",
+            "zh-CN": "本条事件实际使用的 OCSF Profile。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": true,
+          "requirement": "optional",
+          "owner": "platform"
         },
         {
           "path": "metadata.spx",
@@ -7856,6 +9096,38 @@
           "description": {
             "en": "The name of the service.",
             "zh-CN": "执行认证的服务名称。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
+          "requirement": "recommended",
+          "owner": "mapping"
+        },
+        {
+          "path": "service.uid",
+          "name": {
+            "en": "Unique ID",
+            "zh-CN": "服务标识"
+          },
+          "description": {
+            "en": "The unique identifier of the service.",
+            "zh-CN": "接受认证的服务标识。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
+          "requirement": "recommended",
+          "owner": "mapping"
+        },
+        {
+          "path": "session.uid",
+          "name": {
+            "en": "Unique ID",
+            "zh-CN": "会话标识"
+          },
+          "description": {
+            "en": "The unique identifier of the session.",
+            "zh-CN": "来源系统用于关联同一会话的标识。"
           },
           "logical_type": "string_t",
           "json_type": "string",
@@ -8400,6 +9672,38 @@
           }
         },
         {
+          "path": "user.account.name",
+          "name": {
+            "en": "Name",
+            "zh-CN": "账号名称"
+          },
+          "description": {
+            "en": "The name of the account (e.g. GCP Project name , Linux Account name or AWS Account name ).",
+            "zh-CN": "身份所属账号的名称。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
+          "requirement": "recommended",
+          "owner": "mapping"
+        },
+        {
+          "path": "user.account.uid",
+          "name": {
+            "en": "Unique ID",
+            "zh-CN": "账号标识"
+          },
+          "description": {
+            "en": "The unique identifier of the account (e.g. AWS Account ID , OCID , GCP Project ID , Azure Subscription ID , Google Workspace Customer ID , or M365 Tenant UID ).",
+            "zh-CN": "身份所属账号的唯一标识。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
+          "requirement": "recommended",
+          "owner": "mapping"
+        },
+        {
           "path": "user.name",
           "name": {
             "en": "Name",
@@ -8456,14 +9760,74 @@
       ],
       "constraints": [
         {
+          "mode": "at_least_one",
           "paths": [
+            "actor.user"
+          ],
+          "when": "actor",
+          "mapping_paths": [
+            "actor.user.name",
+            "actor.user.uid"
+          ]
+        },
+        {
+          "mode": "at_least_one",
+          "paths": [
+            "actor.user.name",
+            "actor.user.uid"
+          ],
+          "when": "actor.user",
+          "mapping_paths": [
+            "actor.user.name",
+            "actor.user.uid"
+          ]
+        },
+        {
+          "mode": "at_least_one",
+          "paths": [
+            "src_endpoint.ip"
+          ],
+          "when": "src_endpoint",
+          "mapping_paths": [
+            "src_endpoint.ip"
+          ]
+        },
+        {
+          "mode": "at_least_one",
+          "paths": [
+            "updated_user.name",
+            "updated_user.uid"
+          ],
+          "when": "updated_user",
+          "mapping_paths": [
+            "updated_user.name",
+            "updated_user.uid"
+          ]
+        },
+        {
+          "mode": "at_least_one",
+          "paths": [
+            "user.account",
             "user.name",
             "user.uid"
           ],
-          "mode": "at_least_one",
           "mapping_paths": [
+            "user.account.name",
+            "user.account.uid",
             "user.name",
             "user.uid"
+          ]
+        },
+        {
+          "mode": "at_least_one",
+          "paths": [
+            "user.account.name",
+            "user.account.uid"
+          ],
+          "when": "user.account",
+          "mapping_paths": [
+            "user.account.name",
+            "user.account.uid"
           ]
         }
       ],
@@ -8784,7 +10148,7 @@
           "path": "class_uid",
           "name": {
             "en": "Class ID",
-            "zh-CN": "事件类别 ID"
+            "zh-CN": "事件类 ID"
           },
           "description": {
             "en": "The unique identifier of a class. A class describes the attributes available in an event. Producers and mappers must set this to the uid defined in the event class definition. For example, Detection Finding is 2004 .",
@@ -8841,6 +10205,22 @@
           "owner": "platform"
         },
         {
+          "path": "metadata.event_code",
+          "name": {
+            "en": "Event Code",
+            "zh-CN": "来源事件代码"
+          },
+          "description": {
+            "en": "The identifier of the original event. For example the numerical Windows Event Code or Cisco syslog code.",
+            "zh-CN": "来源产品定义的事件代码，例如 Windows 4624。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
+          "requirement": "optional",
+          "owner": "mapping"
+        },
+        {
           "path": "metadata.labels",
           "name": {
             "en": "Labels",
@@ -8853,6 +10233,22 @@
           "logical_type": "string_t",
           "json_type": "string",
           "array": true,
+          "requirement": "optional",
+          "owner": "mapping"
+        },
+        {
+          "path": "metadata.original_event_uid",
+          "name": {
+            "en": "Original Event ID",
+            "zh-CN": "来源事件 ID"
+          },
+          "description": {
+            "en": "The unique identifier assigned to the event in its original logging system before transformation to OCSF format. This field preserves the source system's native event identifier, enabling traceability back to the raw log entry. For example, a Windows Event Record ID, a syslog message ID, a Splunk _cd value, or a database transaction log sequence number.",
+            "zh-CN": "来源系统为单条事件分配的唯一标识。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
           "requirement": "optional",
           "owner": "mapping"
         },
@@ -8919,6 +10315,22 @@
           "array": false,
           "requirement": "recommended",
           "owner": "mapping"
+        },
+        {
+          "path": "metadata.profiles",
+          "name": {
+            "en": "Profiles",
+            "zh-CN": "OCSF Profile 列表"
+          },
+          "description": {
+            "en": "The list of profiles used to create the event. Profiles should be referenced by their name attribute for core profiles, or extension/name for profiles from extensions.",
+            "zh-CN": "本条事件实际使用的 OCSF Profile。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": true,
+          "requirement": "optional",
+          "owner": "platform"
         },
         {
           "path": "metadata.spx",
@@ -9144,6 +10556,22 @@
           "array": false,
           "requirement": "required",
           "owner": "platform"
+        },
+        {
+          "path": "privileges",
+          "name": {
+            "en": "Privileges",
+            "zh-CN": "权限列表"
+          },
+          "description": {
+            "en": "Set of privileges assigned to a user.",
+            "zh-CN": "本次用户管理活动涉及的权限。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": true,
+          "requirement": "recommended",
+          "owner": "mapping"
         },
         {
           "path": "severity",
@@ -9657,6 +11085,70 @@
           "owner": "platform"
         },
         {
+          "path": "updated_user.name",
+          "name": {
+            "en": "Name",
+            "zh-CN": "变更后用户名"
+          },
+          "description": {
+            "en": "The username. For example, janedoe1 .",
+            "zh-CN": "用户管理操作完成后的用户名。"
+          },
+          "logical_type": "username_t",
+          "json_type": "string",
+          "array": false,
+          "requirement": "recommended",
+          "owner": "mapping"
+        },
+        {
+          "path": "updated_user.uid",
+          "name": {
+            "en": "Unique ID",
+            "zh-CN": "变更后用户标识"
+          },
+          "description": {
+            "en": "The unique user identifier. For example, the Windows user SID, ActiveDirectory DN or AWS user ARN.",
+            "zh-CN": "用户管理操作完成后的用户标识。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
+          "requirement": "recommended",
+          "owner": "mapping"
+        },
+        {
+          "path": "user.account.name",
+          "name": {
+            "en": "Name",
+            "zh-CN": "账号名称"
+          },
+          "description": {
+            "en": "The name of the account (e.g. GCP Project name , Linux Account name or AWS Account name ).",
+            "zh-CN": "身份所属账号的名称。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
+          "requirement": "recommended",
+          "owner": "mapping"
+        },
+        {
+          "path": "user.account.uid",
+          "name": {
+            "en": "Unique ID",
+            "zh-CN": "账号标识"
+          },
+          "description": {
+            "en": "The unique identifier of the account (e.g. AWS Account ID , OCID , GCP Project ID , Azure Subscription ID , Google Workspace Customer ID , or M365 Tenant UID ).",
+            "zh-CN": "身份所属账号的唯一标识。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
+          "requirement": "recommended",
+          "owner": "mapping"
+        },
+        {
           "path": "user.name",
           "name": {
             "en": "Name",
@@ -9691,6 +11183,11 @@
       ]
     },
     {
+      "profile_roots": {
+        "security_control": [
+          "action_id"
+        ]
+      },
       "class_uid": 4001,
       "name": {
         "en": "Network Activity",
@@ -9702,8 +11199,8 @@
       },
       "category_uid": 4,
       "category": {
-        "en": "Network Events",
-        "zh-CN": "网络类"
+        "en": "Network Activity",
+        "zh-CN": "网络活动"
       },
       "recommended_mapping_paths": [
         "src_endpoint.ip",
@@ -9713,22 +11210,64 @@
         "src_endpoint.port",
         "dst_endpoint.port",
         "connection_info.protocol_name",
+        "traffic.bytes_in",
+        "traffic.bytes_out",
         "message",
         "status_id"
       ],
       "constraints": [
         {
-          "paths": [
-            "src_endpoint",
-            "dst_endpoint"
-          ],
           "mode": "at_least_one",
+          "paths": [
+            "dst_endpoint",
+            "src_endpoint"
+          ],
+          "mapping_paths": [
+            "dst_endpoint.domain",
+            "dst_endpoint.hostname",
+            "dst_endpoint.intermediate_ips",
+            "dst_endpoint.ip",
+            "dst_endpoint.mac",
+            "dst_endpoint.port",
+            "dst_endpoint.uid",
+            "src_endpoint.domain",
+            "src_endpoint.hostname",
+            "src_endpoint.intermediate_ips",
+            "src_endpoint.ip",
+            "src_endpoint.mac",
+            "src_endpoint.port",
+            "src_endpoint.uid"
+          ]
+        },
+        {
+          "mode": "at_least_one",
+          "paths": [
+            "dst_endpoint.domain",
+            "dst_endpoint.hostname",
+            "dst_endpoint.ip",
+            "dst_endpoint.mac",
+            "dst_endpoint.uid"
+          ],
+          "when": "dst_endpoint",
           "mapping_paths": [
             "dst_endpoint.domain",
             "dst_endpoint.hostname",
             "dst_endpoint.ip",
             "dst_endpoint.mac",
-            "dst_endpoint.uid",
+            "dst_endpoint.uid"
+          ]
+        },
+        {
+          "mode": "at_least_one",
+          "paths": [
+            "src_endpoint.domain",
+            "src_endpoint.hostname",
+            "src_endpoint.ip",
+            "src_endpoint.mac",
+            "src_endpoint.uid"
+          ],
+          "when": "src_endpoint",
+          "mapping_paths": [
             "src_endpoint.domain",
             "src_endpoint.hostname",
             "src_endpoint.ip",
@@ -9976,8 +11515,8 @@
             {
               "value": 4,
               "name": {
-                "en": "Network Events",
-                "zh-CN": "网络类"
+                "en": "Network Activity",
+                "zh-CN": "网络活动"
               },
               "description": {
                 "en": "Network Activity events.",
@@ -9990,7 +11529,7 @@
           "path": "class_uid",
           "name": {
             "en": "Class ID",
-            "zh-CN": "事件类别 ID"
+            "zh-CN": "事件类 ID"
           },
           "description": {
             "en": "The unique identifier of a class. A class describes the attributes available in an event. Producers and mappers must set this to the uid defined in the event class definition. For example, Detection Finding is 2004 .",
@@ -10061,7 +11600,7 @@
               "value": 1,
               "name": {
                 "en": "Inbound",
-                "zh-CN": "Inbound"
+                "zh-CN": "入站"
               },
               "description": {
                 "en": "Inbound network connection. The connection originated from the Internet or outside network, destined for services on the inside network."
@@ -10071,7 +11610,7 @@
               "value": 2,
               "name": {
                 "en": "Outbound",
-                "zh-CN": "Outbound"
+                "zh-CN": "出站"
               },
               "description": {
                 "en": "Outbound network connection. The connection originated from inside the network, destined for services on the Internet or outside network."
@@ -10081,7 +11620,7 @@
               "value": 3,
               "name": {
                 "en": "Lateral",
-                "zh-CN": "Lateral"
+                "zh-CN": "横向"
               },
               "description": {
                 "en": "Lateral network connection. The connection originated from inside the network, destined for services on the inside network."
@@ -10091,7 +11630,7 @@
               "value": 4,
               "name": {
                 "en": "Local",
-                "zh-CN": "Local"
+                "zh-CN": "本地"
               },
               "description": {
                 "en": "Local network connection ( localhost ). The connection is intra-device, originating from and destined for services running on the same device."
@@ -10137,6 +11676,22 @@
           },
           "logical_type": "integer_t",
           "json_type": "integer",
+          "array": false,
+          "requirement": "recommended",
+          "owner": "mapping"
+        },
+        {
+          "path": "connection_info.uid",
+          "name": {
+            "en": "Connection UID",
+            "zh-CN": "连接标识"
+          },
+          "description": {
+            "en": "The unique identifier of the connection.",
+            "zh-CN": "来源系统用于关联同一网络连接的标识。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
           "array": false,
           "requirement": "recommended",
           "owner": "mapping"
@@ -10386,6 +11941,22 @@
           "owner": "platform"
         },
         {
+          "path": "metadata.event_code",
+          "name": {
+            "en": "Event Code",
+            "zh-CN": "来源事件代码"
+          },
+          "description": {
+            "en": "The identifier of the original event. For example the numerical Windows Event Code or Cisco syslog code.",
+            "zh-CN": "来源产品定义的事件代码，例如 Windows 4624。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
+          "requirement": "optional",
+          "owner": "mapping"
+        },
+        {
           "path": "metadata.labels",
           "name": {
             "en": "Labels",
@@ -10398,6 +11969,22 @@
           "logical_type": "string_t",
           "json_type": "string",
           "array": true,
+          "requirement": "optional",
+          "owner": "mapping"
+        },
+        {
+          "path": "metadata.original_event_uid",
+          "name": {
+            "en": "Original Event ID",
+            "zh-CN": "来源事件 ID"
+          },
+          "description": {
+            "en": "The unique identifier assigned to the event in its original logging system before transformation to OCSF format. This field preserves the source system's native event identifier, enabling traceability back to the raw log entry. For example, a Windows Event Record ID, a syslog message ID, a Splunk _cd value, or a database transaction log sequence number.",
+            "zh-CN": "来源系统为单条事件分配的唯一标识。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
           "requirement": "optional",
           "owner": "mapping"
         },
@@ -10464,6 +12051,22 @@
           "array": false,
           "requirement": "recommended",
           "owner": "mapping"
+        },
+        {
+          "path": "metadata.profiles",
+          "name": {
+            "en": "Profiles",
+            "zh-CN": "OCSF Profile 列表"
+          },
+          "description": {
+            "en": "The list of profiles used to create the event. Profiles should be referenced by their name attribute for core profiles, or extension/name for profiles from extensions.",
+            "zh-CN": "本条事件实际使用的 OCSF Profile。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": true,
+          "requirement": "optional",
+          "owner": "platform"
         },
         {
           "path": "metadata.spx",
@@ -11080,6 +12683,40 @@
           "unit": "ms"
         },
         {
+          "path": "traffic.bytes_in",
+          "name": {
+            "en": "Bytes In",
+            "zh-CN": "目的到源字节数"
+          },
+          "description": {
+            "en": "The number of bytes sent from the destination to the source. Counts bytes in Layer 3 (Network Layer) packets, including IP header and payload.",
+            "zh-CN": "本次观测期间从目的端点传输到源端点的网络层字节数。"
+          },
+          "logical_type": "long_t",
+          "json_type": "integer",
+          "array": false,
+          "requirement": "optional",
+          "owner": "mapping",
+          "unit": "bytes"
+        },
+        {
+          "path": "traffic.bytes_out",
+          "name": {
+            "en": "Bytes Out",
+            "zh-CN": "源到目的字节数"
+          },
+          "description": {
+            "en": "The number of bytes sent from the source to the destination. Counts bytes in Layer 3 (Network Layer) packets, including IP header and payload.",
+            "zh-CN": "本次观测期间从源端点传输到目的端点的网络层字节数。"
+          },
+          "logical_type": "long_t",
+          "json_type": "integer",
+          "array": false,
+          "requirement": "optional",
+          "owner": "mapping",
+          "unit": "bytes"
+        },
+        {
           "path": "type_uid",
           "name": {
             "en": "Type ID",
@@ -11224,8 +12861,8 @@
       },
       "category_uid": 4,
       "category": {
-        "en": "Network Events",
-        "zh-CN": "网络类"
+        "en": "Network Activity",
+        "zh-CN": "网络活动"
       },
       "recommended_mapping_paths": [
         "http_request.url.path",
@@ -11233,45 +12870,69 @@
         "http_request.url.hostname",
         "src_endpoint.ip",
         "http_request.user_agent",
+        "http_request.http_method",
         "message",
         "status_id"
       ],
       "constraints": [
         {
+          "mode": "at_least_one",
           "paths": [
             "http_request",
             "http_response"
           ],
-          "mode": "at_least_one",
           "mapping_paths": [
+            "http_request.body_length",
+            "http_request.http_method",
             "http_request.url.hostname",
             "http_request.url.path",
             "http_request.url.url_string",
             "http_request.user_agent",
             "http_request.version",
+            "http_response.body_length",
             "http_response.code"
           ]
         },
         {
+          "mode": "at_least_one",
+          "paths": [
+            "dst_endpoint.ip"
+          ],
+          "when": "dst_endpoint",
+          "mapping_paths": [
+            "dst_endpoint.ip"
+          ]
+        },
+        {
+          "mode": "at_least_one",
+          "paths": [
+            "http_request.url.path",
+            "http_request.url.url_string"
+          ],
+          "when": "http_request.url",
+          "mapping_paths": [
+            "http_request.url.path",
+            "http_request.url.url_string"
+          ]
+        },
+        {
+          "mode": "at_least_one",
           "paths": [
             "http_response.code"
           ],
-          "mode": "at_least_one",
           "when": "http_response",
           "mapping_paths": [
             "http_response.code"
           ]
         },
         {
-          "paths": [
-            "http_request.url.path",
-            "http_request.url.url_string"
-          ],
           "mode": "at_least_one",
-          "when": "http_request.url",
+          "paths": [
+            "src_endpoint.ip"
+          ],
+          "when": "src_endpoint",
           "mapping_paths": [
-            "http_request.url.path",
-            "http_request.url.url_string"
+            "src_endpoint.ip"
           ]
         }
       ],
@@ -11764,8 +13425,8 @@
             {
               "value": 4,
               "name": {
-                "en": "Network Events",
-                "zh-CN": "网络类"
+                "en": "Network Activity",
+                "zh-CN": "网络活动"
               },
               "description": {
                 "en": "Network Activity events."
@@ -11777,7 +13438,7 @@
           "path": "class_uid",
           "name": {
             "en": "Class ID",
-            "zh-CN": "事件类别 ID"
+            "zh-CN": "事件类 ID"
           },
           "description": {
             "en": "The unique identifier of a class. A class describes the attributes available in an event. Producers and mappers must set this to the uid defined in the event class definition. For example, Detection Finding is 2004 .",
@@ -11802,6 +13463,22 @@
           ]
         },
         {
+          "path": "connection_info.uid",
+          "name": {
+            "en": "Connection UID",
+            "zh-CN": "连接标识"
+          },
+          "description": {
+            "en": "The unique identifier of the connection.",
+            "zh-CN": "来源系统用于关联同一网络连接的标识。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
+          "requirement": "recommended",
+          "owner": "mapping"
+        },
+        {
           "path": "dst_endpoint.ip",
           "name": {
             "en": "IP Address",
@@ -11816,6 +13493,81 @@
           "array": false,
           "requirement": "recommended",
           "owner": "mapping"
+        },
+        {
+          "path": "http_request.body_length",
+          "name": {
+            "en": "Request Body Length",
+            "zh-CN": "请求正文长度"
+          },
+          "description": {
+            "en": "The actual length of the HTTP request body, in number of bytes, independent of a potentially existing Content-Length header.",
+            "zh-CN": "实际请求正文的字节数。"
+          },
+          "logical_type": "integer_t",
+          "json_type": "integer",
+          "array": false,
+          "requirement": "optional",
+          "owner": "mapping",
+          "unit": "bytes"
+        },
+        {
+          "path": "http_request.http_method",
+          "name": {
+            "en": "HTTP Method",
+            "zh-CN": "请求方法原文"
+          },
+          "description": {
+            "en": "The HTTP request method indicates the desired action to be performed for a given resource.",
+            "zh-CN": "来源请求中的 HTTP 方法标记，例如 GET。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
+          "requirement": "recommended",
+          "owner": "mapping",
+          "string_enum": [
+            "ACL",
+            "BASELINE-CONTROL",
+            "BIND",
+            "CHECKIN",
+            "CHECKOUT",
+            "CONNECT",
+            "COPY",
+            "DELETE",
+            "GET",
+            "HEAD",
+            "LABEL",
+            "LINK",
+            "LOCK",
+            "MERGE",
+            "MKACTIVITY",
+            "MKCALENDAR",
+            "MKCOL",
+            "MKREDIRECTREF",
+            "MKWORKSPACE",
+            "MOVE",
+            "OPTIONS",
+            "ORDERPATCH",
+            "PATCH",
+            "POST",
+            "PRI",
+            "PROPFIND",
+            "PROPPATCH",
+            "PUT",
+            "QUERY",
+            "REBIND",
+            "REPORT",
+            "SEARCH",
+            "TRACE",
+            "UNBIND",
+            "UNCHECKOUT",
+            "UNLINK",
+            "UNLOCK",
+            "UPDATE",
+            "UPDATEREDIRECTREF",
+            "VERSION-CONTROL"
+          ]
         },
         {
           "path": "http_request.url.hostname",
@@ -11896,6 +13648,23 @@
           "array": false,
           "requirement": "recommended",
           "owner": "mapping"
+        },
+        {
+          "path": "http_response.body_length",
+          "name": {
+            "en": "Response Body Length",
+            "zh-CN": "响应正文长度"
+          },
+          "description": {
+            "en": "The actual length of the HTTP response body, in number of bytes, independent of a potentially existing Content-Length header.",
+            "zh-CN": "实际响应正文的字节数。"
+          },
+          "logical_type": "integer_t",
+          "json_type": "integer",
+          "array": false,
+          "requirement": "optional",
+          "owner": "mapping",
+          "unit": "bytes"
         },
         {
           "path": "http_response.code",
@@ -12012,6 +13781,22 @@
           "owner": "platform"
         },
         {
+          "path": "metadata.event_code",
+          "name": {
+            "en": "Event Code",
+            "zh-CN": "来源事件代码"
+          },
+          "description": {
+            "en": "The identifier of the original event. For example the numerical Windows Event Code or Cisco syslog code.",
+            "zh-CN": "来源产品定义的事件代码，例如 Windows 4624。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
+          "requirement": "optional",
+          "owner": "mapping"
+        },
+        {
           "path": "metadata.labels",
           "name": {
             "en": "Labels",
@@ -12024,6 +13809,22 @@
           "logical_type": "string_t",
           "json_type": "string",
           "array": true,
+          "requirement": "optional",
+          "owner": "mapping"
+        },
+        {
+          "path": "metadata.original_event_uid",
+          "name": {
+            "en": "Original Event ID",
+            "zh-CN": "来源事件 ID"
+          },
+          "description": {
+            "en": "The unique identifier assigned to the event in its original logging system before transformation to OCSF format. This field preserves the source system's native event identifier, enabling traceability back to the raw log entry. For example, a Windows Event Record ID, a syslog message ID, a Splunk _cd value, or a database transaction log sequence number.",
+            "zh-CN": "来源系统为单条事件分配的唯一标识。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
           "requirement": "optional",
           "owner": "mapping"
         },
@@ -12090,6 +13891,22 @@
           "array": false,
           "requirement": "recommended",
           "owner": "mapping"
+        },
+        {
+          "path": "metadata.profiles",
+          "name": {
+            "en": "Profiles",
+            "zh-CN": "OCSF Profile 列表"
+          },
+          "description": {
+            "en": "The list of profiles used to create the event. Profiles should be referenced by their name attribute for core profiles, or extension/name for profiles from extensions.",
+            "zh-CN": "本条事件实际使用的 OCSF Profile。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": true,
+          "requirement": "optional",
+          "owner": "platform"
         },
         {
           "path": "metadata.spx",
@@ -13051,8 +14868,8 @@
       },
       "category_uid": 4,
       "category": {
-        "en": "Network Events",
-        "zh-CN": "网络类"
+        "en": "Network Activity",
+        "zh-CN": "网络活动"
       },
       "recommended_mapping_paths": [
         "src_endpoint.ip",
@@ -13060,29 +14877,50 @@
         "query.hostname",
         "query.type",
         "rcode_id",
+        "answers",
         "message",
         "status_id"
       ],
       "constraints": [
         {
-          "paths": [
-            "src_endpoint",
-            "dst_endpoint"
-          ],
           "mode": "at_least_one",
+          "paths": [
+            "dst_endpoint",
+            "src_endpoint"
+          ],
           "mapping_paths": [
             "dst_endpoint.ip",
             "src_endpoint.ip"
           ]
         },
         {
+          "mode": "at_least_one",
+          "paths": [
+            "dst_endpoint.ip"
+          ],
+          "when": "dst_endpoint",
+          "mapping_paths": [
+            "dst_endpoint.ip"
+          ]
+        },
+        {
+          "mode": "at_least_one",
           "paths": [
             "query.hostname"
           ],
-          "mode": "at_least_one",
           "when": "query",
           "mapping_paths": [
             "query.hostname"
+          ]
+        },
+        {
+          "mode": "at_least_one",
+          "paths": [
+            "src_endpoint.ip"
+          ],
+          "when": "src_endpoint",
+          "mapping_paths": [
+            "src_endpoint.ip"
           ]
         }
       ],
@@ -13180,6 +15018,49 @@
           }
         },
         {
+          "path": "answers",
+          "name": {
+            "en": "DNS Answer",
+            "zh-CN": "DNS 应答记录"
+          },
+          "description": {
+            "en": "The Domain Name System (DNS) answers.",
+            "zh-CN": "保留每条应答的数据、记录类型及可用的生存时间。"
+          },
+          "logical_type": "dns_answer",
+          "json_type": "object",
+          "array": true,
+          "requirement": "recommended",
+          "owner": "mapping",
+          "object_fields": [
+            "rdata",
+            "type",
+            "ttl"
+          ],
+          "members": {
+            "rdata": {
+              "json_type": "string",
+              "logical_type": "string_t"
+            },
+            "ttl": {
+              "json_type": "integer",
+              "logical_type": "integer_t"
+            },
+            "type": {
+              "json_type": "string",
+              "logical_type": "string_t"
+            }
+          },
+          "member_constraints": [
+            {
+              "mode": "at_least_one",
+              "paths": [
+                "rdata"
+              ]
+            }
+          ]
+        },
+        {
           "path": "category_uid",
           "name": {
             "en": "Category ID",
@@ -13198,8 +15079,8 @@
             {
               "value": 4,
               "name": {
-                "en": "Network Events",
-                "zh-CN": "网络类"
+                "en": "Network Activity",
+                "zh-CN": "网络活动"
               },
               "description": {
                 "en": "Network Activity events."
@@ -13211,7 +15092,7 @@
           "path": "class_uid",
           "name": {
             "en": "Class ID",
-            "zh-CN": "事件类别 ID"
+            "zh-CN": "事件类 ID"
           },
           "description": {
             "en": "The unique identifier of a class. A class describes the attributes available in an event. Producers and mappers must set this to the uid defined in the event class definition. For example, Detection Finding is 2004 .",
@@ -13234,6 +15115,22 @@
               }
             }
           ]
+        },
+        {
+          "path": "connection_info.uid",
+          "name": {
+            "en": "Connection UID",
+            "zh-CN": "连接标识"
+          },
+          "description": {
+            "en": "The unique identifier of the connection.",
+            "zh-CN": "来源系统用于关联同一网络连接的标识。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
+          "requirement": "recommended",
+          "owner": "mapping"
         },
         {
           "path": "dst_endpoint.ip",
@@ -13284,6 +15181,22 @@
           "owner": "platform"
         },
         {
+          "path": "metadata.event_code",
+          "name": {
+            "en": "Event Code",
+            "zh-CN": "来源事件代码"
+          },
+          "description": {
+            "en": "The identifier of the original event. For example the numerical Windows Event Code or Cisco syslog code.",
+            "zh-CN": "来源产品定义的事件代码，例如 Windows 4624。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
+          "requirement": "optional",
+          "owner": "mapping"
+        },
+        {
           "path": "metadata.labels",
           "name": {
             "en": "Labels",
@@ -13296,6 +15209,22 @@
           "logical_type": "string_t",
           "json_type": "string",
           "array": true,
+          "requirement": "optional",
+          "owner": "mapping"
+        },
+        {
+          "path": "metadata.original_event_uid",
+          "name": {
+            "en": "Original Event ID",
+            "zh-CN": "来源事件 ID"
+          },
+          "description": {
+            "en": "The unique identifier assigned to the event in its original logging system before transformation to OCSF format. This field preserves the source system's native event identifier, enabling traceability back to the raw log entry. For example, a Windows Event Record ID, a syslog message ID, a Splunk _cd value, or a database transaction log sequence number.",
+            "zh-CN": "来源系统为单条事件分配的唯一标识。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
           "requirement": "optional",
           "owner": "mapping"
         },
@@ -13362,6 +15291,22 @@
           "array": false,
           "requirement": "recommended",
           "owner": "mapping"
+        },
+        {
+          "path": "metadata.profiles",
+          "name": {
+            "en": "Profiles",
+            "zh-CN": "OCSF Profile 列表"
+          },
+          "description": {
+            "en": "The list of profiles used to create the event. Profiles should be referenced by their name attribute for core profiles, or extension/name for profiles from extensions.",
+            "zh-CN": "本条事件实际使用的 OCSF Profile。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": true,
+          "requirement": "optional",
+          "owner": "platform"
         },
         {
           "path": "metadata.spx",
@@ -13668,7 +15613,7 @@
               "value": 6,
               "name": {
                 "en": "DSO Message",
-                "zh-CN": "DSO Message"
+                "zh-CN": "DNS 有状态操作消息"
               },
               "description": {
                 "en": "DNS Stateful Operations (DSO)"
@@ -13722,7 +15667,7 @@
           "path": "rcode",
           "name": {
             "en": "Response Code",
-            "zh-CN": "DNS 返回码"
+            "zh-CN": "DNS 响应码名称"
           },
           "description": {
             "en": "The DNS server response code, normalized to the caption of the rcode_id value. In the case of 'Other', it is defined by the event source.",
@@ -14333,6 +16278,11 @@
       ]
     },
     {
+      "profile_roots": {
+        "cloud": [
+          "cloud"
+        ]
+      },
       "class_uid": 6003,
       "name": {
         "en": "API Activity",
@@ -14351,49 +16301,107 @@
         "api.service.name",
         "cloud.provider",
         "status_code",
+        "api.request.uid",
         "message",
         "status_id"
       ],
       "constraints": [
         {
-          "paths": [
-            "api.operation"
-          ],
           "mode": "at_least_one",
-          "mapping_paths": [
-            "api.operation"
-          ]
-        },
-        {
           "paths": [
-            "actor.user.name",
-            "actor.user.uid"
+            "actor.app_name",
+            "actor.app_uid",
+            "actor.invoked_by",
+            "actor.user"
           ],
-          "mode": "at_least_one",
           "mapping_paths": [
+            "actor.app_name",
+            "actor.app_uid",
+            "actor.invoked_by",
             "actor.user.name",
             "actor.user.uid"
           ]
         },
         {
-          "paths": [
-            "src_endpoint.ip",
-            "src_endpoint.hostname"
-          ],
           "mode": "at_least_one",
+          "paths": [
+            "actor.user.name",
+            "actor.user.uid"
+          ],
+          "when": "actor.user",
           "mapping_paths": [
-            "src_endpoint.hostname",
-            "src_endpoint.ip"
+            "actor.user.name",
+            "actor.user.uid"
           ]
         },
         {
+          "mode": "at_least_one",
+          "paths": [
+            "api.operation"
+          ],
+          "mapping_paths": [
+            "api.operation"
+          ]
+        },
+        {
+          "mode": "at_least_one",
+          "paths": [
+            "api.request.uid"
+          ],
+          "when": "api.request",
+          "mapping_paths": [
+            "api.request.uid"
+          ]
+        },
+        {
+          "mode": "at_least_one",
+          "paths": [
+            "api.service.name"
+          ],
+          "when": "api.service",
+          "mapping_paths": [
+            "api.service.name"
+          ]
+        },
+        {
+          "mode": "at_least_one",
+          "paths": [
+            "cloud.account.uid"
+          ],
+          "when": "cloud.account",
+          "mapping_paths": [
+            "cloud.account.uid"
+          ]
+        },
+        {
+          "mode": "at_least_one",
           "paths": [
             "cloud.provider"
           ],
-          "mode": "at_least_one",
           "when": "cloud",
           "mapping_paths": [
             "cloud.provider"
+          ]
+        },
+        {
+          "mode": "at_least_one",
+          "paths": [
+            "dst_endpoint.ip"
+          ],
+          "when": "dst_endpoint",
+          "mapping_paths": [
+            "dst_endpoint.ip"
+          ]
+        },
+        {
+          "mode": "at_least_one",
+          "paths": [
+            "src_endpoint.hostname",
+            "src_endpoint.ip"
+          ],
+          "mapping_paths": [
+            "src_endpoint.hostname",
+            "src_endpoint.ip"
           ]
         }
       ],
@@ -14511,6 +16519,54 @@
           }
         },
         {
+          "path": "actor.app_name",
+          "name": {
+            "en": "Application Name",
+            "zh-CN": "调用应用名称"
+          },
+          "description": {
+            "en": "The client application or service that initiated the activity. This can be in conjunction with the user if present. Note that app_name is distinct from the process if present.",
+            "zh-CN": "发起操作的应用名称。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
+          "requirement": "recommended",
+          "owner": "mapping"
+        },
+        {
+          "path": "actor.app_uid",
+          "name": {
+            "en": "Application ID",
+            "zh-CN": "调用应用标识"
+          },
+          "description": {
+            "en": "The unique identifier of the client application or service that initiated the activity. This can be in conjunction with the user if present. Note that app_name is distinct from the process.pid or process.uid if present.",
+            "zh-CN": "来源系统中发起操作的应用标识。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
+          "requirement": "recommended",
+          "owner": "mapping"
+        },
+        {
+          "path": "actor.invoked_by",
+          "name": {
+            "en": "Invoked by",
+            "zh-CN": "调用服务"
+          },
+          "description": {
+            "en": "The name of the service that invoked the activity as described in the event.",
+            "zh-CN": "代表用户或其他服务发起操作的服务名称。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
+          "requirement": "recommended",
+          "owner": "mapping"
+        },
+        {
           "path": "actor.user.name",
           "name": {
             "en": "Name",
@@ -14551,6 +16607,22 @@
           "description": {
             "en": "Verb/Operation associated with the request",
             "zh-CN": "调用的 API 操作名称"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
+          "requirement": "required",
+          "owner": "mapping"
+        },
+        {
+          "path": "api.request.uid",
+          "name": {
+            "en": "Unique ID",
+            "zh-CN": "API 请求 ID"
+          },
+          "description": {
+            "en": "The unique request identifier.",
+            "zh-CN": "服务端用于回查本次请求的标识。"
           },
           "logical_type": "string_t",
           "json_type": "string",
@@ -14622,7 +16694,7 @@
           "path": "class_uid",
           "name": {
             "en": "Class ID",
-            "zh-CN": "事件类别 ID"
+            "zh-CN": "事件类 ID"
           },
           "description": {
             "en": "The unique identifier of a class. A class describes the attributes available in an event. Producers and mappers must set this to the uid defined in the event class definition. For example, Detection Finding is 2004 .",
@@ -14647,6 +16719,22 @@
           ]
         },
         {
+          "path": "cloud.account.uid",
+          "name": {
+            "en": "Unique ID",
+            "zh-CN": "云账号标识"
+          },
+          "description": {
+            "en": "The unique identifier of the account (e.g. AWS Account ID , OCID , GCP Project ID , Azure Subscription ID , Google Workspace Customer ID , or M365 Tenant UID ).",
+            "zh-CN": "事件所属的云账号标识。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
+          "requirement": "recommended",
+          "owner": "mapping"
+        },
+        {
           "path": "cloud.provider",
           "name": {
             "en": "Cloud Provider",
@@ -14660,6 +16748,22 @@
           "json_type": "string",
           "array": false,
           "requirement": "required",
+          "owner": "mapping"
+        },
+        {
+          "path": "cloud.region",
+          "name": {
+            "en": "Region",
+            "zh-CN": "云区域"
+          },
+          "description": {
+            "en": "The cloud region where the event or finding was created, as defined by the cloud provider. Examples: AWS: Region where the event occurred ( us-east-1 , eu-west-1 ) Azure: Region where the event occurred ( East US , West Europe ) GCP: Region where the event occurred ( us-central1 , europe-west1 ) Oracle Cloud: Region where the event occurred ( us-ashburn-1 , uk-london-1 )",
+            "zh-CN": "云提供商为事件发生区域分配的名称。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
+          "requirement": "recommended",
           "owner": "mapping"
         },
         {
@@ -14711,6 +16815,22 @@
           "owner": "platform"
         },
         {
+          "path": "metadata.event_code",
+          "name": {
+            "en": "Event Code",
+            "zh-CN": "来源事件代码"
+          },
+          "description": {
+            "en": "The identifier of the original event. For example the numerical Windows Event Code or Cisco syslog code.",
+            "zh-CN": "来源产品定义的事件代码，例如 Windows 4624。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
+          "requirement": "optional",
+          "owner": "mapping"
+        },
+        {
           "path": "metadata.labels",
           "name": {
             "en": "Labels",
@@ -14723,6 +16843,22 @@
           "logical_type": "string_t",
           "json_type": "string",
           "array": true,
+          "requirement": "optional",
+          "owner": "mapping"
+        },
+        {
+          "path": "metadata.original_event_uid",
+          "name": {
+            "en": "Original Event ID",
+            "zh-CN": "来源事件 ID"
+          },
+          "description": {
+            "en": "The unique identifier assigned to the event in its original logging system before transformation to OCSF format. This field preserves the source system's native event identifier, enabling traceability back to the raw log entry. For example, a Windows Event Record ID, a syslog message ID, a Splunk _cd value, or a database transaction log sequence number.",
+            "zh-CN": "来源系统为单条事件分配的唯一标识。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": false,
           "requirement": "optional",
           "owner": "mapping"
         },
@@ -14789,6 +16925,22 @@
           "array": false,
           "requirement": "recommended",
           "owner": "mapping"
+        },
+        {
+          "path": "metadata.profiles",
+          "name": {
+            "en": "Profiles",
+            "zh-CN": "OCSF Profile 列表"
+          },
+          "description": {
+            "en": "The list of profiles used to create the event. Profiles should be referenced by their name attribute for core profiles, or extension/name for profiles from extensions.",
+            "zh-CN": "本条事件实际使用的 OCSF Profile。"
+          },
+          "logical_type": "string_t",
+          "json_type": "string",
+          "array": true,
+          "requirement": "optional",
+          "owner": "platform"
         },
         {
           "path": "metadata.spx",
@@ -15014,6 +17166,50 @@
           "array": false,
           "requirement": "required",
           "owner": "platform"
+        },
+        {
+          "path": "resources",
+          "name": {
+            "en": "Resources Array",
+            "zh-CN": "受影响资源"
+          },
+          "description": {
+            "en": "Details about resources that were affected by the activity/event.",
+            "zh-CN": "保留每个目标资源的名称或标识及其类型。"
+          },
+          "logical_type": "resource_details",
+          "json_type": "object",
+          "array": true,
+          "requirement": "recommended",
+          "owner": "mapping",
+          "object_fields": [
+            "name",
+            "uid",
+            "type"
+          ],
+          "members": {
+            "name": {
+              "json_type": "string",
+              "logical_type": "string_t"
+            },
+            "type": {
+              "json_type": "string",
+              "logical_type": "string_t"
+            },
+            "uid": {
+              "json_type": "string",
+              "logical_type": "resource_uid_t"
+            }
+          },
+          "member_constraints": [
+            {
+              "mode": "at_least_one",
+              "paths": [
+                "name",
+                "uid"
+              ]
+            }
+          ]
         },
         {
           "path": "severity",
@@ -15405,5 +17601,5 @@
       ]
     }
   ],
-  "catalog_revision": "d75fe0580d23cf7e5c4aebe3e42585b17b527eafb2747878569e5491a177dc41"
+  "catalog_revision": "b7781edde5cf80eb8ab9149f1a1a2d0e1a3132163b957a0aecbfefa86fc6cab0"
 }

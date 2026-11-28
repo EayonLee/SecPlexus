@@ -118,6 +118,15 @@ func PrepareDefinition(raw json.RawMessage) (json.RawMessage, *Compiled, error) 
 	if err != nil {
 		return nil, nil, err
 	}
+	catalog, err := events.LoadVersion(spec.ContractVersion)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, branch := range spec.Branches {
+		if class, exists := catalog.Class(branch.Class); exists && class.Deprecated {
+			return nil, nil, &validation.Issue{Field: "class_uid", Code: "invalid_value"}
+		}
+	}
 	if clean == description {
 		return raw, engine, nil
 	}
@@ -204,9 +213,9 @@ func compileAuthoring(spec mappingSpec) (*Compiled, error) {
 				delete(shape, path)
 			}
 		}
-		if path := incompleteClass(shape, mapping.constraints); path != "" {
+		if missing := missingClassFields(shape, mapping.constraints); len(missing) > 0 {
 			return nil, &validation.Issue{
-				Field: validation.Field("branches." + branch.id + "." + path), Code: "required_mapping",
+				Field: validation.Field("branches." + branch.id + "." + missing[0]), Code: "required_mapping",
 			}
 		}
 	}

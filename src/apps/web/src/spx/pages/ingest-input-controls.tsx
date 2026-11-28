@@ -161,7 +161,7 @@ export function WizardProgress({
               aria-hidden
               className={`grid size-6 shrink-0 place-items-center rounded-full text-xs tabular-nums ${index === step ? "bg-primary text-primary-foreground" : "bg-muted"}`}
             >
-              {index < step ? <CheckIcon className="size-3.5" /> : index + 1}
+              {index < step ? <CheckIcon className="size-3.5 text-status-success" strokeWidth={2.5} /> : index + 1}
             </span>
             {label}
           </>

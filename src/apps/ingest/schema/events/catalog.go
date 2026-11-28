@@ -46,6 +46,9 @@ type ValueSuggestion struct {
 
 // Field 描述一个可查询的事件属性。
 type Field struct {
+	StringEnum          []string          `json:"string_enum,omitempty"`
+	Members             map[string]Field  `json:"members,omitempty"`
+	MemberConstraints   []Constraint      `json:"member_constraints,omitempty"`
 	Path                string            `json:"path"`
 	Name                Text              `json:"name"`
 	Description         Text              `json:"description"`
@@ -61,11 +64,12 @@ type Field struct {
 	ValueSuggestions    []ValueSuggestion `json:"value_suggestions,omitempty"`
 	PreferredEnumValues []int             `json:"preferred_enum_values,omitempty"`
 	ObjectFields        []string          `json:"object_fields,omitempty"`
-	RequiredOutput      []string          `json:"required_output,omitempty"`
 }
 
 // Class 描述一个已发布的事件类。
 type Class struct {
+	ProfileRoots            map[string][]string `json:"profile_roots,omitempty"`
+	Deprecated              bool                `json:"deprecated,omitempty"`
 	UID                     int                 `json:"class_uid"`
 	Name                    Text                `json:"name"`
 	Description             Text                `json:"description"`

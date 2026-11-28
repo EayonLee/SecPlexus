@@ -4,11 +4,13 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"golang.org/x/net/http/httpguts"
 	"golang.org/x/text/encoding"
 
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/parser"
@@ -85,6 +87,8 @@ type Compiled struct {
 	constraints    []events.Constraint
 	usesCatalog    bool
 	classUID       int
+	httpMethods    map[string]int
+	profileRoots   map[string][]string
 	parser         parser.Parser
 	projections    []projection
 	constants      []constant
@@ -157,6 +161,7 @@ func (e *Compiled) ApplyFieldsWithExtraction(fields map[string]any, receivedAt t
 func (e *Compiled) applyFields(fields map[string]any, receivedAt time.Time) (Result, error) {
 	event := Result{Fields: make(map[string]any, len(e.projections)+len(e.constants)+4)}
 
+	var extensionMethod string
 	for index := range e.projections {
 		plan := &e.projections[index]
 		value, ok := fields[plan.source]
@@ -169,6 +174,13 @@ func (e *Compiled) applyFields(fields map[string]any, receivedAt time.Time) (Res
 		}
 
 		if plan.field != nil {
+			// 自定义 HTTP 方法使用 OCSF Other 和原文，避免写入封闭的请求方法枚举。
+			if plan.field.Path == "http_request.http_method" {
+				if name, ok := value.(string); ok && len(name) <= 128 && httpguts.ValidHeaderFieldName(name) && !slices.Contains(plan.field.StringEnum, name) {
+					extensionMethod = name
+					continue
+				}
+			}
 			var valid bool
 			if plan.values != nil {
 				var mapped int
@@ -198,6 +210,29 @@ func (e *Compiled) applyFields(fields map[string]any, receivedAt time.Time) (Res
 	}
 
 	if e.usesCatalog {
+		if extensionMethod != "" {
+			if event.Fields["activity_id"] == nil {
+				event.Fields["activity_id"] = 99
+			}
+			if code, _ := integralValue(event.Fields["activity_id"]); code == 99 && event.Fields["activity_name"] == nil {
+				event.Fields["activity_name"] = extensionMethod
+			}
+		}
+		if method, ok := eventValue(event.Fields, "http_request.http_method").(string); ok && event.Fields["activity_id"] == nil {
+			if code, known := e.httpMethods[method]; known {
+				event.Fields["activity_id"] = code
+			}
+		}
+		var profiles []string
+		for profile, roots := range e.profileRoots {
+			if slices.ContainsFunc(roots, func(root string) bool { return event.Fields[root] != nil }) {
+				profiles = append(profiles, profile)
+			}
+		}
+		if len(profiles) > 0 {
+			slices.Sort(profiles)
+			writePath(event.Fields, []string{"metadata", "profiles"}, profiles)
+		}
 		if connection, ok := event.Fields["connection_info"].(map[string]any); ok {
 			if _, present := connection["direction_id"]; !present {
 				// OCSF 连接对象需要方向。无来源信息时使用标准的 Unknown 编码。
@@ -221,8 +256,10 @@ func (e *Compiled) applyFields(fields map[string]any, receivedAt time.Time) (Res
 				event.Issues = append(event.Issues, Issue{Path: path, Code: "required_field_missing"})
 			}
 		}
-		if path := incompleteClass(event.Fields, e.constraints); path != "" {
-			event.Issues = append(event.Issues, Issue{Path: path, Code: "required_field_missing"})
+		if missing := missingClassFields(event.Fields, e.constraints); len(missing) > 0 {
+			for _, path := range missing {
+				event.Issues = append(event.Issues, Issue{Path: path, Code: "required_field_missing"})
+			}
 			fallbackClass(&event, receivedAt, e.classUID)
 		}
 		return event, nil

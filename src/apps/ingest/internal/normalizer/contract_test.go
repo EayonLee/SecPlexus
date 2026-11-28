@@ -77,3 +77,20 @@ func TestSeverityIsConfiguredThroughConversion(t *testing.T) {
 		t.Fatalf("severity label may only be supplied by conversion, got %v", err)
 	}
 }
+
+func TestVulnerabilityIdentifiersAreExclusivePerItem(t *testing.T) {
+	engine, err := normalizer.CompileDefinition([]byte(`{"contract_version":"v1","parse":{"mode":"json"},"branches":[{"id":"scan","name":"Scan","class_uid":2002,"constants":{"finding_info.uid":"finding-1"},"field_map":{"items":"vulnerabilities"}}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, raw := range []string{
+		`{"items":[{"cve":{"uid":"x"},"cwe":{"uid":"y"}}]}`,
+		`{"items":[{"advisory":{"uid":"x"}},{"cwe":{}}]}`,
+		`{"items":[{"cve":{"uid":"x"},"affected_packages":[{"name":"p"}]}]}`,
+	} {
+		event, err := engine.Apply([]byte(raw), time.Unix(0, 0))
+		if err != nil || event.CandidateClass != 2002 || len(event.Issues) == 0 {
+			t.Fatalf("invalid vulnerability was classified: %+v %v", event, err)
+		}
+	}
+}

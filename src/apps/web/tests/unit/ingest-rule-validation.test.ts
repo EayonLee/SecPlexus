@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 
+import { compileMappingField, mappingSampleIssues } from "../../src/spx/pages/rule-verification";
 import cases from "../../../../../docs/plans/ingest-rule-validation/validation-cases.json";
 import catalog from "../../../ingest/schema/events/catalog.json";
 import { eventClassDetails } from "../../src/spx/api/ingest/event-schema";
@@ -7,6 +8,7 @@ import { isJSONLogSample } from "../../src/spx/api/ingest/rule-validation";
 import { zMappingBody } from "../../src/spx/api/ingest/schemas";
 import {
   duplicateMappingTargets,
+  mappingGroupFeedback,
   mappingPresets,
   missingMappingGroups,
   sharedMapping,
@@ -68,6 +70,17 @@ test("uses the generated class requirements and keeps conditions scoped to mappe
   expect(missingMappingGroups([mapped("http_response.code")], http.constraints)).toEqual([]);
 });
 
+test("anchors a missing mapping group once in visible row order", () => {
+  const http = eventClassDetails.parse({ ...catalog, ...catalog.classes.find((item) => item.class_uid === 4002) });
+  const displayed = ["time", "http_request.url.path", "http_response.code", "http_request.url.hostname"];
+  const feedback = mappingGroupFeedback(displayed, missingMappingGroups([], http.constraints));
+  expect([...feedback.entries()]).toEqual([[displayed[1], [
+    { mode: "at_least_one", targets: displayed.slice(1) },
+  ]]]);
+  const rows = [{ id: "code", target: "http_response.code", source: "status", fixed: false, conversion: "" }];
+  expect(mappingGroupFeedback(displayed, missingMappingGroups(rows, http.constraints)).size).toBe(0);
+});
+
 test.each(catalog.classes.map(({ class_uid }) => class_uid))(
   "presets the core and removable fields for class %d",
   (uid) => {
@@ -77,7 +90,7 @@ test.each(catalog.classes.map(({ class_uid }) => class_uid))(
     expect(presets.core.has("metadata.uid")).toBe(false);
     expect(presets.recommended).toEqual(expect.arrayContaining(["message", "status_id"]));
     for (const group of detail.constraints.filter(({ when }) => !when)) {
-      expect(group.mapping_paths.some((path) => presets.core.has(path))).toBe(true);
+      expect(group.mapping_paths.some((path) => presets.core.has(path) || presets.recommended.includes(path))).toBe(true);
     }
   },
 );
@@ -111,4 +124,33 @@ test("accepts an extension HTTP status and rejects a value outside the catalog r
   const row = { id: "code", source: "upstream", target: "http_response.code", fixed: false, conversion: "" };
   expect(sharedMapping([{ ...row, fallback: "499" }], http.fields)?.defaults).toEqual({ "http_response.code": 499 });
   expect(sharedMapping([{ ...row, fallback: "42" }], http.fields)).toBeUndefined();
+});
+
+test("locates output failures by sample and mapping scope and suppresses consequential group errors", () => {
+  const feedback = mappingSampleIssues([
+    { index: 0, branch_id: "http", status: "partial", issues: [
+      { path: "http_request.url.path", code: "invalid_value" },
+      { path: "http_request|http_response", code: "required_field_missing" },
+      { path: "severity_id", code: "severity_value_unmapped" },
+    ] },
+    { index: 1, branch_id: "http", status: "partial", issues: [
+      { path: "http_request|http_response", code: "required_field_missing" },
+      { path: "http_request.url.path", code: "required_field_missing" },
+    ] },
+    { index: 2, status: "error", issues: [{ code: "no_matching_branch" }] },
+  ], [{ target: "severity_id" }], [{ id: "http", fields: [{ target: "http_request.url.path" }] }]);
+  expect(feedback).toEqual([
+    { index: 0, branchID: "http", target: "http_request.url.path", code: "invalid_value" },
+    { index: 0, target: "severity_id", code: "severity_value_unmapped" },
+    { index: 1, branchID: "http", target: "http_request.url.path", code: "required_field_missing" },
+    { index: 2, code: "no_matching_branch" },
+  ]);
+});
+
+test("locates a compile error on its published field before any samples have run", () => {
+  const branches = [{ id: "http", fields: [] }];
+  const fields = [{ path: "activity_name" }];
+  expect(compileMappingField({ path: "branches.http.activity_name", code: "required_mapping" }, branches, fields))
+    .toEqual({ branchID: "http", target: "activity_name", code: "required_mapping" });
+  expect(compileMappingField({ path: "catalog_revision", code: "stale_catalog" }, branches, fields)).toBeUndefined();
 });

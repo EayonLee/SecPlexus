@@ -757,4 +757,15 @@ The workbench sets the default primary heading: inherited UI font, 1.5rem size, 
 - Workbench: stock shadcn card grid — no hero band, no custom KPI strip.
 - Profile (`/settings/profile`) uses the template breadcrumb, identity header, line tabs and overview rail. Display the actual account, roles and time zone. Place account security on its own tab.
 - Operational details use the Profile label/value layout on one page surface. Use section headings and separators for connection settings and diagnostics. Empty grid cells inherit the page surface. Keep source identity columns visible together, with secondary counters yielding first when the table narrows.
-- Extraction value types use the shared Badge shape at the surrounding text size. Use the same text and color mapping everywhere the type is shown. String is blue, number violet, boolean teal, array amber, object rose, and null neutral. Use the light and dark values defined with the value-type badge in the Web stylesheet. These categories describe the source value, independent of event severity or validation status.
+- Render field types with `ValueTypeBadge` in table cells, picker options and selected values. It uses the shared badge typography (12px) and the UI font. String is blue, number violet, boolean teal, array amber, object rose and null neutral. Standard fields retain their catalog labels, such as integer, in the corresponding type family. Automatic detection is a picker mode.
+- Completed wizard steps show a check in the success color. The current step uses the primary color and step number. Upcoming steps use muted numbers.
+
+### Form feedback
+
+| Situation | Placement and behavior |
+| --- | --- |
+| A value needs correction | Show `FieldError` below the control, associate it with the input, and focus the first invalid control after submission. When several fields can satisfy one requirement, give one message at the first visible choice and name the alternatives. |
+| An operation is blocked or needs attention across a section | Keep a shadcn `Alert` in the affected section while the condition applies. Use the error color and icon for failure, or a warning icon and color for a recoverable advisory. Put an available recovery action next to its message. |
+| An action finishes and the user can continue | Use a short Sonner toast for outcomes such as a saved rule. The root toaster sits at the bottom right on desktop and along the bottom on narrow screens. Each outcome gets one notification. |
+
+The dashboard product form, role review notice and product save action demonstrate these patterns. [W3C form notifications](https://www.w3.org/WAI/tutorials/forms/notifications/) · [Carbon notification guidelines](https://carbondesignsystem.com/components/notification/usage/)
