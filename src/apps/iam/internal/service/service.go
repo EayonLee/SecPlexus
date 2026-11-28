@@ -38,9 +38,10 @@ func (s *Service) Authorize(ctx context.Context, action string) (decision iamcli
 		if err != nil || !decision.Allowed {
 			reason := denialReason(err)
 			level, event := slog.LevelWarn, "iam.authorization_rejected"
-			if reason == "evaluation_failed" {
+			switch reason {
+			case "evaluation_failed":
 				level, event = slog.LevelError, "iam.authorization_failed"
-			} else if reason == "canceled" {
+			case "canceled":
 				level, event = slog.LevelDebug, "iam.authorization_canceled"
 			}
 			logging.From(ctx).Log(ctx, level, "Permission check stopped", "event", event,

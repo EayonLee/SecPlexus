@@ -274,8 +274,14 @@ func TestParseIncidentWindow(t *testing.T) {
 		defer slog.SetDefault(old)
 		line := pipeline.New(pipeline.Options{Workers: 1}, &recorder{})
 		ctx, stop := context.WithCancel(context.Background())
-		defer stop()
-		go line.Start(ctx)
+		done := make(chan error, 1)
+		go func() { done <- line.Start(ctx) }()
+		defer func() {
+			stop()
+			if err := <-done; err != nil {
+				t.Error(err)
+			}
+		}()
 		entry := input.Entry{ID: "device-1", ParsingRuleID: "rule-1", ParsingRuleVersion: 3, Mapping: jsonRule(t)}
 		for range 1000 {
 			line.Parse(entry, []byte("secret-sample"), time.Now(), "id")

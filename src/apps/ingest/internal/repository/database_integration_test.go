@@ -3,7 +3,9 @@
 package repository_test
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -55,5 +57,40 @@ func TestFirstSchemaEnforcesPublishedRuleShape(t *testing.T) {
 				t.Fatalf("invalid rule was saved: %s", test.name)
 			}
 		})
+	}
+}
+
+func TestMigrationRejectsNewerLedgerAndPreservesSchema(t *testing.T) {
+	ctx := context.Background()
+	pool := openPool(t)
+	if _, err := pool.Exec(ctx, "INSERT INTO ingest.goose_db_version(version_id, is_applied) VALUES (15, true)"); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&out, nil)))
+	defer slog.SetDefault(previous)
+
+	dsn := pool.Config().ConnConfig.ConnString()
+	if err := repository.Migrate(ctx, dsn); err == nil {
+		t.Fatal("migration accepted newer schema")
+	}
+	for _, field := range []string{`"event":"migration.failed"`, `"database_version":15`, `"source_version":1`} {
+		if !strings.Contains(out.String(), field) {
+			t.Errorf("missing diagnostic field %s", field)
+		}
+	}
+	if _, err := pool.Exec(ctx, "ALTER SCHEMA ingest RENAME TO ingest_before_baseline"); err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.Migrate(ctx, dsn); err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.VerifySchema(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	var version int
+	if err := pool.QueryRow(ctx, "SELECT max(version_id) FROM ingest_before_baseline.goose_db_version WHERE is_applied").Scan(&version); err != nil || version != 15 {
+		t.Fatalf("previous ledger changed: %d, %v", version, err)
 	}
 }

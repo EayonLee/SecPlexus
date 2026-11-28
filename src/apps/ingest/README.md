@@ -57,6 +57,18 @@ HTTP 返回的 `accepted` 是 Kafka 已确认的条数。完整链路由 `make c
 
 Syslog 详情显示 Ingest 服务内的监听状态。设备使用部署主机的地址和可访问端口。容器部署按需发布已登记的 TCP 或 UDP 端口。 [Compose 端口示例](../../../docs/design/architecture/03-deployment-architecture.md#syslog-端口)
 
+### PostgreSQL 开发库恢复
+
+如果启动报告的 `ingest` 数据库版本高于源码版本，先核对连接的库和 Git 分支。需要继续使用库中现有接入和规则时，切回与该库匹配的源码。迁移命令会保留数据库现状。
+
+已确认使用首发前的旧开发库，且希望用当前结构重新开始时，停止访问该库的 Ingest 实例，备份并确认旧接入、规则及待发送审计的处理方式。由库所有者在目标库执行下列语句，再从仓库根目录运行 `make dev`。备份 schema 名称须未被占用。
+
+```sql
+ALTER SCHEMA ingest RENAME TO ingest_before_baseline;
+```
+
+新建的 `ingest` 使用空的接入和规则表。旧数据保存在原表中，可在 `ingest_before_baseline` 查阅。此操作范围限于 PostgreSQL 的 Ingest schema。
+
 ### ClickHouse 事件存储
 
 独立部署时设置共用的 `SPX_CLICKHOUSE_URL`，事件库默认 `secplexus`。迁移、写入和查询共享 `SPX_CLICKHOUSE_USERNAME` 与 `SPX_CLICKHOUSE_PASSWORD`。Compose 创建该库和账号，外部部署需授予建表、写入和查询权限。

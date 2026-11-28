@@ -59,7 +59,13 @@ func VerifySchema(ctx context.Context, pool *pgxpool.Pool) error {
 		return err
 	}
 	current, target, err := provider.GetVersions(ctx)
-	if err != nil || current != target {
+	if err != nil {
+		return fmt.Errorf("read ingest schema version: %w", err)
+	}
+	if current > target {
+		return newerSchemaError(current, target)
+	}
+	if current < target {
 		return errors.New("run the matching migration to update the incompatible Ingest schema before serving")
 	}
 	pending, err := provider.HasPending(ctx)
@@ -117,7 +123,8 @@ func Migrate(ctx context.Context, dsn string) (err error) {
 		return err
 	}
 	if current > target {
-		return errors.New("initialize a new database because the Ingest schema is newer than this source baseline")
+		ctx = logging.With(ctx, "database_version", current, "source_version", target)
+		return newerSchemaError(current, target)
 	}
 	if _, err = provider.Up(ctx); err != nil {
 		// 保留底层 SQL 原因：只说"无法应用迁移"会让排障从错误信息重新开始。
@@ -127,4 +134,9 @@ func Migrate(ctx context.Context, dsn string) (err error) {
 	completed = true
 
 	return nil
+}
+
+// newerSchemaError 指向模块级恢复步骤，避免误重建 IAM 共用的数据库。
+func newerSchemaError(current, target int64) error {
+	return fmt.Errorf("ingest schema version %d exceeds source version %d: use the matching source or follow the PostgreSQL recovery steps in src/apps/ingest/README.md", current, target)
 }

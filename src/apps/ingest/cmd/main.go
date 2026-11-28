@@ -4,7 +4,9 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
@@ -17,6 +19,7 @@ import (
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/connection/kafka"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/repository"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/repository/event"
+	"github.com/EayonLee/SecPlexus/src/packages/go/logging"
 )
 
 // main 处理进程退出码，具体初始化和命令执行交给 run。
@@ -38,7 +41,7 @@ func run() error {
 func newCommand() *cobra.Command {
 	var filename string
 	var printEndpoints, storeRole bool
-	action := func(cmd *cobra.Command, _ []string) error {
+	action := func(cmd *cobra.Command, _ []string) (outcome error) {
 		cfg, err := config.Load(filename)
 		if err != nil {
 			return err
@@ -47,6 +50,12 @@ func newCommand() *cobra.Command {
 			if err := cfg.PostgreSQL.Validate(); err != nil {
 				return err
 			}
+			logger, closeLog, err := logging.Open(cfg.Logging, "ingest")
+			if err != nil {
+				return err
+			}
+			defer func() { outcome = errors.Join(outcome, closeLog()) }()
+			slog.SetDefault(logger)
 			migrationCtx, cancel := context.WithTimeout(cmd.Context(), 2*time.Minute)
 			defer cancel()
 

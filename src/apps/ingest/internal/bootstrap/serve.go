@@ -168,7 +168,7 @@ func Serve(ctx context.Context, cfg config.Config) (outcome error) {
 			err := client.Ping(ctx).Err()
 			redisState.Observe(ctx, "redis", "ping", err)
 			if err != nil {
-				return errors.New("Redis is not ready")
+				return errors.New("redis is not ready")
 			}
 
 			// 首次加载后以快照租期判断就绪。没有启用接入的空快照也有效。
