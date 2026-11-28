@@ -859,8 +859,9 @@
       },
       "recommended_mapping_paths": [
         "file.path",
-        "file.size",
+        "actor.user.name",
         "actor.process.uid",
+        "device.hostname",
         "message",
         "status_id"
       ],
@@ -4206,7 +4207,6 @@
       },
       "recommended_mapping_paths": [
         "finding_info.title",
-        "confidence_id",
         "resources",
         "message",
         "status_id"
@@ -5434,9 +5434,8 @@
       },
       "recommended_mapping_paths": [
         "finding_info.title",
-        "confidence_id",
-        "is_alert",
         "resources",
+        "confidence_id",
         "message",
         "status_id"
       ],
@@ -17601,5 +17600,5 @@
       ]
     }
   ],
-  "catalog_revision": "b7781edde5cf80eb8ab9149f1a1a2d0e1a3132163b957a0aecbfefa86fc6cab0"
+  "catalog_revision": "df3ab9270cbd0d7c1c73644cff15e832f02660bccf7341d4cf20f52e051740fa"
 }

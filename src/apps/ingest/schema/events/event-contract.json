@@ -865,7 +865,7 @@
     {
       "name": "文件系统活动",
       "description": "记录文件创建、读取和修改等操作",
-      "recommended_mapping_paths": ["file.path", "file.size", "actor.process.uid"],
+      "recommended_mapping_paths": ["file.path", "actor.user.name", "actor.process.uid", "device.hostname"],
       "fields": {
         "actor.process.pid": {},
         "actor.process.uid": {},
@@ -1015,7 +1015,7 @@
     {
       "name": "检测发现",
       "description": "记录安全产品的检测结果",
-      "recommended_mapping_paths": ["finding_info.title", "confidence_id", "is_alert", "resources"],
+      "recommended_mapping_paths": ["finding_info.title", "resources", "confidence_id"],
       "fields": {
         "resources": {"object_fields": ["name", "uid", "type"]},
         "finding_info.analytic.type_id": {},
@@ -1049,7 +1049,7 @@
     {
       "name": "漏洞发现",
       "description": "记录来源产品发现的漏洞",
-      "recommended_mapping_paths": ["finding_info.title", "confidence_id", "resources"],
+      "recommended_mapping_paths": ["finding_info.title", "resources"],
       "fields": {
         "resources": {"object_fields": ["name", "uid", "type"]},
         "confidence_id": {},
