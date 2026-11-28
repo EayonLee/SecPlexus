@@ -39,8 +39,8 @@ async function login(username: string, password: string) {
   return api;
 }
 
-// readEvent 从事件 topic 读一条消息：受理成功不等于产出了正确的事件。
-function readTopic(topic: string, input = "", count = 1): unknown {
+// 多个接入共用事件主题。只验证本用例创建的接入产生的消息。
+function readTopic(topic: string, input: string, count = 1): unknown {
   const output = execFileSync(
     "go",
     [
@@ -63,7 +63,7 @@ function readTopic(topic: string, input = "", count = 1): unknown {
   return JSON.parse(output);
 }
 
-function readEvent() {
+function readEvent(input: string) {
   return z
     .object({
       metadata: z.object({
@@ -83,7 +83,7 @@ function readEvent() {
       type_uid: z.number(),
       src_endpoint: z.object({ ip: z.string() }),
     })
-    .parse(readTopic(environment.SPX_E2E_EVENT_TOPIC));
+    .parse(readTopic(environment.SPX_E2E_EVENT_TOPIC, input));
 }
 
 // 一个流程验证 Web 同源管理、IAM 权限、Ingest 推送和 Kafka 产出。
@@ -445,7 +445,7 @@ test("解析规则与数据接入可在页面上完成创建，并真实接收�
         })
       ).status();
     await expect.poll(() => push(token), { timeout: 35000, intervals: [500] }).toBe(202);
-    const event = readEvent();
+    const event = readEvent(input.id);
     expect(event.metadata.spx.input_id).toBe(input.id);
     expect(event.metadata.spx.parsing_rule_id).toBe(summary.id);
     expect(event.metadata.spx.parsing_rule_version).toBe(summary.version);
