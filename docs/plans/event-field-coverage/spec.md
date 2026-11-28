@@ -1,10 +1,10 @@
 # 事件字段覆盖与映射要求
 
-状态：待实施。标准基线为 OCSF 1.10.0。范围覆盖 Ingest 当前目录中的全部事件类，以及 Web、Kafka、ClickHouse 和下游分析共同使用的字段契约。[实施计划](plan.md)
+状态：已实现，术语的运营人员复核待完成。标准基线为 OCSF 1.10.0。范围覆盖 Ingest 当前目录中的全部事件类，以及 Web、Kafka、ClickHouse 和下游分析共同使用的字段契约。[实施计划](plan.md)
 
 ## 审查结论
 
-按类逐项核对了现有目录的 525 个字段条目，共 107 个不同路径。381 个标准条目的路径、逻辑类型、字段自身的数组标记和枚举编码与锁定编译产物一致，另有 144 个按类重复发布的平台扩展条目。使用该编译产物执行 `generate.py --check` 通过。差距主要在对象如何组成、调查需要的字段能否映射，以及界面能否准确表达它们。[契约源](../../../src/apps/ingest/schema/events/event-contract.json) · [生成目录](../../../src/apps/ingest/schema/events/catalog.json) · [锁定的上游源码](https://github.com/ocsf/ocsf-schema/tree/2d209039d9c476ab76e83fb58b6f99374d40a994)
+实施前按类逐项核对了当时目录的 525 个字段条目，共 107 个不同路径。381 个标准条目的路径、逻辑类型、字段自身的数组标记和枚举编码与锁定编译产物一致，另有 144 个按类重复发布的平台扩展条目。使用该编译产物执行 `generate.py --check` 通过。差距主要在对象如何组成、调查需要的字段能否映射，以及界面能否准确表达它们。[契约源](../../../src/apps/ingest/schema/events/event-contract.json) · [生成目录](../../../src/apps/ingest/schema/events/catalog.json) · [锁定的上游源码](https://github.com/ocsf/ocsf-schema/tree/2d209039d9c476ab76e83fb58b6f99374d40a994)
 
 | 已核实的问题 | 对接入和调查的影响 |
 |---|---|

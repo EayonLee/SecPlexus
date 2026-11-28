@@ -744,7 +744,7 @@ test("解析规则基础字段校验和重名恢复", async ({ page }) => {
       ["系统活动", "文件系统活动"],
       ["安全发现", "漏洞发现"],
       ["身份与访问管理", "认证活动"],
-      ["网络类", "网络活动"],
+      ["网络活动", "网络活动"],
       ["应用活动", "API 活动"],
     ]) {
       await expect(
@@ -912,7 +912,8 @@ test("认证活动按标准字段配置，样本缺失时使用枚举默认值",
     await expect(mappedField("message")).toHaveCount(0);
     await main.getByRole("button", { name: "验证输出", exact: true }).click();
     await expect(main.getByRole("region", { name: "事件预览", exact: true })).toHaveCount(0);
-    await expect(mappedField("user.name").getByRole("combobox")).toBeFocused();
+    await expect(mappedField("service.name").getByRole("combobox")).toBeFocused();
+    await expect(mappedField("user.name").getByRole("combobox")).toHaveAttribute("aria-invalid", "true");
     await expect(main.getByText("目的域名", { exact: true })).toHaveCount(0);
     await expect(main.getByText("服务名称", { exact: true })).toBeVisible();
     const sourceUser = main.getByRole("combobox", { name: "源字段 · 账号名称" });
@@ -927,7 +928,8 @@ test("认证活动按标准字段配置，样本缺失时使用枚举默认值",
     await expect(sourceUser).toHaveValue("decoded_account");
     await expect(sourceService).toHaveValue("decoded_account");
     await expect(sourceUser).toHaveAttribute("aria-invalid", "true");
-    await expect(mappedField("user.name").getByRole("button", { name: /移除映射/ })).toHaveCount(0);
+    await expect(mappedField("user.name").getByRole("button", { name: /移除映射/ })).toBeVisible();
+    await expect(mappedField("activity_id").getByRole("button", { name: /移除映射/ })).toHaveCount(0);
     await sourceService.fill("app");
     await page.getByRole("option", { name: "app string", exact: true }).click();
     await mappedField("status_id")

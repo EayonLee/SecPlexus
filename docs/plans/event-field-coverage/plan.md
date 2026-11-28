@@ -1,6 +1,6 @@
 # 事件字段覆盖实施计划
 
-状态：待实施。交付范围与逐类判断见[需求与审查结论](spec.md)。沿用现有[向导](../ingest-rule-field-workflow/spec.md)、[验证流程](../ingest-rule-validation/spec.md)和[事件存储契约](../event-contract/storage.md)。
+状态：已实现，术语的运营人员复核待完成。交付范围与逐类判断见[需求与审查结论](spec.md)。沿用现有[向导](../ingest-rule-field-workflow/spec.md)、[验证流程](../ingest-rule-validation/spec.md)和[事件存储契约](../event-contract/storage.md)。
 
 ## 一、校正标准约束
 
