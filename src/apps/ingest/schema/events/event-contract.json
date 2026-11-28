@@ -24,7 +24,7 @@
       "fields": {
         "activity_id": {
           "name": "活动类型 ID",
-          "description": "表示基础事件的活动类型。使用其他编码时可附上来源活动名称。",
+          "description": "基础事件的活动编码。使用“其他”时填写来源活动名称。",
           "condition": {
             "en": "Provide activity_name when the code is 99.",
             "zh-CN": "当编码为 99 时，提供 activity_name。"
@@ -386,20 +386,20 @@
           "owner": "platform"
         },
         "cumulative_traffic.bytes_in": {
-          "name": "累计入站字节数",
-          "description": "累计接收的字节数。"
+          "name": "累计目的到源字节数",
+          "description": "连接开始以来从目的端点发往源端点的网络层字节数。"
         },
         "cumulative_traffic.bytes_out": {
-          "name": "累计出站字节数",
-          "description": "累计发送的字节数。"
+          "name": "累计源到目的字节数",
+          "description": "连接开始以来从源端点发往目的端点的网络层字节数。"
         },
         "cumulative_traffic.packets_in": {
-          "name": "累计入站包数",
-          "description": "累计接收的网络包数。"
+          "name": "累计目的到源包数",
+          "description": "连接开始以来从目的端点发往源端点的网络包数。"
         },
         "cumulative_traffic.packets_out": {
-          "name": "累计出站包数",
-          "description": "累计发送的网络包数。"
+          "name": "累计源到目的包数",
+          "description": "连接开始以来从源端点发往目的端点的网络包数。"
         },
         "action_id": {
           "name": "安全控制动作",
@@ -531,7 +531,7 @@
         "http_request.version": {},
         "activity_id": {
           "name": "HTTP 方法",
-          "description": "事件中发生的 HTTP 操作",
+          "description": "与 HTTP 方法对应的活动编码。",
           "preferred_enum_values": [3, 6, 7, 9, 2, 4, 5, 1, 8]
         },
         "src_endpoint.ip": {},
@@ -811,7 +811,7 @@
         "opcode_id": {},
         "activity_id": {
           "name": "活动类型 ID",
-          "description": "表示基础事件的活动类型。使用其他编码时可附上来源活动名称。",
+          "description": "区分 DNS 查询、响应和流量观测。",
           "condition": {
             "en": "Provide activity_name when the code is 99.",
             "zh-CN": "当编码为 99 时，提供 activity_name。"
@@ -841,7 +841,7 @@
         "process.parent_process.pid": {},
         "activity_id": {
           "name": "活动类型 ID",
-          "description": "表示基础事件的活动类型。使用其他编码时可附上来源活动名称。",
+          "description": "标识进程启动、终止、打开或注入等操作。",
           "condition": {
             "en": "Provide activity_name when the code is 99.",
             "zh-CN": "当编码为 99 时，提供 activity_name。"
@@ -873,7 +873,7 @@
         "file.hashes": {"object_fields": ["algorithm_id", "value"]},
         "activity_id": {
           "name": "活动类型 ID",
-          "description": "表示基础事件的活动类型。使用其他编码时可附上来源活动名称。",
+          "description": "标识文件创建、读取、修改、删除等文件系统操作。",
           "condition": {
             "en": "Provide activity_name when the code is 99.",
             "zh-CN": "当编码为 99 时，提供 activity_name。"
@@ -902,7 +902,7 @@
         "src_endpoint.ip": {},
         "activity_id": {
           "name": "活动类型 ID",
-          "description": "表示基础事件的活动类型。使用其他编码时可附上来源活动名称。",
+          "description": "标识账号创建、启用、改密等账号变更操作。",
           "condition": {
             "en": "Provide activity_name when the code is 99.",
             "zh-CN": "当编码为 99 时，提供 activity_name。"
@@ -995,7 +995,7 @@
         "dst_endpoint.ip": {},
         "activity_id": {
           "name": "活动类型 ID",
-          "description": "表示基础事件的活动类型。使用其他编码时可附上来源活动名称。",
+          "description": "标识 API 的创建、读取、更新、删除或列举操作。",
           "condition": {
             "en": "Provide activity_name when the code is 99.",
             "zh-CN": "当编码为 99 时，提供 activity_name。"
@@ -1025,7 +1025,7 @@
         "is_alert": {},
         "activity_id": {
           "name": "活动类型 ID",
-          "description": "表示基础事件的活动类型。使用其他编码时可附上来源活动名称。",
+          "description": "标识检测发现的创建、更新或关闭。",
           "condition": {
             "en": "Provide activity_name when the code is 99.",
             "zh-CN": "当编码为 99 时，提供 activity_name。"
@@ -1055,7 +1055,7 @@
         "confidence_id": {},
         "activity_id": {
           "name": "活动类型 ID",
-          "description": "表示基础事件的活动类型。使用其他编码时可附上来源活动名称。",
+          "description": "标识漏洞发现的创建、更新或关闭。",
           "condition": {
             "en": "Provide activity_name when the code is 99.",
             "zh-CN": "当编码为 99 时，提供 activity_name。"
