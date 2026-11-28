@@ -148,8 +148,7 @@ func TestMigrationStatusDistinguishesPendingCurrentAndAhead(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 迁移历史已合并为单条基线：「只应用前 N-1 条」不再可表达。
-	// 用等价场景表达落后状态：空 schema + 空账本，一条迁移都未应用。
+	// 从只有空账本的实例验证就绪检查和迁移追平。
 	if _, err = db.ExecContext(ctx, "DROP SCHEMA IF EXISTS iam CASCADE"); err != nil {
 		t.Fatal(err)
 	}
@@ -186,8 +185,6 @@ func TestMigrationStatusDistinguishesPendingCurrentAndAhead(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 注意：迁移已合并为单条基线，「落后 N-1 条」这种中间态不再可能自然出现，
-	// 因此这里只断言仍然成立的两件事：未初始化必须拒绝服务、追平后 Status 如实报告。
 	current, target, pending := readStatus()
 	if pending || target != current {
 		t.Fatalf("unexpected migration state current=%d target=%d pending=%v", current, target, pending)
@@ -202,7 +199,7 @@ func TestMigrationStatusDistinguishesPendingCurrentAndAhead(t *testing.T) {
 		t.Fatal("migration created a configured administrator")
 	}
 
-	if err := store.SyncAdministrator(ctx, "status-admin", "isolated migration status password"); err != nil {
+	if err := store.InitializeAdministrator(ctx, "status-admin", "isolated migration status password"); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.Pool.QueryRow(ctx, `SELECT count(*) FROM iam.users WHERE configured AND status='active'`).Scan(&configured); err != nil {

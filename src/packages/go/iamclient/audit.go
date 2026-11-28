@@ -7,12 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/EayonLee/SecPlexus/src/packages/go/logging"
+	"github.com/google/uuid"
 )
 
 // AuditEvent 是一条要写入 IAM 审计的既有事实。
@@ -68,20 +69,17 @@ func (c *Client) RecordAudit(ctx context.Context, event AuditEvent) error {
 
 	response, err := c.http.Do(request)
 	if err != nil {
-		return fmt.Errorf("could not reach IAM for audit: %w", err)
+		return rpcFailure("transport", nil, err)
 	}
 
 	defer func() { _ = response.Body.Close() }()
 
 	if response.StatusCode == http.StatusBadRequest || response.StatusCode == http.StatusRequestEntityTooLarge ||
 		response.StatusCode == http.StatusUnprocessableEntity {
-		return ErrInvalidAuditEvent
+		return rpcFailure("invalid_event", response, ErrInvalidAuditEvent)
 	}
 	if response.StatusCode != http.StatusNoContent && response.StatusCode != http.StatusOK {
-		logging.From(ctx).Error("IAM rejected audit event", "event", "audit.rejected",
-			"action", event.Action, "status", response.StatusCode)
-
-		return fmt.Errorf("IAM rejected audit event with status %d", response.StatusCode)
+		return rpcFailure("upstream_rejected", response, nil)
 	}
 
 	return nil
@@ -110,13 +108,16 @@ func (c *Client) ValidateActions(ctx context.Context, actions ...string) error {
 
 	response, err := c.http.Do(request)
 	if err != nil {
-		return fmt.Errorf("could not reach IAM for the permission catalog: %w", err)
+		return rpcFailure("transport", nil, err)
 	}
 
 	defer func() { _ = response.Body.Close() }()
 
 	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("IAM rejected the permission catalog request with status %d", response.StatusCode)
+		if response.StatusCode >= http.StatusInternalServerError {
+			return rpcFailure("upstream_unavailable", response, nil)
+		}
+		return rpcFailure("upstream_rejected", response, nil)
 	}
 
 	var payload struct {
@@ -124,8 +125,8 @@ func (c *Client) ValidateActions(ctx context.Context, actions ...string) error {
 			Keys []string `json:"keys"`
 		} `json:"data"`
 	}
-	if err = json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&payload); err != nil {
-		return fmt.Errorf("could not decode permission catalog: %w", err)
+	if err = json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&payload); err != nil || payload.Data.Keys == nil {
+		return rpcFailure("decode_result", response, err)
 	}
 
 	known := make(map[string]bool, len(payload.Data.Keys))
@@ -133,18 +134,39 @@ func (c *Client) ValidateActions(ctx context.Context, actions ...string) error {
 		known[key] = true
 	}
 
-	missing := make([]string, 0, len(actions))
+	var missing []string
 	for _, action := range actions {
 		if !known[action] {
 			missing = append(missing, action)
 		}
 	}
-
 	if len(missing) > 0 {
 		slices.Sort(missing)
-
-		return fmt.Errorf("%w: missing actions %s", ErrCatalogDrift, strings.Join(missing, ", "))
+		return rpcFailure("catalog_drift", response, fmt.Errorf("%w: missing actions %s", ErrCatalogDrift, strings.Join(missing, ", ")))
 	}
-
 	return nil
+}
+
+// rpcFailure 记录实际收到的上游状态和合法请求号；连接失败时二者均为空。
+func rpcFailure(reason string, response *http.Response, cause error) *Error {
+	e := &Error{Reason: reason, Cause: cause}
+	if response != nil {
+		e.Status = response.StatusCode
+		if id, err := uuid.Parse(response.Header.Get("X-Request-ID")); err == nil {
+			e.RequestID = id.String()
+		}
+	}
+	return e
+}
+
+// DiagnosticFields 仅公开服务调用的受控字段。
+func (e *Error) DiagnosticFields() []slog.Attr {
+	attrs := []slog.Attr{slog.String("rpc_phase", e.Reason)}
+	if e.Status != 0 {
+		attrs = append(attrs, slog.Int("status", e.Status))
+	}
+	if e.RequestID != "" {
+		attrs = append(attrs, slog.String("upstream_request_id", e.RequestID))
+	}
+	return attrs
 }

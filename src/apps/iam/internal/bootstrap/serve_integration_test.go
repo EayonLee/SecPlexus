@@ -28,7 +28,7 @@ func TestUnifiedHTTPListener(t *testing.T) {
 	cfg.Redis.URL = os.Getenv("SPX_TEST_REDIS_URL")
 	cfg.Bootstrap.Username = "admin" + uuid.NewString()[:8]
 	cfg.Bootstrap.Password = "isolated administrator password"
-	if err := store.SyncAdministrator(context.Background(), cfg.Bootstrap.Username, cfg.Bootstrap.Password); err != nil {
+	if err := store.InitializeAdministrator(context.Background(), cfg.Bootstrap.Username, cfg.Bootstrap.Password); err != nil {
 		t.Fatal(err)
 	}
 	var before time.Time

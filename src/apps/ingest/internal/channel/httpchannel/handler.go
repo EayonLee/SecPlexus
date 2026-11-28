@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"mime"
 	"net/http"
 	"strings"
@@ -49,6 +50,25 @@ type Channel struct {
 	// MaxConcurrentRequests 由服务配置注入。独立构造处理器时，零表示不限制并发。
 	MaxConcurrentRequests int
 	activeRequests        atomic.Int64
+	rateRejections        rejectionWindow
+	capacityRejections    rejectionWindow
+	limiterFailures       rejectionWindow
+}
+
+// 每种拒绝原因独立计数，一分钟内立即记录首例，窗口结束时汇总重复次数。
+type rejectionWindow struct{ count atomic.Int64 }
+
+func (w *rejectionWindow) record(ctx context.Context, level slog.Level, message, inputID, reason string, attrs ...any) {
+	if w.count.Add(1) != 1 {
+		return
+	}
+	time.AfterFunc(time.Minute, func() {
+		if count := w.count.Swap(0); count > 1 {
+			logging.From(context.Background()).Log(context.Background(), level, "Push rejections counted", "event", "ingest.receive_rejection_summary", "reason", reason, "count", count)
+		}
+	})
+	fields := append([]any{"event", "ingest.receive_rejected", "input_id", inputID, "reason", reason}, attrs...)
+	logging.From(ctx).Log(ctx, level, message, fields...)
 }
 
 // New 创建 HTTP 通道。
@@ -82,13 +102,19 @@ func (c *Channel) Handle(w http.ResponseWriter, r *http.Request, sourceID string
 	}
 
 	if err := c.limiter.Allow(r.Context(), entry.ID); err != nil {
+		if r.Context().Err() != nil && errors.Is(err, r.Context().Err()) {
+			writeError(w, http.StatusServiceUnavailable, "request canceled")
+			return
+		}
 		if errors.Is(err, ErrRateLimited) {
+			c.rateRejections.record(r.Context(), slog.LevelWarn, "Push rate limit reached", entry.ID, "rate_limited")
 			w.Header().Set("Retry-After", "1")
 			writeError(w, http.StatusTooManyRequests, "rate limited")
 
 			return
 		}
 
+		c.limiterFailures.record(r.Context(), slog.LevelError, "Push rate limiter unavailable", entry.ID, "rate_limiter_unavailable", "error", logging.Error(err))
 		// 限流后端不可用时拒绝：放行等于关掉防护。
 		writeError(w, http.StatusServiceUnavailable, "rate limiter unavailable")
 
@@ -98,6 +124,7 @@ func (c *Channel) Handle(w http.ResponseWriter, r *http.Request, sourceID string
 	activeRequests := c.activeRequests.Add(1)
 	defer c.activeRequests.Add(-1)
 	if c.MaxConcurrentRequests > 0 && activeRequests > int64(c.MaxConcurrentRequests) {
+		c.capacityRejections.record(r.Context(), slog.LevelWarn, "Push capacity reached", entry.ID, "capacity", "limit", c.MaxConcurrentRequests)
 		w.Header().Set("Retry-After", "1")
 		writeError(w, http.StatusServiceUnavailable, "ingest request capacity reached")
 		return
@@ -125,12 +152,11 @@ func (c *Channel) Handle(w http.ResponseWriter, r *http.Request, sourceID string
 	defer cancel()
 
 	receipts := make([]<-chan struct{}, 0, len(messages))
+	var queueErr error
 	for _, message := range messages {
 		confirmed, submitErr := c.pipeline.SubmitTracked(delivery, entry, message, received)
 		if submitErr != nil {
-			logging.From(r.Context()).Warn("Submit aborted", "event", "ingest.submit_aborted",
-				"input_id", entry.ID, "queued", len(receipts), "rejected", len(messages)-len(receipts),
-				"error", logging.Error(submitErr))
+			queueErr = submitErr
 			break
 		}
 		receipts = append(receipts, confirmed)
@@ -156,6 +182,32 @@ waiting:
 
 	// 一条都没受理：这是"现在收不了"，不是"收下了"。返回 503 让设备重推，
 	// 而不是用 202 假装成功——后者会让设备不重试，数据真丢。
+	if accepted < len(messages) {
+		phase, event, cause := "confirm", "ingest.delivery_unconfirmed", delivery.Err()
+		if queueErr != nil {
+			phase, event, cause = "enqueue", "ingest.submit_aborted", queueErr
+		} else if cause == nil {
+			phase = "pipeline_stopped"
+		}
+		status := http.StatusAccepted
+		if accepted == 0 {
+			status = http.StatusServiceUnavailable
+		}
+		confirmedCount := accepted
+		// 响应仅确认连续前缀；后面的独立 Kafka 确认也可用于排障。
+		for _, receipt := range receipts[accepted:] {
+			select {
+			case <-receipt:
+				confirmedCount++
+			default:
+			}
+		}
+		logging.From(r.Context()).Warn("Push delivery incomplete",
+			"event", event, "input_id", entry.ID, "phase", phase, "status", status,
+			"total", len(messages), "queued", len(receipts), "not_queued", len(messages)-len(receipts),
+			"confirmed_prefix", accepted, "confirmed", confirmedCount, "unconfirmed", len(receipts)-confirmedCount,
+			"error", logging.Error(cause))
+	}
 	if accepted == 0 {
 		w.Header().Set("Retry-After", "1")
 		writeError(w, http.StatusServiceUnavailable, "pipeline unavailable")

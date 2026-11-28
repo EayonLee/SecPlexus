@@ -50,6 +50,10 @@ func Error(err error) slog.Value {
 	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
 		fields = append(fields, slog.String("reason", "unexpected_eof"))
 	}
+	var detail interface{ DiagnosticFields() []slog.Attr }
+	if errors.As(err, &detail) {
+		fields = append(fields, detail.DiagnosticFields()...)
+	}
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) {
 		fields = append(fields, slog.String("sqlstate", pg.Code), slog.String("column", pg.ColumnName), slog.String("constraint", pg.ConstraintName), slog.String("table", pg.TableName))

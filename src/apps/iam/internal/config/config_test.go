@@ -47,7 +47,7 @@ func TestConfigurationPrecedence(t *testing.T) {
 		t.Fatal("incorrect configuration precedence")
 	}
 
-	if cfg.Bootstrap.Username != "admin" || cfg.Bootstrap.Password != testBootstrapPassword || cfg.Redis.Password != "secplexus" || cfg.Redis.User != "default" {
+	if cfg.Bootstrap.Username != "admin" || cfg.Bootstrap.Password != testBootstrapPassword || cfg.Redis.Password != "secplexus" || cfg.Redis.User != "secplexus" {
 		t.Fatal("incorrect authentication defaults")
 	}
 
@@ -239,7 +239,7 @@ func TestConnectionHostDoesNotBindListener(t *testing.T) {
 	}
 }
 
-func TestMissingAdministratorPasswordDoesNotUseAPublicDefault(t *testing.T) {
+func TestDefaultAdministratorCredentials(t *testing.T) {
 	file := configFile(t)
 	if err := os.Unsetenv("SPX_IAM_BOOTSTRAP_PASSWORD"); err != nil {
 		t.Fatal(err)
@@ -248,8 +248,8 @@ func TestMissingAdministratorPasswordDoesNotUseAPublicDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cfg.ValidateAdministrator(); err == nil {
-		t.Fatal("missing administrator password was accepted")
+	if err := cfg.ValidateAdministrator(); err != nil || cfg.Bootstrap.Password != "secplexus123456" || cfg.Bootstrap.Username != "admin" {
+		t.Fatal("invalid initial administrator defaults")
 	}
 }
 

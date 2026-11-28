@@ -3,6 +3,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
@@ -12,6 +13,9 @@ import (
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/repository"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/validation"
 )
+
+// ErrInvalidRuleDefinition 表示提交的规则定义无法通过解析器校验。
+var ErrInvalidRuleDefinition = errors.New("invalid parsing rule definition")
 
 // RuleStore 提供保存解析规则及检查当前修订所需的存储能力。
 type RuleStore interface {
@@ -69,7 +73,7 @@ func PrepareRuleWrite(request SaveRuleInput) (repository.CreateMappingParams, *n
 	}
 	definition, engine, err := normalizer.PrepareDefinition(request.Definition)
 	if err != nil {
-		return params, nil, err
+		return params, nil, errors.Join(ErrInvalidRuleDefinition, err)
 	}
 	if len(definition) > 4<<20 {
 		return params, nil, &validation.Issue{Field: "definition", Code: "too_long", Limit: 4 << 20}

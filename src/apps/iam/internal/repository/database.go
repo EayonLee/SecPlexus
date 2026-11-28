@@ -7,10 +7,11 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/EayonLee/SecPlexus/src/packages/go/logging"
-
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
+
+	"github.com/EayonLee/SecPlexus/src/packages/go/logging"
+	"github.com/EayonLee/SecPlexus/src/packages/go/postgresql"
 )
 
 // Migrate 使用配置的数据库账号执行版本化迁移，随后同步权限目录和内置角色。
@@ -72,6 +73,7 @@ func Open(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 	}
 
 	cfg.MaxConns = 10
+	cfg.ConnConfig.Tracer = postgresql.QueryTracer{}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, errors.New("cannot create IAM database pool")

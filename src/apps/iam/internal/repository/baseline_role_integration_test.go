@@ -17,7 +17,7 @@ func TestBaselineRoleIsDataAndNotBuiltin(t *testing.T) {
 	ctx := context.Background()
 
 	// 基线角色由启动同步写入（不在迁移里），因此测试必须先执行一次 Seed。
-	if err := store.SyncAdministrator(ctx, "baseline-admin", "baseline-role-test-password"); err != nil {
+	if err := store.InitializeAdministrator(ctx, "baseline-admin", "baseline-role-test-password"); err != nil {
 		t.Fatal(err)
 	}
 

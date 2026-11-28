@@ -22,7 +22,7 @@ func domainFixture(t *testing.T) (*Service, context.Context) {
 	store := testutil.Database(t)
 	ctx := context.Background()
 	secret := "isolated domain password"
-	if err := store.SyncAdministrator(ctx, "admin", secret); err != nil {
+	if err := store.InitializeAdministrator(ctx, "admin", secret); err != nil {
 		t.Fatal(err)
 	}
 
@@ -183,7 +183,7 @@ func TestDeleteRoleRejectsWhenUsersBound(t *testing.T) {
 	}
 }
 
-func TestConfiguredAdministratorRejectsApplicationAndOperatorWrites(t *testing.T) {
+func TestConfiguredAdministratorProtectionAndPasswordRecovery(t *testing.T) {
 	for _, operation := range []string{"disable", "password", "reset", "delete", "operator"} {
 		t.Run(operation, func(t *testing.T) {
 			s, actor := domainFixture(t)
@@ -205,6 +205,15 @@ func TestConfiguredAdministratorRejectsApplicationAndOperatorWrites(t *testing.T
 				err = s.Store.RecoverPassword(context.Background(), user.ID, "not from configuration")
 			}
 
+			if operation == "password" || operation == "operator" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := s.Sessions.Resolve(actor); err == nil {
+					t.Fatal("old administrator session survived password change")
+				}
+				return
+			}
 			if !errors.Is(err, repository.ErrConfiguredUserImmutable) {
 				t.Fatalf("configured administrator write %s was not rejected: %v", operation, err)
 			}
@@ -272,7 +281,7 @@ func TestRoleNameIsGloballyUnique(t *testing.T) {
 func TestPermissionSyncReappliesBuiltinData(t *testing.T) {
 	store := testutil.Database(t)
 	ctx := context.Background()
-	if err := store.SyncAdministrator(ctx, "admin", "isolated seed password"); err != nil {
+	if err := store.InitializeAdministrator(ctx, "admin", "isolated seed password"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -303,8 +312,8 @@ func TestPermissionSyncReappliesBuiltinData(t *testing.T) {
 	if err := repository.InsertUser(ctx, store.DB, regularID, "regular", "regular", "Regular", "", false); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SyncAdministrator(ctx, "regular", "isolated conflicting password"); err == nil {
-		t.Fatal("administrator maintenance took over an existing account")
+	if err := store.InitializeAdministrator(ctx, "regular", "isolated conflicting password"); err != nil {
+		t.Fatal(err)
 	}
 	var configured uuid.UUID
 	if err := store.Pool.QueryRow(ctx, `SELECT id FROM iam.users WHERE configured`).Scan(&configured); err != nil {

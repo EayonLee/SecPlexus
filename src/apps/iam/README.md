@@ -8,9 +8,9 @@
 
 IAM 是整个平台里唯一知道「你是谁、你能干什么」的地方。
 
-用户登录拿到 HttpOnly Cookie。此后每个请求，业务模块把 Cookie 转给 IAM，IAM 回答两件事，这个人是谁，这个动作允不允许。业务模块不存用户表，不校验密码，不判断角色。
+用户登录拿到 HttpOnly Cookie。访问受保护的 Console 或 Ingest 管理接口时，业务模块把原用户会话和所需权限交给 IAM 校验。业务模块不存用户表，不校验密码，不判断角色。
 
-用 Go + Gin 实现，不部署 Keycloak、Zitadel 这类独立账号产品。认证、用户目录、授权在同一个进程里。大厂拆成独立用户中心是被几十个系统几万员工的规模逼出来的部署拆分，不是领域本该拆。我们就一套安全运营团队，拆开只剩同步和一致性成本。Grafana、GitLab、Django、TheHive 都是内置合并的。
+IAM 使用 Go 和 Gin。账号、认证、权限目录和授权判定由同一服务维护。
 
 ## 它管什么，不管什么
 
@@ -18,7 +18,7 @@ IAM 是整个平台里唯一知道「你是谁、你能干什么」的地方。
 |---|---|
 | 账号、密码、登录会话 | 业务资源的属主和可见性 |
 | 用户与角色、角色与权限的绑定 | 审批状态机 |
-| 角色与权限的增删改 | 菜单和按钮长什么样 |
+| 角色管理与权限授予 | 菜单和按钮长什么样 |
 | 登录、改密、审计 | 具体某条 Case 该不该给你看 |
 | 回答「这个用户有没有这个 action 的权限」 | 业务模块内部的状态检查 |
 
@@ -28,29 +28,11 @@ IAM 回答的是「你有没有这个能力」，不是「这条数据归不归�
 
 ### 三个概念
 
-**用户**是自然人，全局唯一。一个人的账号在整个平台只有一个。
-
-**角色**是权限的容器。角色只有名称、说明和权限三项，没有业务代码、没有类型；除内置的超级管理员外不预设任何角色，需要什么角色由使用者按需创建并勾选权限。
-
-**权限**是扁平的能力键，共 7 项。没有分级作用域，也没有作用域参数。
-
-授权只有一条路径：
-
-```
-用户 --user_roles--> 角色 --role_permissions--> 权限
-```
-
-用户直接持有角色，没有中间关系对象；角色全局存在，不属于任何范围。没有继承、没有作用域、没有按范围裁剪的判定分支。
-
-产品是一台设备、一个安全运营团队、一套权限：没有外部租户，没有多客户隔离。因此模型里没有租户、范围或关系中间层，也就不存在「先解析范围再合并授权」的递归判定。
+**用户**是平台登录账号，用户名按小写形式唯一。**角色**将一组权限授予用户。**权限**由[权限目录](internal/authorization/permissions.json)中的稳定键标识，适用于单团队部署。
 
 ### 多角色，权限取并集
 
-一个人可以同时是「管理员」和「审计员」。有效权限是所有角色的并集。
-
-刻意这么设计。现实中同一个人经常身兼多职，强制单角色会逼出「为每种组合建一个角色」的组合爆炸，最后角色表里躺着「管理员+审计员」「管理员+只读」这类垃圾。
-
-首版没有 deny 优先级，没有角色继承，没有用户直授。要收回权限就把用户从角色里移除，或把权限从角色里去掉。
+用户可以持有多个角色，显式授权经 `user_roles` 和 `role_permissions` 取得。IAM 还会合并所有已登录用户共享的 `authenticated` 角色权限。默认基线允许读取 Console 上下文、数据接入和解析规则。移除个人角色后，基线赋予的访问能力仍有效。委派权限另按操作者可授予的权限检查。[基线定义](internal/repository/store.go) · [会话权限与委派](internal/service/service.go)
 
 ### 权限目录在代码里
 
@@ -66,8 +48,8 @@ iam.roles.manage     创建、修改、删除角色      high     需近期认�
 iam.audit.read       查看审计事件              normal   无需近期认证
 ```
 
-高风险键标记 `requires_recent_auth`：操作者必须在近期认证窗口（默认 30 分钟）内确认过密码，
-否则返回 `iam.recent_auth_required`。个人资料页与每个管理表单共用同一个确认框，确认后自动重放该次提交。
+标记 `requires_recent_auth` 的权限要求操作者在近期认证窗口（默认 30 分钟）内确认过密码，
+否则返回 `iam.recent_auth_required`。通用管理表单保留草稿。操作者在确认框完成二次认证后，表单用原值再提交一次；取消认证则停止提交。
 
 清单在 `internal/authorization/permissions.json`，版本化管理。数据库持有运行时投影，由 `iam migrate` 同步。常驻服务只读核对迁移版本和目录条目。
 
@@ -83,35 +65,26 @@ iam.audit.read       查看审计事件              normal   无需近期认证
 
 ### 一次授权判定怎么走的
 
-五个步骤，全在同一个数据库事务里。
+接收 `POST /authorize` 时，HTTP 处理器先核对服务凭证与权限白名单，再检查转发的原请求和 CSRF、加载会话。随后在数据库事务中复核逻辑会话、读取角色与基线权限，并按目标权限检查近期认证窗口。
 
-1. 校验服务凭证与 action 白名单（服务调用场景）。
-2. 加载用户会话，校验状态、token 摘要与 `auth_epoch`。
-3. 取该用户经 `user_roles` 持有的全部角色，合并 `role_permissions` 得到有效权限。
-4. 判断目标 action 是否在有效权限内，并检查 `requires_recent_auth` 的近期认证窗口。
-5. 写审计并返回决定。
-
-只做请求内合并，不跨请求缓存。这是刻意的。一旦缓存「允许」结果，撤权就不是即时的，用户被移出角色后还能继续访问一段时间。不存在 Redis 故障后继续用旧权限的降级路径。
-
-依赖不可用时返回 503，绝不放行。
-
-判定结果只有 `{allowed, decision_id, principal}`：扁平模型没有范围字段，调用方也不需要再比对作用域。
+允许时返回 `allowed`、`decision_id` 和 `principal`。拒绝按错误协议返回。授权判定产生运行日志；IAM 管理写入另在业务事务中追加审计事实。[授权处理器](internal/handler/server.go) · [授权与管理事务](internal/service/service.go)
 
 `GET /api/v1/iam/permission-catalog` 提供启动自检使用的权限键列表。Ingest 的服务凭证可读取此目录以核对引用的权限键。其管理 API 仍须携带原用户会话，由 IAM 进行权限判定。
 
 ### 内置数据来自数据库
 
-三类内置数据由显式迁移任务按配置幂等写入，前端只读接口，不在前端写死任何内置行：
+迁移同步权限目录、内置超级管理员角色及登录基线角色。托管管理员在首次初始化时创建。
 
 1. **权限目录**：以代码中的 `permissions.json` 为准，补充缺失键，更新描述、风险级别与可委派等元数据。
 2. **超级管理员角色**：`name='超级管理员'`、`builtin=true`，权限是权限目录全部有效键；只补不删。该角色不可改名称、不可改说明、不可改权限、不可删除。
-3. **配置管理员**：`bootstrap.username/password` 写入 `users.configured=true`，并授予超级管理员角色；改配置后执行迁移，更新用户名或密码并撤销旧会话。
+3. **登录基线角色**：迁移为 `authenticated` 补齐上文的三项读取权限。该角色的 `builtin` 标记为 false。其权限会并入每个登录用户的有效权限，调整前应按全体用户的影响范围评估。
+4. **配置管理员**：`bootstrap.username/password` 写入 `users.configured=true`，并授予超级管理员角色；首次用 `initialize-administrator` 创建。默认登录名为 `admin`，初始密码为 `secplexus123456`。本人可在个人资料中修改密码，旧会话随即失效。
 
-标记写在数据里：`roles.builtin` 标记内置角色，`users.configured` 标记配置托管账号。数据库对两列各有一个部分唯一索引（`roles_single_builtin`、`users_single_configured`），保证各只有一行；服务层据标记拒绝改名、改权限、删除、停用与页面改密。
+标记写在数据里：`roles.builtin` 标记内置角色，`users.configured` 标记配置托管账号。数据库对两列各有一个部分唯一索引（`roles_single_builtin`、`users_single_configured`），分别限制为至多一行；服务层据标记拒绝改名、改权限、删除、停用与他人重置密码。
 
 超级管理员就是「持有内置超级管理员角色」这一条数据，不再有 `users.is_super_admin`。
 
-它是最后的兜底。配置管理员不能在页面被删除、停用或改密码：如果能被页面修改，一个被盗的普通管理员账号就能把自己提权成超管，整个权限体系归零。
+配置管理员保留运维恢复入口。管理页面禁止删除、停用该账号或重置其密码。
 
 明文不进响应和日志。
 
@@ -146,10 +119,10 @@ iam.audit.read       查看审计事件              normal   无需近期认证
 登录
   → 校验密码（Argon2id）
   → 建逻辑会话（user_sessions）
-  → SCS 写 Cookie（存会话 ID）
+  → SCS 在服务端保存逻辑会话 ID，向浏览器签发会话令牌
   → 返回 HttpOnly Cookie
 
-每个后续请求
+后续需要用户身份的请求
   → 加载 Cookie
   → 查逻辑会话：状态 / token 摘要 / 账号版本 / 双超时
   → 续期 idle_expires_at（不超过 absolute）
@@ -165,8 +138,6 @@ iam.audit.read       查看审计事件              normal   无需近期认证
 
 `absolute_expires_at` 是硬上限，默认 8 小时，滚动续期不能突破它。
 
-**这套比 JWT 更严格**。JWT 一旦签发无法撤销，而这里每次请求都查库验证，撤权即时生效。
-
 Cookie 特性
 
 ```
@@ -174,7 +145,7 @@ HTTP 环境   spx_session          HttpOnly, SameSite=Lax, Path=/
 HTTPS 环境  __Host-spx_session   HttpOnly, SameSite=Lax, Path=/, Secure
 ```
 
-CSRF token 放在独立 Cookie `spx_csrf`，写请求必须带 `X-CSRF-Token` header。
+浏览器先请求 `GET /api/v1/iam/auth/context`，取得响应中的 `data.csrf_token`。用户写请求用 `X-CSRF-Token` 发送这个值，并由浏览器携带 HttpOnly 的 `spx_csrf` Cookie。
 
 ### 登录防爆破
 
@@ -190,7 +161,7 @@ CSRF token 放在独立 Cookie `spx_csrf`，写请求必须带 `X-CSRF-Token` he
 
 密码计算有并发上限，同时最多 4 个 Argon2id 运算。这是防 CPU 打满，不是限用户。
 
-失败登录也写审计（`outcome=denied`，`reason=invalid_credentials`），但只在有明确用户时递增失败计数。不存在的用户名不会暴露差异，实现上走一个假哈希比较，耗时一致。
+失败登录也写审计（`outcome=denied`，`reason=invalid_credentials`），但只在有明确用户时递增失败计数。用户名不存在时也执行一次哈希比较，并返回相同的凭据错误。
 
 ### 账号规则
 
@@ -210,31 +181,7 @@ CSRF token 放在独立 Cookie `spx_csrf`，写请求必须带 `X-CSRF-Token` he
 
 ### 模块间关系
 
-业务模块是**平级**的，没有上下游之分。
-
-```
-                    浏览器
-                       │  Cookie + CSRF
-                       ▼
-                  Web（同源入口）
-                       │  /api/v1/{module}/* 窄代理
-        ┌──────────────┼──────────────┐
-        ▼              ▼              ▼
-    Console       llm-gateway    collector…
-        │              │              │
-        └──────────────┴──────────────┘
-                       │  各自独立调用
-                       ▼
-                      IAM（:8081）
-                   ├─▶ PostgreSQL
-                   └─▶ Redis
-```
-
-每个模块从 Web 同源入口进入，各自向 IAM 要授权结论。
-
-**Console 不是网关，不是权限中转站。** 它只是安全运营业务模块，按自身业务需要调用其他模块。其他模块要验权限，直接调 IAM。
-
-这一点在架构文档里写死了（`docs/design/architecture/02-technical-architecture.md`），也是代码事实，Web 的代理白名单里 `iam` 和 `console` 是并列的两个模块前缀，没有谁包着谁。
+Web 按模块前缀将请求转发给 IAM、Console 或 Ingest。Console 和 Ingest 的受保护接口各自调用 IAM 授权。设备推送使用数据接入令牌。IAM 用 PostgreSQL 保存账号、会话与审计，用 Redis 做登录限流。
 
 ### IAM 的请求链路
 
@@ -258,14 +205,14 @@ Web 只做转发，不解析账号，不合并权限。Cookie 原样传。
 
 | 用途 | 选择 | 为什么 |
 |---|---|---|
-| HTTP | Gin | 原生路由、中间件、错误链、SSE |
+| HTTP | Gin | 原生路由、中间件和错误链 |
 | 数据访问 | sqlc（生成类型化查询）+ pgx v5 | SQL 是唯一事实源，列名/类型/参数在编译期受检查；schema 取 goose 迁移，不维护第二份 DDL。见 [数据访问规范](../../../docs/development/data-access.md) |
 | 驱动 | pgx v5 | 连接池只有一份：`database/sql` 适配、SCS 会话存储和迁移检查共用它 |
 | 会话 | SCS | Cookie 编码、续期、store 接口现成 |
 | 密码 | Argon2id | 内存硬，抗 GPU 爆破 |
 | CSRF | gorilla/csrf | 标准实现 |
 | 迁移 | Goose | 显式执行，版本记录在库，不做启动自动建表 |
-| 命令 | Cobra | 七个子命令 |
+| 命令 | Cobra | 启动、校验、迁移与账号维护 |
 | 配置 | Viper + mapstructure | YAML 声明环境占位，严格类型解码 |
 
 ### 九张表
@@ -278,15 +225,15 @@ iam.permissions           权限目录（运行时投影；键即标识）
 iam.role_permissions      角色 ↔ 权限
 iam.user_roles            用户 ↔ 角色
 iam.user_sessions         逻辑会话（可枚举、可撤销）
-iam.scs_sessions          SCS 的 Cookie 存储
+iam.scs_sessions          SCS 服务端会话数据与过期时间
 iam.audit_events          审计
 ```
 
 三条值得知道的设计
 
-**密码单独一张表**：登录失败计数要用 `FOR UPDATE` 锁行。合进 `users` 的话，每次登录都会锁用户行，挡住所有读操作。
+**凭据与账号分表**：密码哈希、失败计数和锁定截止时间保存在 `password_credentials`。普通资料查询无需读取密码哈希。
 
-**两张会话表不是重复**：`scs_sessions` 只存 Cookie 指向的会话 ID，`user_sessions` 存完整状态（token 摘要、账号版本、双超时）。Cookie 带指针，状态在库里。
+**两张会话表**：`scs_sessions` 保存 SCS 编码的会话数据和过期时间；`user_sessions` 保存逻辑会话状态、令牌摘要、账号版本、空闲及绝对过期时间。撤销和身份校验依据逻辑会话。
 
 **绑定直接指向全局对象**：`user_roles(user_id, role_id)` 的主键就是唯一绑定，`role_permissions(role_id, permission_key)` 指向角色与权限目录。没有作用域列，从存储层杜绝重复授予与悬空权限。
 
@@ -298,41 +245,13 @@ iam.audit_events          审计
 
 ## 别的服务怎么用
 
-### 一个客户端，一个方法
+### 调用方接入
 
-```go
-import "github.com/EayonLee/SecPlexus/src/packages/go/iamclient"
-
-client, _ := iamclient.New(
-    "http://127.0.0.1:8081",
-    os.Getenv("SPX_CONSOLE_IAM_TOKEN"),
-)
-defer client.Close()
-
-decision, err := client.Authorize(
-    ctx, r,
-    iamclient.PermissionIAMUsersRead,
-)
-```
-
-`r` 是原始 `*http.Request`，client 从里面取 Cookie、CSRF header、method、path、Origin。调用方不用自己拼。
-
-返回的 `decision`
-
-```go
-decision.Allowed       // 允不允许
-decision.DecisionID    // 排障和审计关联
-decision.Principal     // 用户是谁
-decision.Scope         // {kind:"platform"}，扁平模型只有这一个范围
-```
-
-`iamclient` 包里除 `Authorize` 外只有 `Close`。类型定义在 `types.go`，权限常量是生成代码。
+Console 在启动时使用配置中的 IAM 地址和服务凭证创建客户端，再由路由为 `/api/v1/console/context` 声明 `console.context.read`。共享中间件把原请求的会话、CSRF 和来源信息交给 IAM。授权结果包含 `allowed`、`decision_id` 和 `principal`。就绪检查用 `ValidateActions` 核对依赖的权限键；需要持久审计的服务通过 `RecordAudit` 提交事实。[Console 路由](../console/internal/router/routes.go) · [授权契约](../../packages/go/iamclient/types.go) · [审计与目录客户端](../../packages/go/iamclient/audit.go)
 
 ### 两条铁律
 
-**服务凭证不能替代登录用户。** 每个调用方有自己的 token，在 IAM 的 `service_clients` 里配置，同时限定能问哪些 action。token 只证明「我是 Console」，不证明「我是张三」。IAM 验完服务凭证后，还要再验用户 Cookie。
-
-**用户 Cookie 不能替代服务凭证。** 反过来也不行。两条通道独立，缺一不可。
+`POST /authorize` 同时校验调用服务、该服务允许查询的权限和原用户会话。`GET /permission-catalog` 与 `POST /audit-events` 校验服务凭证及相应权限，可在没有浏览器会话时调用。
 
 配置长这样
 
@@ -349,7 +268,7 @@ service_clients:
 
 Console 与 Ingest 均作为独立服务客户端直连 IAM。Console 按用户会话请求 `console.context.read`，就绪探针读取权限目录。Ingest 按数据接入、事件读取和解析规则分别请求权限，并向 IAM 投递管理审计。IAM 的服务客户端白名单与用户有效权限共同约束授权结果。部署时分别配置每个客户端的凭证，并与调用方配置匹配。[服务客户端配置](config.yaml) · [权限权威清单](internal/authorization/permissions.json)
 
-**维护权限时**，修改上述清单，从仓库根运行 `pnpm catalogs:generate` 和 `pnpm catalogs:check` 核对 Go / Web 派生物；再用真实授权请求验证允许、拒绝与退役键。迁移命令同步 PostgreSQL 中的权限元数据，用户和角色分配继续由 IAM 管理。遇到不一致，先比对运行版本的清单、派生常量、服务白名单和数据库权限状态，保留角色分配记录。恢复数据库后的会话处理见下文“七个命令”。
+**维护权限时**，修改上述清单，从仓库根运行 `pnpm catalogs:generate` 和 `pnpm catalogs:check` 核对 Go / Web 派生物；再用真实授权请求验证允许、拒绝与退役键。迁移命令同步 PostgreSQL 中的权限元数据，用户和角色分配继续由 IAM 管理。遇到不一致，先比对运行版本的清单、派生常量、服务白名单和数据库权限状态，保留角色分配记录。恢复数据库后的会话处理见下文[运维命令](#运维命令)。
 
 新增调用方时，在 IAM 的 `service_clients` 加入独立凭证和所需 action，在调用方启动时通过 `iamclient.New` 创建客户端并处理初始化错误。将客户端传给本模块路由，按声明的权限调用 `Authorize` 或共享鉴权中间件。重载配置按各自模块的启动方式重启 IAM 和调用方。[客户端实现](../../packages/go/iamclient/client.go) · [Console 路由示例](../console/internal/router/routes.go)
 
@@ -361,7 +280,7 @@ Console 与 Ingest 均作为独立服务客户端直连 IAM。Console 按用户�
 
 不该做，读 IAM 的表。不该做，导入 IAM 的 `internal` 包。不该做，自己实现一套角色判断。
 
-Console 就是这么接的，`src/apps/console/internal/handler/server.go` 里只有 `s.IAM.Authorize` 调用，其余全是业务逻辑。
+Console 在[路由注册](../console/internal/router/routes.go)中为上下文接口挂载共享鉴权中间件。
 
 ## 怎么跑起来
 
@@ -370,15 +289,13 @@ Console 就是这么接的，`src/apps/console/internal/handler/server.go` 里�
 从仓库根目录，用统一入口
 
 ```sh
-cp .env.example .env
-chmod 600 .env
-# 填数据库密码、管理员密码、CSRF key、Console 的 IAM token
-
-pnpm compose:up postgres redis   # 或者连已有实例
-make dev
+make config MODULES="iam"
+# 填写根 .env 中的 IAM 凭据、PostgreSQL 和 Redis 连接
+make compose-up SERVICES="postgresql redis"   # 已有实例可跳过
+make dev MODULES="iam"
 ```
 
-`make dev` 先跑迁移和初始化，再启动 IAM、Console、Web。
+上述命令先执行 IAM 迁移与管理员初始化，再启动 IAM。
 
 ### 运维命令
 
@@ -387,7 +304,6 @@ go run ./src/apps/iam/cmd check-config         --config src/apps/iam/config.yaml
 go run ./src/apps/iam/cmd serve                --config src/apps/iam/config.yaml
 go run ./src/apps/iam/cmd migrate --config src/apps/iam/config.yaml
 go run ./src/apps/iam/cmd initialize-administrator --config src/apps/iam/config.yaml
-go run ./src/apps/iam/cmd sync-administrator --config src/apps/iam/config.yaml
 go run ./src/apps/iam/cmd status               --config src/apps/iam/config.yaml
 go run ./src/apps/iam/cmd maintain             --config src/apps/iam/config.yaml
 go run ./src/apps/iam/cmd revoke-after-restore --config src/apps/iam/config.yaml
@@ -396,15 +312,7 @@ go run ./src/apps/iam/cmd reset-password --user-id <uuid> --config src/apps/iam/
 
 `check-config` 离线校验，不连数据库不建日志。改完配置先跑这个。
 
-端口、登录限流、锁定策略、会话与留存都在根 `.env.example`。整栈 Compose 使用 Docker 日志轮转，独立运行的文件日志选项在 IAM 分组中以注释展示。已有托管管理员改名或改密须执行 `sync-administrator`。 [配置指南](../../../docs/development/configuration.md)
-
-Compose 下修改根 `.env` 后，使用当前部署的项目名执行维护命令。
-
-```sh
-docker compose --project-directory . --env-file .env -p "$COMPOSE_PROJECT_NAME" \
-  -f deploy/compose/compose.yaml run --rm --no-deps \
-  --entrypoint /usr/local/bin/spx-entrypoint iam-initialize sync-administrator
-```
+端口、登录限流、锁定策略、会话与留存都在根 `.env.example`。整栈 Compose 使用 Docker 日志轮转，独立运行的文件日志选项在 IAM 分组中以注释展示。 [配置指南](../../../docs/development/configuration.md)
 
 
 `status` 只读，不因状态查询隐式建表。
@@ -413,7 +321,7 @@ docker compose --project-directory . --env-file .env -p "$COMPOSE_PROJECT_NAME" 
 
 `revoke-after-restore` 必须在数据库恢复后、开放流量前跑。否则备份里的旧会话会复活。
 
-`reset-password` 是运维兜底，交互式无回显输入，走和普通改密一样的用例，撤销会话、写审计，不会顺便提权。托管账号通过 `sync-administrator` 维护。
+`reset-password` 是运维兜底，交互式无回显输入，走和普通改密一样的用例，撤销会话、写审计，不会顺便提权。初始管理员可通过个人资料修改自己的密码。
 
 ### 首次启动做了什么
 
@@ -424,14 +332,14 @@ docker compose --project-directory . --env-file .env -p "$COMPOSE_PROJECT_NAME" 
       ↓
 首次写入配置管理员（configured=true）并授予超级管理员角色
       ↓
-校验 schema 版本与唯一超管存在
+校验 schema 版本和配置管理员状态
       ↓
 serve 就绪
 ```
 
 没有安装页面。管理员是配置给的，直接去登录页登。
 
-迁移同步权限目录与内置角色。首次管理员初始化使用已有角色，由 `initialize-administrator` 完成，重复执行保留账号及凭据。运行 `sync-administrator` 才会应用配置中的托管管理员变更，更新账号版本并撤销旧会话。命令拒绝接管已有普通账号。
+迁移同步权限目录与内置角色。首次管理员初始化使用已有角色，由 `initialize-administrator` 完成，重复执行保留账号及凭据。命令拒绝接管已有普通账号。
 
 ### 配置
 
@@ -464,7 +372,7 @@ SPX_INGEST_IAM_TOKEN        Ingest 调 IAM 凭证，32–512 字节，使用独�
 
 ## API 一览
 
-25 个业务路由加 1 个服务路由，全部在 `/api/v1/iam` 下。另有 `/health/ready` 就绪检查。
+用户与服务接口均在 `/api/v1/iam` 下，由[路由注册](internal/router/routes.go)分别装配鉴权。另有 `/health/ready` 就绪检查。
 
 **认证**
 
@@ -522,6 +430,7 @@ GET  /audit-events           审计日志（单一列表，无范围裁剪）
 ```
 POST /authorize              服务凭证 + action 白名单 + 原用户上下文
 POST /audit-events           服务凭证 + iam.audit.write，提交审计事实
+GET  /permission-catalog     服务凭证 + iam.permissions.read，读取权限键目录
 ```
 
 服务审计的 `occurred_at` 可传 RFC 3339 发生时间。IAM 按 UTC 保存，省略时使用数据库时钟。同一个 `event_id` 重投只记录一次。
@@ -541,7 +450,7 @@ actor_type      -- user / system / deployment_operator
 actor_id        -- 操作者
 actor_name      -- 快照，防止用户改名后追溯困难
 action          -- 如 iam.roles.manage
-target_type     -- user / role / session / platform
+target_type     -- user / role / session / platform / input / mapping
 target_id       -- 目标 ID
 outcome         -- success / denied / failure
 reason_code     -- 受控原因码
@@ -550,7 +459,7 @@ decision_id     -- 授权判定关联
 metadata        -- 白名单字段，8KiB 以内
 ```
 
-审计不带范围维度，也不按范围裁剪：单一列表按 `action`、`actor_id`、`outcome` 与时间过滤。审计和业务变更在同一事务，要么都成要么都不成。审计写入失败会导致安全变更回滚。授权变更只记录差异（`permissions_added` / `permissions_removed`、`roles_added` / `roles_removed`），避免整份集合撑破 metadata 上限。
+审计不带范围维度，也不按范围裁剪：单一列表按操作者名称（`actor`）、结果（`outcome`）和 UTC 时间范围（`from`、`to`）过滤。审计和业务变更在同一事务，要么都成要么都不成。审计写入失败会导致安全变更回滚。授权变更只记录差异（`permissions_added` / `permissions_removed`、`roles_added` / `roles_removed`），避免整份集合撑破 metadata 上限。
 
 不记录密码、Cookie、原始请求体。
 
@@ -558,11 +467,11 @@ metadata        -- 白名单字段，8KiB 以内
 
 | 数据 | 默认 | 说明 |
 |---|---|---|
-| 审计 | 365 天 | 《网络安全法》第二十一条要求日志留存不少于六个月。180 天正好是法定下限没有余量，所以默认一年 |
-| 已失效会话 | 30 天 | 只影响审计排查用的历史，会话有效性由 `absolute_expires_at` 判定 |
-| SCS Cookie 行 | 过期即清 | 临时存储 |
+| 审计记录 | 365 天 | 从 `occurred_at` 计算，配置为 `retention.audit_days` |
+| 逻辑会话 | 30 天 | 从 `absolute_expires_at` 计算，配置为 `retention.session_days`。提前撤销不改变清理起点 |
+| SCS 会话数据 | 按行的 `expiry` | 过期后可清理，无独立留存天数 |
 
-都可配置。清理是物理删除，删掉之后追溯不了。
+部署侧调度 `iam maintain`。每次每表最多删除 1,000 行，有积压时需继续运行。[清理 SQL](internal/repository/queries/maintenance.sql)
 
 ## 实现结构
 
@@ -592,7 +501,7 @@ src/apps/iam/
 目录、依赖方向与命名遵循[后端工程结构规范](../../../docs/development/backend-structure.md)。
 
 表结构、封闭取值、注释与索引遵循[数据库设计规范](../../../docs/development/database-design.md)：
-每个业务表与列都有注释（`migrations/00002_table_comments.sql`），`status`/`state`/`risk_level`/`actor_type`/`outcome`
+每个业务表与列都有注释（[IAM 建库迁移](migrations/00001_init.sql)），`status`/`state`/`risk_level`/`actor_type`/`outcome`
 的取值在 `internal/enum` 定义一次，Go 代码比较常量而不是字符串字面量。
 
 想换授权求值引擎（比如将来上 Casbin 或 OpenFGA），改 `authorization` 一个包就行。
@@ -605,7 +514,7 @@ SCS 的 `LoadAndSave` 不能保证「会话写库失败时不发送成功响应�
 
 失败时补偿撤销已创建的逻辑会话，然后返回 503。不会出现「浏览器拿到 Cookie 但服务端没这个会话」的哑状态。
 
-Console 的 SSE 是流式，不经过这个屏障。
+该提交屏障仅用于由 IAM 管理浏览器会话的路由。
 
 ### 管理写操作用统一事务边界
 
@@ -662,11 +571,7 @@ Console 的 SSE 是流式，不经过这个屏障。
 | 仍有用户持有的角色不可删除 | `iam.role_in_use` |
 | 角色名全局唯一 | `iam.role_name_taken` |
 
-配置管理员的内置角色由部署配置保证：即便还有别的超级管理员，页面也不能把它摘掉——否则下次启动会补回，
-使用者会看到「改了又变回去」。其他角色按需创建与删除。
-
-删除账号不再被历史归属卡住：`roles.created_by` 与 `user_roles.created_by` 是 `ON DELETE SET NULL`，
-删账号只把创建人置空，角色绑定与审计都保留；凭据、会话与角色绑定随主体级联删除。
+配置管理员必须保留内置超级管理员角色。删除其他用户时，该用户自己的角色绑定、凭据和逻辑会话随之删除。该用户创建的其他角色或授权记录保留，创建人外键置空。审计保留原操作者快照。[外键与审计表定义](migrations/00001_init.sql)
 
 ## 几个容易被误解的点
 
@@ -674,7 +579,7 @@ Console 的 SSE 是流式，不经过这个屏障。
 
 **它也做用户登录。** `POST /auth/login` 是真账号密码登录，返回 HttpOnly Cookie。不只是服务间认证。
 
-**它不缓存授权结果。** 每次判定都读数据库。将来如果压测证明是瓶颈，也只会考虑缓存拒绝结果，不会缓存允许结果。
+**它不缓存授权结果。** 每次判定都读数据库。
 
 **Console 不是必经中转。** 其他模块要验权限直接调 IAM，不用经过 Console。
 
@@ -688,4 +593,6 @@ Console 的 SSE 是流式，不经过这个屏障。
 - [配置指南](../../../docs/development/configuration.md) 字段、优先级、重启要求
 - [测试指南](../../../docs/development/testing.md) 怎么跑单元、集成、E2E
 - [角色管理开发示例](../../../docs/development/role-management.md) 从协议到前端的一条完整链路
+- 管理操作失败时，用响应的请求号关联 `http.completed`、`iam.management.completed` 和 `postgresql.failed`。例如 `phase=append_audit` 意味着审计写入阶段失败；提交未获确认时用审计事实核实结果。
+- 登录或二次认证失败先看 HTTP 状态。429 表示真正超过限额，503 可能来自 Redis；用相同请求号的失败原因和依赖就绪状态区分。
 - [日志与错误定位](../../../docs/development/observability.md) 用 request_id 串起跨服务排障

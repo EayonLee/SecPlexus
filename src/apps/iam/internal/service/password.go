@@ -36,11 +36,6 @@ func (s *Service) ChangePassword(ctx context.Context, oldPassword, newPassword, 
 			return err
 		}
 
-		if locked.Configured {
-			// 配置管理员的密码只能由部署配置更新，否则下次启动会被覆盖。
-			return repository.ErrConfiguredUserImmutable
-		}
-
 		normalized, err := account.NormalizeUsername(p.Username)
 		if err != nil {
 			return repository.ErrUnauthenticated

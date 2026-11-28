@@ -25,7 +25,7 @@ Plan:
 
 ## Verification
 
-<!-- Commands you actually ran and their results. Do not mark unrun checks as passing. -->
+<!-- Commands you actually ran and their results. For changed diagnostics, identify the failure exercised through the normal entry point and the event or field that distinguished it. Exclude sensitive values. -->
 
 ```text
 make test

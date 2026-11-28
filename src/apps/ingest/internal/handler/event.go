@@ -3,6 +3,8 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -32,7 +34,12 @@ func ReadEvent(reader EventReader) gin.HandlerFunc {
 		ctx := c.Request.Context()
 		value, err := reader.ReadEvent(ctx, id, start.UTC(), end.UTC())
 		if err != nil {
-			logging.From(ctx).Error("Could not read event", "event", "ingest.event.read_failed", "error", logging.Error(err))
+			level := slog.LevelError
+			if errors.Is(ctx.Err(), context.Canceled) {
+				level = slog.LevelDebug
+			}
+			logging.From(ctx).Log(ctx, level, "Could not read event", "event", "ingest.event.read_failed",
+				"event_id", id.String(), "window_ms", end.Sub(start).Milliseconds(), "error", logging.Error(err))
 			result.Fail(c.Writer, result.CodeServiceUnavailable)
 			return
 		}

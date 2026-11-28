@@ -35,12 +35,12 @@ postgresql:
   url: "${SPX_POSTGRESQL_URL-}"
 
 # Redis
-# IAM 和 Ingest 共用一个逻辑库，HTTP 接入限流按模块键前缀区分。
+# 平台共用一个逻辑库，模块使用各自的键前缀。
 redis:
   # 分项与 url 二者择一；url 优先级更高。
   host: "${SPX_REDIS_HOST-127.0.0.1}"
   port: "${SPX_REDIS_PORT-6379}"
-  user: "${SPX_REDIS_USER-default}"
+  user: "${SPX_REDIS_USER-secplexus}"
   password: "${SPX_REDIS_PASSWORD-secplexus}"
   # 与 IAM 共用逻辑库，使用模块前缀区分数据。
   db: "${SPX_REDIS_DB-0}"
@@ -51,23 +51,20 @@ redis:
 kafka:
   # 独立运行填写集群连接。Compose 使用自带 Kafka。
   brokers: "${SPX_KAFKA_BROKERS-}"
-  security_protocol: "${SPX_KAFKA_SECURITY_PROTOCOL-plaintext}"
+  security_protocol: "${SPX_KAFKA_SECURITY_PROTOCOL-sasl_plaintext}"
   tls_ca_file: "${SPX_KAFKA_TLS_CA_FILE-}"
-  namespace: "${SPX_KAFKA_NAMESPACE-spx}"
+  sasl_mechanism: "${SPX_KAFKA_SASL_MECHANISM-PLAIN}"
+  sasl_username: "${SPX_KAFKA_USERNAME-secplexus}"
+  sasl_password: "${SPX_KAFKA_PASSWORD-secplexus}"
+  namespace: "${SPX_KAFKA_NAMESPACE-secplexus}"
   retention_days: "${SPX_KAFKA_RETENTION_DAYS-7}"
 
-# ClickHouse 事件存储。写入、回查和迁移身份分别配置。
+# ClickHouse 事件存储。写入、回查和迁移共用部署账号。
 clickhouse:
   url: "${SPX_CLICKHOUSE_URL-}"
-  database: "${SPX_INGEST_CLICKHOUSE_DATABASE-spx}"
-  username: "${SPX_INGEST_CLICKHOUSE_USERNAME-}"
-  password: "${SPX_INGEST_CLICKHOUSE_PASSWORD-}"
-
-  reader_username: "${SPX_INGEST_CLICKHOUSE_READER_USERNAME-}"
-  reader_password: "${SPX_INGEST_CLICKHOUSE_READER_PASSWORD-}"
-
-  migration_username: "${SPX_INGEST_CLICKHOUSE_MIGRATION_USERNAME-}"
-  migration_password: "${SPX_INGEST_CLICKHOUSE_MIGRATION_PASSWORD-}"
+  database: "${SPX_INGEST_CLICKHOUSE_DATABASE-secplexus}"
+  username: "${SPX_CLICKHOUSE_USERNAME-secplexus}"
+  password: "${SPX_CLICKHOUSE_PASSWORD-secplexus}"
 
   timeout: 15s
 
@@ -112,18 +109,7 @@ pipeline:
   flush_interval: "${SPX_INGEST_FLUSH_INTERVAL-2s}"
 
 # 事件写入
-# Kafka 发布与写入使用独立身份。
 events:
-  publisher:
-    sasl_mechanism: "${SPX_INGEST_KAFKA_PUBLISH_SASL_MECHANISM-}"
-    sasl_username: "${SPX_INGEST_KAFKA_PUBLISH_SASL_USERNAME-}"
-    sasl_password: "${SPX_INGEST_KAFKA_PUBLISH_SASL_PASSWORD-}"
-
-  consumer:
-    sasl_mechanism: "${SPX_INGEST_KAFKA_STORE_SASL_MECHANISM-}"
-    sasl_username: "${SPX_INGEST_KAFKA_STORE_SASL_USERNAME-}"
-    sasl_password: "${SPX_INGEST_KAFKA_STORE_SASL_PASSWORD-}"
-
   # ClickHouse 写入批次与表结构核对间隔。
   batch_records: 1000
   batch_bytes: 4194304

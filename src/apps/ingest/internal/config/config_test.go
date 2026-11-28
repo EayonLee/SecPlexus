@@ -81,7 +81,7 @@ func TestConfigurationPrecedence(t *testing.T) {
 	}
 
 	// 通道与 topic 的默认值来自 YAML，不来自 Go 代码。
-	if cfg.Events.Topic != "spx.ingest.events" {
+	if cfg.Events.Topic != "secplexus.ingest.events" {
 		t.Fatal("incorrect kafka topic default")
 	}
 	if cfg.IAM.BaseURL != "http://127.0.0.1:8081" {
@@ -209,17 +209,12 @@ func TestValidateServeRejectsInvalidKafkaSecurity(t *testing.T) {
 	}
 }
 
-func TestKafkaRoleCredentialsAreIndependent(t *testing.T) {
+func TestExternalKafkaCredentialsAreSeparateFromPlatform(t *testing.T) {
 	serveEnv(t)
 	t.Setenv("SPX_KAFKA_SECURITY_PROTOCOL", "sasl_ssl")
-	for _, endpoint := range []struct{ prefix, username, password string }{
-		{"SPX_INGEST_KAFKA_PUBLISH_", "publisher", "publish-test-password"},
-		{"SPX_INGEST_KAFKA_STORE_", "consumer", "store-test-password"},
-	} {
-		t.Setenv(endpoint.prefix+"SASL_MECHANISM", "SCRAM-SHA-256")
-		t.Setenv(endpoint.prefix+"SASL_USERNAME", endpoint.username)
-		t.Setenv(endpoint.prefix+"SASL_PASSWORD", endpoint.password)
-	}
+	t.Setenv("SPX_KAFKA_SASL_MECHANISM", "SCRAM-SHA-256")
+	t.Setenv("SPX_KAFKA_USERNAME", "platform")
+	t.Setenv("SPX_KAFKA_PASSWORD", "platform-password")
 	t.Setenv("SPX_INGEST_SOURCE_SITE_A_PASSWORD", "source-site-a-test-password")
 	t.Setenv("SPX_INGEST_SOURCE_SITE_B_PASSWORD", "source-site-b-test-password")
 	file := configFile(t)
@@ -253,7 +248,7 @@ func TestKafkaRoleCredentialsAreIndependent(t *testing.T) {
 	t.Setenv("SPX_INGEST_SOURCE_SITE_A_PASSWORD", "rotated-in-parent")
 	a, b := cfg.Input.Kafka.Credentials["site-a"], cfg.Input.Kafka.Credentials["site-b"]
 	if a.Password != "source-site-a-test-password" || b.Password != "source-site-b-test-password" ||
-		cfg.Events.Publisher.Password != "publish-test-password" || cfg.Events.Consumer.Password != "store-test-password" ||
+		cfg.Kafka.Password != "platform-password" || cfg.Kafka.Username != "platform" ||
 		!a.Allows([]string{"broker-a:9093"}) || a.Allows([]string{"broker-b:9093"}) {
 		t.Fatal("Kafka configuration did not capture independent credentials")
 	}

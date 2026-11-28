@@ -26,13 +26,14 @@ contribution focused on one problem.
 
 ## Understand the codebase
 
-SecPlexus is two Go services and one Next.js application in a single repository.
-PostgreSQL stores IAM data and sessions; Redis supports login rate limiting.
+SecPlexus is three Go services and one Next.js application in a single repository.
+PostgreSQL holds IAM and Ingest management data. Ingest publishes normalized Events to Kafka, and its writer stores them in ClickHouse.
 
 | Location | Responsibility |
 | --- | --- |
 | [`src/apps/iam/`](src/apps/iam/README.md) | Accounts, authentication, sessions, users, roles, flat permissions, authorization and audit |
-| [`src/apps/console/`](src/apps/console/README.md) | Operations entry point; currently identity context and authorized SSE connections |
+| [`src/apps/console/`](src/apps/console/README.md) | Authorized identity context and health checks |
+| [`src/apps/ingest/`](src/apps/ingest/README.md) | Data inputs, parsing rules, Event publication, storage and lookup |
 | [`src/apps/web/`](src/apps/web/README.md) | Next.js, React, TypeScript, Tailwind CSS and shadcn/ui; application shell and product pages |
 | [`src/packages/go/`](src/packages/README.md) | Code genuinely shared across applications |
 | `scripts/` and `deploy/` | Development, build, test and deployment tooling |
@@ -57,7 +58,7 @@ Architecture, database and layering rules:
 | Node.js | 22.12 or later; 24 recommended |
 | pnpm | 10.32.1 |
 | GNU Make | Required for root commands on all platforms |
-| PostgreSQL / Redis | Reachable instances, or the supplied Compose stack |
+| PostgreSQL / Redis / Kafka / ClickHouse | Reachable instances, or the supplied Compose stack |
 | Docker with Compose | Only for container dependencies or container-based tests |
 
 On Windows, install GNU Make (w64devkit, Chocolatey, MSYS2 or equivalent) and run
@@ -78,31 +79,17 @@ make config
 ```
 
 `make config` creates `.env` from the template on first use and stops so you can
-review it. Set the PostgreSQL/Redis connection, the configured administrator
-password, the CSRF key and the Console service token. Follow the
+review it. Set the connections for your deployment, the CSRF key and separate IAM service tokens for Console and Ingest. Follow the
 [configuration guide](docs/development/configuration.md) for field requirements;
 keep `.env`, credentials and logs out of version control.
 
-Use existing PostgreSQL and Redis instances, or start the supplied ones:
+For the complete stack, run `make compose-up`. For source development, prepare the dependencies and Event topics, then run `make dev`. It migrates IAM and Ingest and starts the three Go services and Web. Run the Event writer separately when testing persistence. See [local setup](README.md#run-locally) and [Ingest](src/apps/ingest/README.md).
 
-```sh
-make compose-up SERVICES="postgres redis"
-make dev
-```
-
-`make config` validates all selected modules offline: no database connection,
-migration or business log. `make dev` installs Web dependencies, validates
-configuration, applies IAM migrations and starts IAM, Console and Web with hot
-reload. It connects to configured infrastructure and never starts Docker.
-
-The configured administrator is authoritative in configuration. Change
-`SPX_IAM_BOOTSTRAP_USERNAME` / `SPX_IAM_BOOTSTRAP_PASSWORD` and restart every IAM
-replica; pages and reset commands cannot change it. Ordinary accounts can change
-their own password.
+The initial administrator can change their password in Profile. Repeated initialization preserves the existing credentials. [Administrator maintenance](src/apps/iam/README.md#运维命令)
 
 | Command | Purpose |
 | --- | --- |
-| `make build` | Build both Go services and Web; does not require `.env` |
+| `make build` | Build all three Go services and Web; does not require `.env` |
 | `make preview` | Start backends and preview the built Web; configure the matching public origin |
 | `make compose-up` | Build and deploy the complete Compose stack |
 | `make stop` | Stop this checkout's applications and containers; retain data |
@@ -149,7 +136,7 @@ HTTPS is terminated by a reverse proxy.
    handlers. Update module documentation and actual callers together.
 2. Bind requests with `httpx`, use shared HTTP middleware and return ordinary JSON
    through `result`. Preserve real status codes, empty bodies and streaming.
-3. Web declares only consumed Zod models in `src/spx/api/iam/schemas.ts`, infers
+3. Web declares only consumed Zod models in the owning client under `src/apps/web/src/spx/api/`, infers
    TypeScript types and calls module APIs through Axios. Verify changes with real
    HTTP and browser tests.
 4. Change shared result codes or permissions only through their owning Go catalogs:
@@ -172,7 +159,9 @@ the [backend structure](docs/development/backend-structure.md) and the
 - Closed stored values use a `CHECK` constraint plus the module's
   `internal/enum` constants. Compare constants, not string literals.
 - Log with `logging.From(ctx)` and simple English messages. Never log passwords,
-  tokens, cookies, CSRF values, request bodies or private data.
+  tokens, cookies, CSRF values, request bodies or private data. Use the
+  [logging guide](docs/development/observability.md) to choose the owning boundary,
+  severity and correlation fields. Verify changed diagnostics through the normal entry point.
 - Format changed Go files with `gofmt`. Use Chinese Go comments beginning with
   the exported name and `snake_case` database columns.
 - In TypeScript, prefer inference, named imports, early returns and explicit types

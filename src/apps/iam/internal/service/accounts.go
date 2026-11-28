@@ -212,7 +212,7 @@ func (s *Service) ResetPassword(ctx context.Context, userID, password, requestID
 				return err
 			}
 
-			// 配置托管账号的密码只能由配置更新，页面重置会在下次启动被覆盖。
+			// 用户管理禁止他人重置内置管理员密码；本人可验证旧密码后改密。
 			if target.Configured {
 				return repository.ErrConfiguredUserImmutable
 			}

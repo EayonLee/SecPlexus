@@ -1433,7 +1433,7 @@ test("同一接入点归一化网络、认证和异常事件", async ({ page }) 
       const endpoint = new URL(environment.SPX_E2E_CLICKHOUSE_URL);
       endpoint.searchParams.set(
         "query",
-        "SELECT class_uid, parse_outcome FROM spx.events FINAL WHERE input_id={input:UUID} ORDER BY class_uid, parse_outcome FORMAT JSONEachRow",
+        "SELECT class_uid, parse_outcome FROM secplexus.events FINAL WHERE input_id={input:UUID} ORDER BY class_uid, parse_outcome FORMAT JSONEachRow",
       );
       endpoint.searchParams.set("param_input", inputId);
       await expect

@@ -6,11 +6,8 @@
 
 | 存储 | 存什么 | 访问方式 | 迁移 |
 |---|---|---|---|
-| PostgreSQL | 控制面（用户、角色、会话、审计、接入点和解析规则） | `sqlc`：SQL 写在模块的 `queries/*.sql`，生成代码入库，编译期校验列与类型 | `goose`，ledger 按 `<module>.goose_db_version` |
-| ClickHouse（暂缓） | 事件流（OCSF）、检索与聚合，只追加 | `github.com/ClickHouse/clickhouse-go/v2`：写用 `PrepareBatch` 分批，读用 `Select`/`ScanStruct`，显式 SQL，SQL 由模块维护 | `goose`（上游已支持 `DialectClickHouse`） |
-
-`sqlc` 不支持 ClickHouse（`engine: clickhouse` 会直接报 `unknown engine`），因此 CK 查询不使用 sqlc。Event 的写入列清单和预期列结构由模块的字段投影派生；
-`gorm.io/driver/clickhouse` 仍停留在 v0.7.0（2025-05），不作为选型依据。
+| PostgreSQL | 控制面（用户、角色、会话、审计、数据接入和解析规则） | `sqlc`：SQL 写在模块的 `queries/*.sql`，生成代码入库，编译期校验列与类型 | `goose`，ledger 按 `<module>.goose_db_version` |
+| ClickHouse | 标准事件，按事件 ID 和时间范围回查 | [Ingest 事件仓储](../../src/apps/ingest/internal/repository/event/store.go)使用 HTTP，以 `JSONEachRow` 同步批量写入 | `migrate-event-store` 应用[版本化 DDL](../../src/apps/ingest/migrations/clickhouse)，校验实表后在 `event_schema_migrations` 登记版本与校验和 |
 
 ## PostgreSQL 规则
 
@@ -45,30 +42,10 @@
 1. 查询必须带时间范围与 `LIMIT`，禁止无界扫描；聚合优先用物化视图预聚合，不要每次全量。
 2. 写入采用有条数、字节和期限上限的批次。Ingest 使用同步 `JSONEachRow` 批量写入，确认后提交消费位移。重放沿用已发布事件的同一排序键，精确查询覆盖后台合并前的重复记录。[ClickHouse 批量写入](https://clickhouse.com/docs/optimize/bulk-inserts)
 3. 只追加不更新；需要「当前状态」的数据放 PostgreSQL。
-4. 建表按保留期和实际查询明确分区、排序键。Ingest 的 [Event 表](../plans/event-contract/storage.md) 按事件发生日分区，以类别、发生时间及事件 ID 排序。变更字段时核对权威目录、物理投影与实际表结构，目标负载下验证扫描量和合并能力。
+4. 建表按保留期和实际查询明确分区、排序键。Ingest 的 [Event 表](../plans/event-contract/storage.md) 按 UTC 事件发生月分区并永久保留，以类别、发生时间及事件 ID 排序。变更字段时核对权威目录、物理投影与实际表结构，目标负载下验证扫描量和合并能力。
 5. 与 PostgreSQL 不 join：跨存储在 service 层组合（PG 取时间窗与实体 → CK 查事件）。
 6. 事件表不返回 API JSON；响应结构仍在 `internal/model` 定义。
 
 ## 换库预案（PostgreSQL 之外）
 
-换库的真实成本是**方言能力**，不是驱动。当前已使用的 PostgreSQL 特化项（实测计数）：
-
-| 特性 | 次数 | 换到 MySQL 族时的处置 |
-|---|---|---|
-| `timestamptz` / `interval` | 26 | 改 `datetime` 并重写区间运算 |
-| `::type` 强转 | 20 | 改 `CAST(... AS ...)` |
-| `jsonb` | 7 | 改 `JSON`（本次改造后只剩 `audit_events.metadata` 这类领域列） |
-| `ON CONFLICT` | 6 | 改 `ON DUPLICATE KEY UPDATE` |
-| `FOR UPDATE` 行锁 | 4 | 语法相同，复核隔离级别语义 |
-| `text[]` + `ANY($1)` | 4 | 改 `IN (?)` 展开 |
-| `ILIKE` / `ESCAPE` | 3 / 3 | 改 `lower(c) LIKE lower(?)` |
-| 窗口函数 | 2 | MySQL 8 可直接用 |
-| `set_config` / `current_setting` | 2 | 无对应，改应用层开关 |
-| `pg_advisory_xact_lock` | 3 | 无对应，改应用层锁 |
-| 触发器（审计追加写兜底） | 2 | 无对应，移到应用层（应用层本来已写审计） |
-
-结论与顺序：
-
-- PostgreSQL 协议兼容库（openGauss、Kingbase、GaussDB、CockroachDB 等）迁移成本最低：换驱动与 DSN，SQL 基本不动。
-- MySQL 协议族需要按上表逐条改 SQL；因为 SQL 集中在 `queries/*.sql`，改动是可枚举的清单，而不是靠日志反推。
-- 换库前先做第 7 条（`Store` 接口），否则整改的是业务层调用点而不是一个实现。
+当前支持 PostgreSQL。评估其他数据库时，应从模块迁移和 `queries/*.sql` 盘点实际使用的方言特性，重点复验时区与区间、JSON、分页、锁、事务内授权和审计约束。移植完成需通过相同的迁移、并发和恢复测试。

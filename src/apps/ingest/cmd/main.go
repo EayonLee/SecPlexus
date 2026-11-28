@@ -4,7 +4,9 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
@@ -17,6 +19,7 @@ import (
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/connection/kafka"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/repository"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/repository/event"
+	"github.com/EayonLee/SecPlexus/src/packages/go/logging"
 )
 
 // main 处理进程退出码，具体初始化和命令执行交给 run。
@@ -38,7 +41,7 @@ func run() error {
 func newCommand() *cobra.Command {
 	var filename string
 	var printEndpoints, storeRole bool
-	action := func(cmd *cobra.Command, _ []string) error {
+	action := func(cmd *cobra.Command, _ []string) (outcome error) {
 		cfg, err := config.Load(filename)
 		if err != nil {
 			return err
@@ -47,6 +50,12 @@ func newCommand() *cobra.Command {
 			if err := cfg.PostgreSQL.Validate(); err != nil {
 				return err
 			}
+			logger, closeLog, err := logging.Open(cfg.Logging, "ingest")
+			if err != nil {
+				return err
+			}
+			defer func() { outcome = errors.Join(outcome, closeLog()) }()
+			slog.SetDefault(logger)
 			migrationCtx, cancel := context.WithTimeout(cmd.Context(), 2*time.Minute)
 			defer cancel()
 
@@ -67,11 +76,7 @@ func newCommand() *cobra.Command {
 			if err := options.Validate(); err != nil {
 				return err
 			}
-			username, password := options.Username, options.Password
-			if cmd.Name() == "migrate-event-store" {
-				username, password = options.MigrationUsername, options.MigrationPassword
-			}
-			store, err := event.NewStore(options.URL, options.Database, username, password, options.Timeout)
+			store, err := event.NewStore(options.URL, options.Database, options.Username, options.Password, options.Timeout)
 			if err != nil {
 				return err
 			}
@@ -89,26 +94,24 @@ func newCommand() *cobra.Command {
 			return err
 		}
 		if cmd.Name() == "check-kafka" || cmd.Name() == "init-event-topics" {
-			identity := cfg.Events.Publisher
 			var failureTopic, group string
 			if storeRole {
-				identity = cfg.Events.Consumer
 				failureTopic, group = cfg.Events.FailureTopic, cfg.Events.ConsumerGroup
 				if failureTopic == "" || group == "" {
 					return fmt.Errorf("event storage requires a failure topic and consumer group")
 				}
 			}
-			if err := cfg.ValidateKafka(identity); err != nil {
+			if err := cfg.ValidateKafka(); err != nil {
 				return err
 			}
 			retentionMS, _ := cfg.Kafka.RetentionMilliseconds()
 			check, cancel := context.WithTimeout(cmd.Context(), 20*time.Second)
 			defer cancel()
 			if cmd.Name() == "init-event-topics" {
-				return kafka.InitEventTopics(check, cfg.Kafka.Brokers, cfg.Kafka.Security(identity),
+				return kafka.InitEventTopics(check, cfg.Kafka.Brokers, cfg.Kafka.Security,
 					cfg.Events.Topic, cfg.Events.FailureTopic, retentionMS)
 			}
-			return kafka.CheckEvents(check, cfg.Kafka.Brokers, cfg.Kafka.Security(identity),
+			return kafka.CheckEvents(check, cfg.Kafka.Brokers, cfg.Kafka.Security,
 				cfg.Events.Topic, failureTopic, group, retentionMS)
 		}
 		if cmd.Name() == "check-config" {

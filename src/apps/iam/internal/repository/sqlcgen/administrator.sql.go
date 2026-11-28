@@ -8,97 +8,18 @@ package sqlcgen
 import (
 	"context"
 
-	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/enum"
 	"github.com/google/uuid"
 )
 
-const administratorByUsername = `-- name: AdministratorByUsername :one
-SELECT u.id, u.username, u.status, u.auth_epoch, COALESCE(c.password_hash, '') AS password_hash
-FROM iam.users u
-LEFT JOIN iam.password_credentials c ON c.user_id = u.id
-WHERE u.username_normalized = $1::text
+const administratorInitialized = `-- name: AdministratorInitialized :one
+SELECT EXISTS (SELECT 1 FROM iam.users WHERE configured)
 `
 
-type AdministratorByUsernameRow struct {
-	ID           uuid.UUID
-	Username     string
-	Status       enum.UserStatus
-	AuthEpoch    int64
-	PasswordHash string
-}
-
-func (q *Queries) AdministratorByUsername(ctx context.Context, usernameNormalized string) (AdministratorByUsernameRow, error) {
-	row := q.db.QueryRowContext(ctx, administratorByUsername, usernameNormalized)
-	var i AdministratorByUsernameRow
-	err := row.Scan(
-		&i.ID,
-		&i.Username,
-		&i.Status,
-		&i.AuthEpoch,
-		&i.PasswordHash,
-	)
-	return i, err
-}
-
-const configuredAdministrator = `-- name: ConfiguredAdministrator :one
-
-SELECT u.id, u.username, u.status, u.auth_epoch, COALESCE(c.password_hash, '') AS password_hash
-FROM iam.users u
-LEFT JOIN iam.password_credentials c ON c.user_id = u.id
-WHERE u.configured
-`
-
-type ConfiguredAdministratorRow struct {
-	ID           uuid.UUID
-	Username     string
-	Status       enum.UserStatus
-	AuthEpoch    int64
-	PasswordHash string
-}
-
-// 配置托管管理员的启动同步。用户名为配置权威来源；
-// 读取走 LEFT JOIN，让还没有密码记录的账号也能用于比较。
-func (q *Queries) ConfiguredAdministrator(ctx context.Context) (ConfiguredAdministratorRow, error) {
-	row := q.db.QueryRowContext(ctx, configuredAdministrator)
-	var i ConfiguredAdministratorRow
-	err := row.Scan(
-		&i.ID,
-		&i.Username,
-		&i.Status,
-		&i.AuthEpoch,
-		&i.PasswordHash,
-	)
-	return i, err
-}
-
-const deleteUserRole = `-- name: DeleteUserRole :exec
-DELETE FROM iam.user_roles
-WHERE user_id = $1::uuid AND role_id = $2::uuid
-`
-
-type DeleteUserRoleParams struct {
-	UserID uuid.UUID
-	RoleID uuid.UUID
-}
-
-func (q *Queries) DeleteUserRole(ctx context.Context, arg DeleteUserRoleParams) error {
-	_, err := q.db.ExecContext(ctx, deleteUserRole, arg.UserID, arg.RoleID)
-	return err
-}
-
-const demoteConfiguredAdministrator = `-- name: DemoteConfiguredAdministrator :exec
-UPDATE iam.users
-SET configured = false,
-    auth_epoch = auth_epoch + 1,
-    updated_at = now()
-WHERE id = $1::uuid
-`
-
-// DemoteConfiguredAdministrator 收回旧账号的内置标记：配置改名时先降级再接管，
-// 保证任何时刻只有一个配置托管账号（users_single_configured 唯一索引）。
-func (q *Queries) DemoteConfiguredAdministrator(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.ExecContext(ctx, demoteConfiguredAdministrator, id)
-	return err
+func (q *Queries) AdministratorInitialized(ctx context.Context) (bool, error) {
+	row := q.db.QueryRowContext(ctx, administratorInitialized)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const ensureUserRole = `-- name: EnsureUserRole :exec
@@ -114,30 +35,5 @@ type EnsureUserRoleParams struct {
 
 func (q *Queries) EnsureUserRole(ctx context.Context, arg EnsureUserRoleParams) error {
 	_, err := q.db.ExecContext(ctx, ensureUserRole, arg.UserID, arg.RoleID)
-	return err
-}
-
-const promoteConfiguredAdministrator = `-- name: PromoteConfiguredAdministrator :exec
-UPDATE iam.users
-SET username = $1::text,
-    display_name = $1::text,
-    email = NULL,
-    status = $2::text,
-    configured = true,
-    auth_epoch = auth_epoch + 1,
-    updated_at = now()
-WHERE id = $3::uuid
-`
-
-type PromoteConfiguredAdministratorParams struct {
-	Username string
-	Status   string
-	ID       uuid.UUID
-}
-
-// PromoteConfiguredAdministrator 接管已存在的账号：用户名即显示名，清空邮箱。
-// status 由调用方传入 enum.UserStatus，SQL 不重复声明取值集合。
-func (q *Queries) PromoteConfiguredAdministrator(ctx context.Context, arg PromoteConfiguredAdministratorParams) error {
-	_, err := q.db.ExecContext(ctx, promoteConfiguredAdministrator, arg.Username, arg.Status, arg.ID)
 	return err
 }

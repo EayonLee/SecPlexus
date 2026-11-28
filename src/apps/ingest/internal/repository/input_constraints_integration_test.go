@@ -6,77 +6,28 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
-	"os"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/enum"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/repository"
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/testutil"
 )
 
 // openPool 为当前用例建库，再应用真实迁移。
 func openPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 
-	pool := unmigratedPool(t)
+	pool := testutil.UnmigratedPool(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 
 	if err := repository.Migrate(ctx, pool.Config().ConnConfig.ConnString()); err != nil {
 		t.Fatalf("apply ingest migrations: %v", err)
 	}
-
-	return pool
-}
-
-// unmigratedPool 使用提供的 DSN 创建和清理临时库。
-func unmigratedPool(t *testing.T) *pgxpool.Pool {
-	t.Helper()
-
-	dsn := os.Getenv("SPX_TEST_POSTGRESQL_URL")
-	if dsn == "" {
-		t.Skip("SPX_TEST_POSTGRESQL_URL is required")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-
-	admin, err := pgx.Connect(ctx, dsn)
-	if err != nil {
-		t.Fatal("cannot connect to test PostgreSQL administrator")
-	}
-	t.Cleanup(func() { _ = admin.Close(context.Background()) })
-
-	name := "spx_test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
-	identifier := pgx.Identifier{name}.Sanitize()
-	if _, err = admin.Exec(ctx, "CREATE DATABASE "+identifier); err != nil {
-		t.Fatalf("create test database: %v", err)
-	}
-	t.Cleanup(func() {
-		cleanup, stop := context.WithTimeout(context.Background(), 10*time.Second)
-		defer stop()
-
-		if _, err := admin.Exec(cleanup, "DROP DATABASE "+identifier+" WITH (FORCE)"); err != nil {
-			t.Errorf("remove test database: %v", err)
-		}
-	})
-
-	testURL, err := url.Parse(dsn)
-	if err != nil {
-		t.Fatal("invalid test PostgreSQL URL")
-	}
-	testURL.Path = "/" + name
-	pool, err := pgxpool.New(ctx, testURL.String())
-	if err != nil {
-		t.Fatal("cannot open owned test database")
-	}
-	t.Cleanup(pool.Close)
 
 	return pool
 }
@@ -134,6 +85,7 @@ func TestInputConfigurationIsValidatedPerProtocol(t *testing.T) {
 		t.Fatal("the database accepted a Kafka input without its initial consumer position")
 	}
 }
+
 func TestSyslogPortIsUnique(t *testing.T) {
 	pool := openPool(t)
 	ctx := context.Background()

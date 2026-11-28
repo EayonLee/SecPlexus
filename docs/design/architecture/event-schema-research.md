@@ -10,9 +10,11 @@ SecPlexus 应发布一份基于指定 OCSF 版本的事件契约。平台维护�
 
 **Google SecOps 按事件类型校验 UDM 输出。** 官方文档展示了解析成功、输出因缺少该类必需字段而被判无效的情况。官方仓库收录的跨地域登录检测使用统一的登录事件类别、动作和用户标识。这里核查了公开检测代码和官方校验行为说明，服务端校验器内部实现未公开核实。[登录检测规则](https://github.com/chronicle/detection-rules/blob/dbc9beb79597b519be086fce082214494d75b6a8/rules/community/authentication/geoip_user_login_from_multiple_states_or_countries.yaral) · [解析输出校验](https://docs.cloud.google.com/chronicle/docs/event-processing/parser-tips-troubleshooting)
 
-## 对照 SecPlexus 当前实现
+## 建立字段契约前的实现
 
-| 核查项 | 当前行为及影响 |
+下表记录当时采用 OCSF 1.1.0 的实现。当前平台契约是 v1，使用 OCSF 1.10.0。现行类别、字段、枚举和生成方式见 [Ingest 字段与存储设计](../../../src/apps/ingest/README.md#event-字段与存储设计)。
+
+| 核查项 | 当时的行为及影响 |
 |---|---|
 | 字段路径与类型 | 规则校验路径结构和写入冲突，普通字段投影将源值直接写入目标路径。Kafka 分区已经依赖字符串路径 `src_endpoint.ip`。名称拼错时，分区逻辑会继续尝试其他实体键，即使样本预览中有输出，也可能失去按源 IP 分区的行为。[规则编译](../../../src/apps/ingest/internal/normalizer/rule.go) · [字段投影](../../../src/apps/ingest/internal/normalizer/apply.go) · [分区键选择](../../../src/apps/ingest/internal/pipeline/pipeline.go) |
 | 类别语义 | Ingest 声明 OCSF 1.1.0，并用 `6003` 作为未解析事件的兜底。该版本中应用活动类别编号为 6，API Activity 在类内编号为 3，要求提供 actor 和 src_endpoint 等属性。把任意报文标为 API Activity 会影响下游按类别统计和路由。[本地兜底逻辑](../../../src/apps/ingest/internal/pipeline/pipeline.go) · [OCSF 类别](https://github.com/ocsf/ocsf-schema/blob/v1.1.0/categories.json) · [API Activity](https://github.com/ocsf/ocsf-schema/blob/v1.1.0/events/application/api.json) |

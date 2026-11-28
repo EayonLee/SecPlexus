@@ -40,7 +40,7 @@ func StoreEvents(ctx context.Context, cfg config.Config) (outcome error) {
 		return err
 	}
 
-	security, err := kafka.Options(cfg.Kafka.Security(options.Consumer))
+	security, err := kafka.Options(cfg.Kafka.Security)
 	if err != nil {
 		return err
 	}

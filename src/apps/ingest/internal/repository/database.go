@@ -13,8 +13,9 @@ import (
 	"github.com/pressly/goose/v3/database"
 	"github.com/pressly/goose/v3/lock"
 
-	"github.com/EayonLee/SecPlexus/src/apps/ingest/migrations/postgresql"
+	migrations "github.com/EayonLee/SecPlexus/src/apps/ingest/migrations/postgresql"
 	"github.com/EayonLee/SecPlexus/src/packages/go/logging"
+	"github.com/EayonLee/SecPlexus/src/packages/go/postgresql"
 )
 
 // Open 建立连接池；调用方负责关闭。
@@ -23,14 +24,19 @@ func Open(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 		return nil, errors.New("database URL is required")
 	}
 
-	pool, err := pgxpool.New(ctx, dsn)
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		return nil, errors.New("invalid database configuration")
+	}
+	cfg.ConnConfig.Tracer = postgresql.QueryTracer{}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, errors.New("invalid database configuration")
 	}
 
 	if err = pool.Ping(ctx); err != nil {
 		pool.Close()
-
+		logging.From(ctx).Error("PostgreSQL connection failed", "event", "dependency.failed", "dependency", "postgresql", "error", logging.Error(err))
 		return nil, errors.New("database unavailable")
 	}
 
@@ -48,12 +54,18 @@ func VerifySchema(ctx context.Context, pool *pgxpool.Pool) error {
 	if _, err := ledger.GetMigration(ctx, db, 0); err != nil {
 		return errors.New("run the matching migration to initialize the Ingest schema before serving")
 	}
-	provider, err := goose.NewProvider("", db, postgresql.Files, goose.WithStore(ledger), goose.WithDisableGlobalRegistry(true))
+	provider, err := goose.NewProvider("", db, migrations.Files, goose.WithStore(ledger), goose.WithDisableGlobalRegistry(true))
 	if err != nil {
 		return err
 	}
 	current, target, err := provider.GetVersions(ctx)
-	if err != nil || current != target {
+	if err != nil {
+		return fmt.Errorf("read ingest schema version: %w", err)
+	}
+	if current > target {
+		return newerSchemaError(current, target)
+	}
+	if current < target {
 		return errors.New("run the matching migration to update the incompatible Ingest schema before serving")
 	}
 	pending, err := provider.HasPending(ctx)
@@ -101,7 +113,7 @@ func Migrate(ctx context.Context, dsn string) (err error) {
 	if err != nil {
 		return err
 	}
-	provider, err := goose.NewProvider("", db, postgresql.Files, goose.WithStore(store),
+	provider, err := goose.NewProvider("", db, migrations.Files, goose.WithStore(store),
 		goose.WithSessionLocker(locker), goose.WithDisableGlobalRegistry(true))
 	if err != nil {
 		return err
@@ -111,7 +123,8 @@ func Migrate(ctx context.Context, dsn string) (err error) {
 		return err
 	}
 	if current > target {
-		return errors.New("initialize a new database because the Ingest schema is newer than this source baseline")
+		ctx = logging.With(ctx, "database_version", current, "source_version", target)
+		return newerSchemaError(current, target)
 	}
 	if _, err = provider.Up(ctx); err != nil {
 		// 保留底层 SQL 原因：只说"无法应用迁移"会让排障从错误信息重新开始。
@@ -121,4 +134,9 @@ func Migrate(ctx context.Context, dsn string) (err error) {
 	completed = true
 
 	return nil
+}
+
+// newerSchemaError 指向模块级恢复步骤，避免误重建 IAM 共用的数据库。
+func newerSchemaError(current, target int64) error {
+	return fmt.Errorf("ingest schema version %d exceeds source version %d: use the matching source or follow the PostgreSQL recovery steps in src/apps/ingest/README.md", current, target)
 }

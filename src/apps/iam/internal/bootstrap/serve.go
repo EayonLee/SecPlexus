@@ -66,18 +66,21 @@ func Serve(ctx context.Context, cfg config.Config) (outcome error) {
 	if err != nil {
 		return err
 	}
+	var pgState, redisState logging.DependencyState
 	server, err := handler.New(&service.Service{
 		Store:    store,
 		Sessions: sessions,
 		Config:   cfg,
 	}, security, limiter, func(ctx context.Context) error {
-		if err := pool.Ping(ctx); err != nil {
-			logging.From(ctx).Error("PostgreSQL is not ready", "event", "dependency.unready", "dependency", "postgresql", "error", logging.Error(err))
+		err := pool.Ping(ctx)
+		pgState.Observe(ctx, "postgresql", "ping", err)
+		if err != nil {
 			return err
 		}
 
-		if err := client.Ping(ctx).Err(); err != nil {
-			logging.From(ctx).Error("Redis is not ready", "event", "dependency.unready", "dependency", "redis", "error", logging.Error(err))
+		err = client.Ping(ctx).Err()
+		redisState.Observe(ctx, "redis", "ping", err)
+		if err != nil {
 			return err
 		}
 		return nil

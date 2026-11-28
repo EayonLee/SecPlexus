@@ -1,6 +1,6 @@
-# Ingest｜安全事件接入与存储
+# Ingest｜日志接入、解析与标准事件存储
 
-Ingest 通过 HTTP、Syslog 和 Kafka 接收安全日志，用解析规则把每条日志转换为标准 Event。Event 先发布到内部 Kafka，再由独立进程写入 ClickHouse。IAM 负责管理鉴权与审计，Console 负责运营交互。平台检测、关联和 Alert 生成属于后续模块。[Event 与 Alert](../../../docs/plans/event-contract/spec.md)
+Ingest 通过 HTTP、Syslog 和 Kafka 接收安全日志，用解析规则把每条日志转换为标准 Event。Event 先发布到内部 Kafka，再由独立进程写入 ClickHouse。IAM 负责管理鉴权与审计，Web 提供数据接入和解析规则管理页面，经同源入口调用 Ingest。平台检测、关联和 Alert 生成属于后续模块。[Event 与 Alert](../../../docs/plans/event-contract/spec.md)
 
 ## Event 字段与存储设计
 
@@ -26,38 +26,52 @@ python src/apps/ingest/schema/events/generate.py --check
 | 存储 | 内容 |
 | --- | --- |
 | PostgreSQL | 数据接入、规则、规则修订和待投递审计。 |
-| Redis | HTTP 数据接入限流。 |
+| Redis | HTTP 限流、实例租约、配置生效确认及接收统计。 |
 | Kafka | 标准 Event 和独立的写入失败主题。失败记录含稳定原因和原消息坐标。 |
-| ClickHouse `spx.events` | 类型化查询列及完整的 `event_json`。[物理投影](internal/repository/event/projection.json)与字段目录核对路径、类型和值域。 |
+| ClickHouse `secplexus.events` | 类型化查询列及完整的 `event_json`。[物理投影](internal/repository/event/projection.json)与字段目录核对路径、类型和值域。 |
 
 Event 的 OCSF 字段在 JSON 根级。通过 `metadata.uid` 查事件，通过 `metadata.spx` 查数据接入、规则修订、契约版本和解析状态。更新字段时一并检查 ClickHouse 投影。发布后的物理变更走前向迁移，运行时检查列、注释、约束、表引擎、排序键、分区和永久保留策略。[存储与变更设计](../../../docs/plans/event-contract/storage.md)
 
 ## 本地启动与验证
 
-按 [根目录环境模板](../../../.env.example)填写凭据后运行 `make compose-up`。Compose 启动自带 PostgreSQL、Redis、Kafka 与 ClickHouse，初始化事件主题后启动写入进程。独立运行时须填写实际的 `SPX_KAFKA_BROKERS`，并按配置指南填写其他外部连接地址。Ingest 默认在 `127.0.0.1:8082` 监听。[配置指南](../../../docs/development/configuration.md)
+按 [根目录环境模板](../../../.env.example)填写凭据后运行 `make compose-up`。Compose 启动自带 PostgreSQL、Redis、Kafka 与 ClickHouse，初始化事件主题后启动写入进程。独立运行时须填写实际的 `SPX_KAFKA_BROKERS`，并按配置指南填写其他外部连接地址。源码启动时，Ingest 默认在 `127.0.0.1:8082` 监听。[配置指南](../../../docs/development/configuration.md)
+
+使用已有依赖从源码运行应用时，在仓库根目录执行以下命令。已启动整栈 Compose 的部署可以直接创建规则。
 
 ```sh
 make config MODULES="iam console ingest web"
 make dev MODULES="iam console ingest web"
 ```
 
-在「解析规则」新建 JSON 规则，事件类型选择「网络活动」，将 `src` 和 `dst` 映射到源 IP 和目的 IP。再在「数据接入」新建并启用绑定这条规则的 HTTP 数据接入，用一次性显示的设备令牌发送样本。源码直连用 Ingest 监听地址，默认 `http://127.0.0.1:8082`。整栈 Compose 用 Web 同源入口，默认 `http://127.0.0.1:5173`。
+在「解析规则」新建 JSON 规则，事件类型选择「网络活动」，粘贴下方 JSON 作为日志样本。将 `activity` 映射到活动类型 ID、`src` 映射到源 IP、`dst` 映射到目的 IP，验证输出后保存规则。再在「数据接入」新建并启用绑定这条规则的 HTTP 数据接入，用一次性显示的设备令牌发送样本。源码直连用 Ingest 监听地址，默认 `http://127.0.0.1:8082`。整栈 Compose 用 Web 同源入口，默认 `http://127.0.0.1:5173`。
 
 ```sh
 INGEST_BASE_URL=http://127.0.0.1:8082  # 整栈 Compose 默认使用 http://127.0.0.1:5173
 curl --fail-with-body -X POST "${INGEST_BASE_URL}/api/v1/ingest/events/${INPUT_ID}" \
   -H "Authorization: Bearer ${INPUT_TOKEN}" \
   -H 'Content-Type: application/json' \
-  --data '{"src":"192.0.2.12","dst":"198.51.100.4"}'
+  --data '{"activity":1,"src":"192.0.2.12","dst":"198.51.100.4"}'
 ```
 
 HTTP 返回的 `accepted` 是 Kafka 已确认的条数。完整链路由 `make compose-up` 启动，数据接入、Kafka 确认和 ClickHouse 已写入是三个不同的状态。
 
 Syslog 详情显示 Ingest 服务内的监听状态。设备使用部署主机的地址和可访问端口。容器部署按需发布已登记的 TCP 或 UDP 端口。 [Compose 端口示例](../../../docs/design/architecture/03-deployment-architecture.md#syslog-端口)
 
+### PostgreSQL 开发库恢复
+
+如果启动报告的 `ingest` 数据库版本高于源码版本，先核对连接的库和 Git 分支。需要继续使用库中现有接入和规则时，切回与该库匹配的源码。迁移命令会保留数据库现状。
+
+已确认使用首发前的旧开发库，且希望用当前结构重新开始时，停止访问该库的 Ingest 实例，备份并确认旧接入、规则及待发送审计的处理方式。由库所有者在目标库执行下列语句，再从仓库根目录运行 `make dev`。备份 schema 名称须未被占用。
+
+```sql
+ALTER SCHEMA ingest RENAME TO ingest_before_baseline;
+```
+
+新建的 `ingest` 使用空的接入和规则表。旧数据保存在原表中，可在 `ingest_before_baseline` 查阅。此操作范围限于 PostgreSQL 的 Ingest schema。
+
 ### ClickHouse 事件存储
 
-独立部署时设置共用的 `SPX_CLICKHOUSE_URL`，指定 Ingest 所属数据库及三个账号。迁移账号负责 DDL，写入账号拥有事件表的 SELECT、INSERT，查询账号仅 SELECT。内置 Compose 创建数据库和受限账号。
+独立部署时设置共用的 `SPX_CLICKHOUSE_URL`，事件库默认 `secplexus`。迁移、写入和查询共享 `SPX_CLICKHOUSE_USERNAME` 与 `SPX_CLICKHOUSE_PASSWORD`。Compose 创建该库和账号，外部部署需授予建表、写入和查询权限。
 
 ```sh
 make event-store
@@ -67,7 +81,7 @@ make event-store ACTION=check-event-store
 make event-store ACTION=store-events
 ```
 
-平台事件主题默认保留 7 天，配置键为 `SPX_KAFKA_RETENTION_DAYS`。先检查未消费位移，再显式变更已有主题并核对有效值。ClickHouse 永久保存已写入的事件，按发生时间使用 UTC 月分区。持有 `ingest.events.read` 的用户可按事件 ID 和时间范围回查。
+平台事件主题默认保留 7 天，配置键为 `SPX_KAFKA_RETENTION_DAYS`。先检查未消费位移，再显式变更已有主题并核对有效值。ClickHouse 永久保存已写入的事件，按发生时间使用 UTC 月分区。持有 `ingest.events.read` 的用户可调用 `GET /api/v1/ingest/events/:event_id`。传入非零 UUID 和 RFC 3339 时间参数 `from`、`to`，查询发生时间落在 `[from, to)` 的事件，跨度最多 31 天。参数错误返回 400，窗口内未找到返回 404。[请求校验](internal/handler/event.go) · [查询 SQL](internal/repository/event/store.go)
 
 起始位移过期时，写入进程暂停受影响分区并记录 `ingest.events.offset_unavailable`，其他分区继续。保留原消费组和主题身份，核对缺口后再恢复。 [结构、查询和恢复](../../../docs/plans/event-contract/storage.md)
 
@@ -76,16 +90,16 @@ make event-store ACTION=store-events
 在根 `.env` 设置 `SPX_KAFKA_RETENTION_DAYS`。已有主题由 Kafka 管理员修改，初始化命令只创建缺少的主题。
 
 1. 检查事件写入消费组的积压和最老未消费记录。缩短之前确认未写入的事件仍落在新的保留范围内。
-2. 使用 Kafka 管理工具更新两个平台业务主题的 `retention.ms`。使用默认命名空间时，主题是 `spx.ingest.events` 和 `spx.ingest.event-failures`。天数乘以 86,400,000 得到毫秒数。
+2. 使用 Kafka 管理工具更新两个平台业务主题的 `retention.ms`。使用默认命名空间时，主题是 `secplexus.ingest.events` 和 `secplexus.ingest.event-failures`。天数乘以 86,400,000 得到毫秒数。
 3. 回读两个主题，确认 `retention.ms` 等于目标值、`cleanup.policy=delete`、`retention.bytes=-1`。再启动或重新创建 Ingest 与事件写入进程，观察消费进度。
 
 整栈 Compose 可从 Kafka 容器执行管理命令。先通过 `docker compose ls` 确认项目名并设置 `COMPOSE_PROJECT_NAME`。下面以默认命名空间、3 天为例。
 
 ```sh
-for topic in spx.ingest.events spx.ingest.event-failures; do
+for topic in secplexus.ingest.events secplexus.ingest.event-failures; do
   docker compose --project-directory . --env-file .env -p "$COMPOSE_PROJECT_NAME" \
     -f deploy/compose/compose.yaml exec -T kafka /opt/kafka/bin/kafka-configs.sh \
-    --bootstrap-server kafka:9092 --entity-type topics --entity-name "$topic" \
+    --bootstrap-server kafka:9092 --command-config /tmp/secplexus-kafka-client.properties --entity-type topics --entity-name "$topic" \
     --alter --add-config retention.ms=259200000
 done
 ```
@@ -126,7 +140,7 @@ done
 
 裁剪和解码可用当前日志样本预览结果。HTTP 方法从 OCSF 枚举选择，HTTP 状态码按 HTTP 协议校验为 100–599。事件预览可切换字段结果和 OCSF JSON。[标准与取值依据](../../../docs/plans/ingest-rule-field-workflow/plan.md#字段操作与预览布局)
 
-当前安装无需预置解析规则。迁移会清理旧内置规则及其修订，解除相关数据接入的绑定并停用，保留接入配置和设备令牌。重新配置规则后可恢复接入。[向导与字段契约设计](../../../docs/plans/ingest-rule-field-workflow/spec.md)
+首次安装的规则列表为空。先创建并验证解析规则，再将数据接入绑定到该规则。[向导与字段契约设计](../../../docs/plans/ingest-rule-field-workflow/spec.md)
 
 规则名称必填，去除首尾空白后最多 100 个 Unicode 码点，使用数据库唯一索引查重。厂商、产品和描述必填。厂商和产品各最多 120 个码点，描述最多 1,000 个码点。保存遇到重名或修订冲突时，API 返回可定位的 `field_errors`。[规则向导](../../../docs/plans/ingest-rule-wizard/spec.md) · [校验规格](../../../docs/plans/ingest-rule-validation/spec.md) · [升级前检查](../../../docs/plans/ingest-rule-validation/plan.md#升级前检查)
 
@@ -134,9 +148,9 @@ Syslog 的 TCP 监听器在每个 Ingest 实例共用 256 条活跃连接的额�
 
 ### 平台 Kafka 与 ClickHouse
 
-`kafka` 保存平台 Kafka 的地址、传输方式及保留期。事件主题、写入失败主题及消费组从同一个 `SPX_KAFKA_NAMESPACE` 派生，默认是 `spx.ingest.events`、`spx.ingest.event-failures` 和 `spx-ingest-events`。每套共享 Kafka 的部署使用固定且唯一的命名空间。平台主题默认保留 7 天，可通过 `SPX_KAFKA_RETENTION_DAYS` 调整。
+`kafka` 保存平台 Kafka 的地址、传输方式及保留期。事件主题、写入失败主题及消费组从同一个 `SPX_KAFKA_NAMESPACE` 派生，默认是 `secplexus.ingest.events`、`secplexus.ingest.event-failures` 和 `secplexus-ingest-events`。每套共享 Kafka 的部署使用固定且唯一的命名空间。平台主题默认保留 7 天，可通过 `SPX_KAFKA_RETENTION_DAYS` 调整。
 
-独立运行时用 `SPX_KAFKA_BROKERS`、`SPX_KAFKA_SECURITY_PROTOCOL`、`SPX_KAFKA_TLS_CA_FILE` 配置平台连接，发布与写入身份分别用 `SPX_INGEST_KAFKA_PUBLISH_SASL_*` 和 `SPX_INGEST_KAFKA_STORE_SASL_*`。ClickHouse 地址用 `SPX_CLICKHOUSE_URL` 配置。写入、回查和迁移身份分别使用 [模块配置](config.yaml) 中的用户名与密码字段。写入 ClickHouse 的事件永久保存。
+独立运行时用 `SPX_KAFKA_BROKERS`、`SPX_KAFKA_SECURITY_PROTOCOL`、`SPX_KAFKA_TLS_CA_FILE` 配置平台连接，主题初始化、发布和消费共用 `SPX_KAFKA_USERNAME` 与 `SPX_KAFKA_PASSWORD`。ClickHouse 地址用 `SPX_CLICKHOUSE_URL` 配置。写入 ClickHouse 的事件永久保存。
 
 ### 外部 Kafka 凭据
 
@@ -155,7 +169,7 @@ input:
         tls_ca_file: /etc/secplexus/ca/site-a.pem
 ```
 
-轮换时保留 `site-a`，更新 Ingest 的部署凭据并重启副本。缺少配置或引导服务器不匹配时，接入不会使用该凭据连接。Kafka 事件发布者和写入器各自独立认证。 [Kafka 客户端安全配置](https://kafka.apache.org/42/security/)
+轮换时保留 `site-a`，更新 Ingest 的部署凭据并重启副本。缺少配置或引导服务器不匹配时，接入不会使用该凭据连接。平台 Kafka 和外部数据接入的凭据独立。 [Kafka 客户端安全配置](https://kafka.apache.org/42/security/)
 
 ## 维护与定位
 
@@ -172,7 +186,9 @@ input:
 
 `GET /health/ready` 检查就绪，`GET /metrics` 查看运行指标。升级前验证在用规则与代表性样本，记录源位移。首发 PostgreSQL 模式由 [建库基线](migrations/postgresql/00001_init.sql) 定义。规则保存与修订恢复使用同一套校验和归一化定义。样本验证复用保存时生成的解析计划，规则与修订按预期版本写入。[容量与资源预算](../../../docs/plans/event-contract/performance.md)
 
-监控 `spx_ingest_source_snapshot_age_seconds` 检查配置刷新，达到 15 秒时旧快照无法继续受理。`spx_ingest_kafka_offsets_rejected_total` 增长时，从 `kafka.partition.offset_unavailable` 日志定位数据接入和分区，再核对消费组提交位移、主题 UUID 和保留范围。`spx_ingest_audit_outbox_available` 为 0 时检查数据库连接，为 1 时可按最老等待时长和积压定位投递故障。指标按 [Prometheus 文本格式](https://prometheus.io/docs/instrumenting/exposition_formats/#text-based-format) 输出。
+设备推送未获完整确认时，先用请求号查 `ingest.receive_rejected` 或 `ingest.delivery_unconfirmed`。后者分别记录入队数、已确认数和可向设备报告的连续确认数。用接入 ID、规则修订和时间段查 `parse.degraded` 及每分钟的异常摘要。追查入库时转到 `store-events` 进程，按主题、分区和位移核对 `ingest.events.batch_failed`。例如 `phase=commit_offsets` 且 `stored_confirmed>0` 表示写入已获确认，这批数据可能重放。
+
+监控 `spx_ingest_source_snapshot_age_seconds` 检查配置刷新，若刷新持续失败，[15 秒的快照租期](internal/bootstrap/sources.go)届满后，旧配置停止受理。`spx_ingest_kafka_offsets_rejected_total` 增长时，从 `kafka.partition.offset_unavailable` 日志定位数据接入和分区，再核对消费组提交位移、主题 UUID 和保留范围。`spx_ingest_audit_outbox_available` 为 0 时检查数据库连接，为 1 时可按最老等待时长和积压定位投递故障。指标按 [Prometheus 文本格式](https://prometheus.io/docs/instrumenting/exposition_formats/#text-based-format) 输出。
 
 创建 Kafka 数据接入时填写 `kafka_start_position`。`earliest` 读取最早可用消息，`since_created` 按 Kafka 记录时间从接入创建时刻开始。两种选项都沿用已有提交位移，位移超出保留范围时暂停对应分区。按创建时间开始时，重启仍使用原时间下界。[franz-go 消费位移](https://pkg.go.dev/github.com/twmb/franz-go@v1.22.3/pkg/kgo#ConsumeStartOffset)
 

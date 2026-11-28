@@ -1,4 +1,4 @@
-// Package key 定义平台实际使用的 Redis key 模板。
+// Package key 定义 IAM 登录限流使用的 Redis 键模板。
 package key
 
 import (
@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// Template 表示固定 spx 前缀的缓存 key 模板。
+// Template 表示带固定 spx 前缀的 Redis 键模板。
 type Template string
 
 const (
@@ -17,7 +17,7 @@ const (
 // Format 将已摘要的业务标识代入模板，不接受可配置前缀。
 func (t Template) Format(identifier string) string { return fmt.Sprintf(string(t), identifier) }
 
-// Prefix 是共享组件拼接缓存键时的固定平台命名空间。
+// Prefix 是限流组件拼接 Redis 键时使用的平台前缀。
 const Prefix = "spx"
 
 // ComponentKey 返回组件自行添加平台前缀时使用的局部键。

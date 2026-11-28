@@ -19,6 +19,8 @@ import (
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/service"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/validation"
 	"github.com/EayonLee/SecPlexus/src/packages/go/iamclient"
+	"github.com/EayonLee/SecPlexus/src/packages/go/logging"
+	"github.com/EayonLee/SecPlexus/src/packages/go/postgresql"
 	"github.com/EayonLee/SecPlexus/src/packages/go/result"
 )
 
@@ -75,7 +77,7 @@ func (a *Admin) CreateInput(c *gin.Context) {
 		KafkaStartPosition:  request.KafkaStartPosition,
 	})
 	if err != nil {
-		writeRepositoryError(c.Writer, err)
+		writeRepositoryError(c, err)
 
 		return
 	}
@@ -85,6 +87,11 @@ func (a *Admin) CreateInput(c *gin.Context) {
 
 // UpdateInput 修改接入点；换令牌时同样只返回一次明文。
 func (a *Admin) UpdateInput(c *gin.Context) {
+	parsedID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		result.Fail(c.Writer, result.CodeInvalidRequest)
+		return
+	}
 	var request model.UpdateInputRequest
 	if err := c.ShouldBindJSON(&request); err != nil {
 		result.Fail(c.Writer, result.CodeInvalidRequest)
@@ -108,9 +115,9 @@ func (a *Admin) UpdateInput(c *gin.Context) {
 		input.ParsingRuleID = &bound
 	}
 
-	updated, token, err := a.Store.UpdateInput(c.Request.Context(), c.Param("id"), input)
+	updated, token, err := a.Store.UpdateInput(c.Request.Context(), parsedID.String(), input)
 	if err != nil {
-		writeRepositoryError(c.Writer, err)
+		writeRepositoryError(c, err)
 
 		return
 	}
@@ -120,8 +127,13 @@ func (a *Admin) UpdateInput(c *gin.Context) {
 
 // DeleteInput 删除接入点。
 func (a *Admin) DeleteInput(c *gin.Context) {
-	if err := a.Store.DeleteInput(c.Request.Context(), c.Param("id")); err != nil {
-		writeRepositoryError(c.Writer, err)
+	parsedID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		result.Fail(c.Writer, result.CodeInvalidRequest)
+		return
+	}
+	if err := a.Store.DeleteInput(c.Request.Context(), parsedID.String()); err != nil {
+		writeRepositoryError(c, err)
 
 		return
 	}
@@ -136,19 +148,19 @@ func (a *Admin) CreateMapping(c *gin.Context) {
 
 // UpdateMapping 绑定规则修订请求，使用路径中的规则 ID。
 func (a *Admin) UpdateMapping(c *gin.Context) {
-	id := c.Param("id")
-	if _, err := uuid.Parse(id); err != nil {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
 		result.Fail(c.Writer, result.CodeNotFound)
 		return
 	}
-	a.saveRule(c, id, http.StatusOK)
+	a.saveRule(c, id.String(), http.StatusOK)
 }
 
 func (a *Admin) saveRule(c *gin.Context, id string, status int) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, validation.MaxSampleRequestBytes)
 	var request model.MappingRequest
 	if err := c.ShouldBindJSON(&request); err != nil {
-		writeMappingError(c.Writer, err)
+		writeMappingInputError(c, err)
 		return
 	}
 
@@ -157,7 +169,7 @@ func (a *Admin) saveRule(c *gin.Context, id string, status int) {
 		Samples: request.Samples, ExpectedVersion: request.ExpectedVersion, AuthorID: ruleAuthor(c),
 	})
 	if err != nil {
-		writeMappingError(c.Writer, err)
+		writeMappingError(c, err)
 		return
 	}
 	if status == http.StatusCreated {
@@ -176,16 +188,23 @@ func ruleAuthor(c *gin.Context) *string {
 	if !ok {
 		return nil
 	}
-	if _, err := uuid.Parse(decision.Principal.UserID); err != nil {
+	id, err := uuid.Parse(decision.Principal.UserID)
+	if err != nil {
 		return nil
 	}
-	return &decision.Principal.UserID
+	author := id.String()
+	return &author
 }
 
 // DeleteMapping 删除解析规则；仍被引用时返回 409。
 func (a *Admin) DeleteMapping(c *gin.Context) {
-	if err := a.Store.DeleteMapping(c.Request.Context(), c.Param("id")); err != nil {
-		writeRepositoryError(c.Writer, err)
+	parsedID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		result.Fail(c.Writer, result.CodeInvalidRequest)
+		return
+	}
+	if err := a.Store.DeleteMapping(c.Request.Context(), parsedID.String()); err != nil {
+		writeRepositoryError(c, err)
 
 		return
 	}
@@ -241,13 +260,13 @@ func (a *Admin) ValidateMapping(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, validation.MaxSampleRequestBytes)
 	var request sampleRequest
 	if err := c.ShouldBindJSON(&request); err != nil {
-		writeMappingError(c.Writer, err)
+		writeMappingInputError(c, err)
 
 		return
 	}
 
 	if err := validation.CheckSamples(request.Samples); err != nil {
-		writeMappingError(c.Writer, err)
+		writeMappingError(c, err)
 
 		return
 	}
@@ -261,7 +280,7 @@ func (a *Admin) ValidateMapping(c *gin.Context) {
 		}
 		value, err := validation.RuleText(item.field, *item.value)
 		if err != nil {
-			writeMappingError(c.Writer, err)
+			writeMappingError(c, err)
 			return
 		}
 		*item.value = value
@@ -285,17 +304,17 @@ func (a *Admin) ValidateMapping(c *gin.Context) {
 	if request.ParsingRuleID != "" {
 		current, err = a.Store.ReadMapping(ctx, request.ParsingRuleID)
 		if err != nil {
-			writeRepositoryError(c.Writer, err)
+			writeRepositoryError(c, err)
 			return
 		}
 		if int(request.ExpectedVersion) != current.Version {
-			writeMappingError(c.Writer, repository.ErrParsingRuleVersion)
+			writeMappingError(c, repository.ErrParsingRuleVersion)
 			return
 		}
 	}
 	required, err := service.RuleBranchesToVerify(current, request.Definition, request.Vendor, request.Product)
 	if err != nil {
-		writeMappingError(c.Writer, err)
+		writeMappingError(c, err)
 		return
 	}
 	source := input.Entry{Mapping: engine, Vendor: request.Vendor, Product: request.Product}
@@ -342,9 +361,18 @@ func toModel(item repository.Input) model.Input {
 	}
 }
 
-func writeMappingError(w http.ResponseWriter, err error) {
-	var issue *validation.Issue
+func writeMappingInputError(c *gin.Context, err error) {
 	var wrongType *json.UnmarshalTypeError
+	if errors.As(err, &wrongType) && (wrongType.Field == "name" || wrongType.Field == "vendor" || wrongType.Field == "product") {
+		result.FailFields(c.Writer, result.CodeInvalidRequest, result.FieldError{Field: wrongType.Field, Code: "invalid_type"})
+		return
+	}
+	result.Fail(c.Writer, result.CodeInvalidRequest)
+}
+
+func writeMappingError(c *gin.Context, err error) {
+	w := c.Writer
+	var issue *validation.Issue
 	switch {
 	case errors.As(err, &issue):
 		result.FailFields(w, result.CodeInvalidRequest, result.FieldError{
@@ -354,16 +382,17 @@ func writeMappingError(w http.ResponseWriter, err error) {
 		result.FailFields(w, result.CodeConflict, result.FieldError{Field: string(validation.Name), Code: "duplicate_name"})
 	case errors.Is(err, repository.ErrParsingRuleVersion):
 		result.FailFields(w, result.CodeConflict, result.FieldError{Field: "expected_version", Code: "revision_conflict"})
-	case errors.As(err, &wrongType) && (wrongType.Field == "name" || wrongType.Field == "vendor" || wrongType.Field == "product"):
-		result.FailFields(w, result.CodeInvalidRequest, result.FieldError{Field: wrongType.Field, Code: "invalid_type"})
+	case errors.Is(err, service.ErrInvalidRuleDefinition):
+		result.Fail(w, result.CodeInvalidRequest)
 	default:
-		writeRepositoryError(w, err)
+		writeRepositoryError(c, err)
 	}
 }
 
 // writeRepositoryError 把仓储错误映射成 HTTP 码。
-// 映射写在边界上：仓储不认识 HTTP，handler 不认识 SQLSTATE。
-func writeRepositoryError(w http.ResponseWriter, err error) {
+// 已知输入及冲突走原有契约；失去存储连接与未预期的内部故障分别报告。
+func writeRepositoryError(c *gin.Context, err error) {
+	w := c.Writer
 	switch {
 	case errors.Is(err, repository.ErrAuditWrite):
 		result.Fail(w, result.CodeServiceUnavailable)
@@ -375,7 +404,14 @@ func writeRepositoryError(w http.ResponseWriter, err error) {
 	case errors.Is(err, repository.ErrInvalidCombination), errors.Is(err, repository.ErrTransportImmutable):
 		result.Fail(w, result.CodeInvalidRequest)
 	default:
-		// 规则编译失败也走 400：是调用方给的规则不合法，不是服务端故障。
-		result.Fail(w, result.CodeInvalidRequest)
+		code := result.CodeInternalError
+		if postgresql.Unavailable(err) || errors.Is(err, context.Canceled) {
+			code = result.CodeServiceUnavailable
+		}
+		ctx := c.Request.Context()
+		if !errors.Is(err, context.Canceled) {
+			logging.From(ctx).Error("Management request failed", "event", "ingest.management.request_failed", "route", c.FullPath(), "code", code, "error", logging.Error(err))
+		}
+		result.Fail(w, code)
 	}
 }

@@ -247,6 +247,7 @@ try {
     SPX_INGEST_HOST: "127.0.0.1",
     SPX_INGEST_PORT: String(ingestPort),
     SPX_KAFKA_BROKERS: kafkaBrokers,
+    SPX_KAFKA_SECURITY_PROTOCOL: "plaintext",
     SPX_INGEST_INPUT_KAFKA_RELOAD_INTERVAL: "1s",
     SPX_KAFKA_NAMESPACE: kafkaNamespace,
     SPX_INGEST_LOG_FILE: path.join(directory, "ingest.log"),
@@ -355,6 +356,9 @@ try {
     const eventStoreEnv = {
       ...ingestEnv,
       SPX_CLICKHOUSE_URL: external.SPX_TEST_CLICKHOUSE_URL,
+      // 专用测试实例启用默认测试用户，浏览器断言也使用该身份。
+      SPX_CLICKHOUSE_USERNAME: "default",
+      SPX_CLICKHOUSE_PASSWORD: "",
       SPX_INGEST_LOG_FILE: path.join(directory, "event-store.log"),
     };
     command(ingestBinary, ["migrate-event-store", "--config", "src/apps/ingest/config.yaml"], { env: eventStoreEnv });

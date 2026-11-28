@@ -81,13 +81,8 @@ func (s *Store) RecoverPassword(ctx context.Context, userID uuid.UUID, password 
 			return err
 		}
 
-		user, err := LockedAccount(ctx, tx, userID)
-		if err != nil {
+		if _, err := LockedAccount(ctx, tx, userID); err != nil {
 			return err
-		}
-
-		if user.Configured {
-			return ErrConfiguredUserImmutable
 		}
 
 		if err = BumpUserAuthEpoch(ctx, tx, userID); err != nil {

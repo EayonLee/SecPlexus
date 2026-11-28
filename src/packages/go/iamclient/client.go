@@ -30,7 +30,12 @@ type Error struct {
 }
 
 // Error 返回不包含凭据的授权失败说明。
-func (e *Error) Error() string { return "IAM authorization failed: " + string(e.Code) }
+func (e *Error) Error() string {
+	if errors.Is(e.Cause, ErrCatalogDrift) {
+		return e.Cause.Error()
+	}
+	return "IAM request failed: " + e.Reason
+}
 
 // Unwrap 保留技术错误链，便于区分超时、TLS 与连接故障。
 func (e *Error) Unwrap() error { return e.Cause }
@@ -61,8 +66,11 @@ func (c *Client) Authorize(ctx context.Context, original *http.Request, action s
 	var upstreamID string
 	defer func() {
 		log := logging.From(ctx)
+		if upstreamID != "" {
+			log = log.With("upstream_request_id", upstreamID)
+		}
 		if err == nil && decision.Allowed {
-			log.Debug("IAM authorization call finished", "event", "rpc.completed", "upstream_request_id", upstreamID, "decision_id", decision.DecisionID, "duration_ms", time.Since(started).Milliseconds())
+			log.Debug("IAM authorization call finished", "event", "rpc.completed", "decision_id", decision.DecisionID, "duration_ms", time.Since(started).Milliseconds())
 			return
 		}
 		var failure *Error
@@ -73,9 +81,8 @@ func (c *Client) Authorize(ctx context.Context, original *http.Request, action s
 			}
 			log.Log(
 				ctx, level,
-				"IAM 内部授权调用未完成",
+				"IAM authorization call failed",
 				"event", "rpc.failed",
-				"upstream_request_id", upstreamID,
 				"reason", failure.Reason,
 				"status", failure.Status,
 				"code", failure.Code,

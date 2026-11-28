@@ -22,7 +22,7 @@ SecPlexus 不是另一个 SIEM，不是另一个 EDR，也不是在旧控制台�
 <div align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License" /></a>
   <a href="https://github.com/EayonLee/SecPlexus/actions/workflows/ci.yml"><img src="https://github.com/EayonLee/SecPlexus/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI 状态" /></a>
-  <img src="https://img.shields.io/badge/Go-1.27.3-00ADD8?logo=go&amp;logoColor=white" alt="Go 1.27.3" />
+  <img src="https://img.shields.io/badge/Go-1.27.4-00ADD8?logo=go&amp;logoColor=white" alt="Go 1.27.4" />
   <img src="https://img.shields.io/badge/Next.js-16.4.3-000000?logo=nextdotjs&amp;logoColor=white" alt="Next.js 16.4.3" />
   <img src="https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&amp;logoColor=white" alt="PostgreSQL 16" />
   <img src="https://img.shields.io/badge/Redis-7-DC382D?logo=redis&amp;logoColor=white" alt="Redis 7" />
@@ -141,15 +141,15 @@ flowchart LR
   OS -.-> ING
 ```
 
-这张图展示目标架构。仓库已实现 IAM、Web、Console 和 Ingest。Ingest 支持 HTTP、Syslog 和 Kafka 接入，归一化后发布到 Kafka。
+这张图展示目标架构。仓库已实现 IAM、Web、Console 和 Ingest。Ingest 支持 HTTP、Syslog 和 Kafka 接入，归一化后发布到 Kafka，由独立写入进程存入 ClickHouse。
 
 ## 技术栈
 
 | 层次 | 选择 |
 | --- | --- |
 | 服务 | Go 1.27、Gin、sqlc、Goose、pgx；规划中的 correlator、agent-runtime、SOAR、ai-policy 使用 Python；Web 使用 Next.js 16 + React 19 |
-| 数据 | PostgreSQL 16、Redis 7、Kafka、ClickHouse、S3 兼容对象存储 |
-| AI | 图编排 agent runtime、`llm-gateway`（Bifrost core）、NeMo Guardrails、`ai-gateway`（agentgateway） |
+| 数据 | PostgreSQL 16、Redis 7、Kafka、ClickHouse。S3 兼容对象存储属于规划 |
+| AI（规划） | 图编排 agent runtime、`llm-gateway`（Bifrost core）、NeMo Guardrails、`ai-gateway`（agentgateway） |
 | 工具 | pnpm、GNU Make、Biome、Vitest、Playwright、Go test |
 
 ## 快速开始
@@ -158,11 +158,11 @@ flowchart LR
 
 | 工具 | 版本或要求 |
 | --- | --- |
-| Go | 1.27.3 |
+| Go | 1.27.4 |
 | Node.js | 22.12 及以上；建议 24 |
 | pnpm | 10.32.1 |
 | GNU Make | 三个平台执行根命令都需要 |
-| PostgreSQL / Redis | 可访问的实例，或使用仓库提供的 Compose |
+| PostgreSQL / Redis / Kafka / ClickHouse | 可访问的实例，或使用仓库提供的 Compose |
 | Docker 与 Compose | 仅在选择容器依赖时需要 |
 
 Windows 可通过 w64devkit、Chocolatey、MSYS2 等安装 GNU Make，然后在 PowerShell
@@ -178,12 +178,12 @@ cd SecPlexus
 make config
 
 # 2. 编辑 .env：
-#    - 设置 SPX_IAM_BOOTSTRAP_PASSWORD（12–128 个字符）
+#    - 首次登录默认为 admin / secplexus123456，可在首次部署前覆盖
 #    - 设置 SPX_IAM_CSRF_KEY（恰好 32 字节；openssl rand -hex 16）
 #    - 分别设置 SPX_CONSOLE_IAM_TOKEN 和 SPX_INGEST_IAM_TOKEN
 #      （每个 32–512 字节，分别执行 openssl rand -hex 32 生成）
 #    - 将 PostgreSQL/Redis 指向你的实例
-#    - 配置 SPX_KAFKA_BROKERS，并预建标准 Event 主题
+#    - 配置平台 Kafka 与 ClickHouse；按 Ingest README 初始化主题、迁移事件表
 
 # 3. 可选：启动仓库提供的 PostgreSQL 与 Redis
 make compose-up SERVICES="postgresql redis"
@@ -192,8 +192,9 @@ make compose-up SERVICES="postgresql redis"
 make dev
 ```
 
-打开 <http://127.0.0.1:5173>，使用 `.env` 中配置的管理员登录。配置托管管理员不能在页面中
-编辑、停用或重置密码。需要变更托管管理员时，修改部署配置并运行 IAM 的专用维护命令。
+源码模式需另开终端运行 `make event-store ACTION=store-events`，将 Kafka 中的事件写入 ClickHouse。
+
+打开 <http://127.0.0.1:5173>，使用 `admin` / `secplexus123456` 或首次部署时设置的凭据登录。可在个人资料中修改密码。重复启动保留当前密码。
 
 配置根目录的 `.env` 后，运行 `make compose-up` 构建并启动 Web、IAM、Console、Ingest、
 PostgreSQL、Redis、Kafka 和 ClickHouse。启动顺序包含数据库迁移、管理员初始化和主题初始化。

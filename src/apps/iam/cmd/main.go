@@ -70,7 +70,7 @@ func newCommand() *cobra.Command {
 	root := &cobra.Command{Use: "iam", Short: "SecPlexus account and authorization service", Args: cobra.NoArgs, RunE: run, SilenceUsage: true, SilenceErrors: true}
 	root.PersistentFlags().StringVar(&filename, "config", "", "IAM YAML configuration file")
 	root.PersistentFlags().BoolVar(&printEndpoints, "print-endpoints", false, "print effective endpoints without connecting dependencies")
-	for _, name := range []string{"check-config", "serve", "migrate", "initialize-administrator", "sync-administrator", "status", "maintain", "revoke-after-restore", "reset-password"} {
+	for _, name := range []string{"check-config", "serve", "migrate", "initialize-administrator", "status", "maintain", "revoke-after-restore", "reset-password"} {
 		command := &cobra.Command{Use: name, Args: cobra.NoArgs, RunE: run}
 		if name == "reset-password" {
 			command.Flags().StringVar(&userID, "user-id", "", "existing account UUID")
@@ -97,7 +97,7 @@ func execute(ctx context.Context, command string, cfg config.Config, userID stri
 			return err
 		}
 	}
-	if command == "initialize-administrator" || command == "sync-administrator" {
+	if command == "initialize-administrator" {
 		if err := cfg.ValidateAdministrator(); err != nil {
 			return err
 		}
@@ -111,7 +111,7 @@ func execute(ctx context.Context, command string, cfg config.Config, userID stri
 	if command == "status" {
 		return repository.Status(ctx, cfg.PostgreSQL.DSN(), os.Stdout)
 	}
-	if command == "migrate" || command == "initialize-administrator" || command == "sync-administrator" {
+	if command == "migrate" || command == "initialize-administrator" {
 		migrationCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		defer cancel()
 
@@ -131,12 +131,7 @@ func execute(ctx context.Context, command string, cfg config.Config, userID stri
 		}
 		defer func() { outcome = errors.Join(outcome, store.Close()) }()
 
-		switch command {
-		case "initialize-administrator":
-			return store.InitializeAdministrator(migrationCtx, cfg.Bootstrap.Username, cfg.Bootstrap.Password)
-		case "sync-administrator":
-			return store.SyncAdministrator(migrationCtx, cfg.Bootstrap.Username, cfg.Bootstrap.Password)
-		}
+		return store.InitializeAdministrator(migrationCtx, cfg.Bootstrap.Username, cfg.Bootstrap.Password)
 	}
 
 	if command == "maintain" || command == "revoke-after-restore" || command == "reset-password" {

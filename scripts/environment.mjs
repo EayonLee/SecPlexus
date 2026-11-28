@@ -38,7 +38,7 @@ export function moduleEnvironment(environment, module) {
   return Object.fromEntries(Object.entries(environment).filter(([key]) => {
     if (!key.startsWith('SPX_')) return !key.startsWith('NEXT_PUBLIC_');
     if (allowed.has(key)) return true;
-    if (module === 'ingest' && (key.startsWith('SPX_KAFKA_') || key === 'SPX_CLICKHOUSE_URL')) return true;
+    if (module === 'ingest' && (key.startsWith('SPX_KAFKA_') || key.startsWith('SPX_CLICKHOUSE_'))) return true;
     if ((module === 'iam' || module === 'ingest') && (key.startsWith('SPX_POSTGRESQL_') || key.startsWith('SPX_REDIS_'))) return true;
     // IAM 需要校验每个 service client 的凭证：凡 <APP>_IAM_TOKEN 都属于它自己的配置。
     if (module === 'iam' && key.endsWith('_IAM_TOKEN')) return true;

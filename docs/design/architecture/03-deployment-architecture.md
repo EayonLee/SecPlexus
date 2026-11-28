@@ -36,12 +36,15 @@ flowchart LR
     W -->|/api/v1/console| C[Console 安全运营业务 HTTP]
     C -->|HTTP + 服务凭证 + 原用户上下文| I
     I --> P[(PostgreSQL 业务数据)]
-    I --> R[(Redis 限流/会话)]
+    I --> R[(Redis 登录限流)]
+    COL -->|接入和规则| P
+    COL -->|接入统计| R
     W -->|/api/v1/ingest| COL[Ingest]
     COL --> I
     COL --> K[(Kafka)]
     K --> AR[独立事件存储进程]
     AR --> CH[(ClickHouse 标准 Event)]
+    COL -->|事件回查| CH
     subgraph 规划中的告警处理
       K --> COR[correlator]
       COR -->|Alert| P
@@ -52,7 +55,7 @@ IAM单端口、统一 `/api/v1/iam` 前缀；用户接口与服务鉴权按路�
 
 ## 本地源码与独立进程
 
-根 `make dev` 默认启动 IAM、Console、Ingest 和 Web，连接已配置的 PostgreSQL、Redis 和 Kafka。可通过 `MODULES` 选择本次启动的应用。开发编译使用系统临时目录并清理。
+根 `make dev` 默认启动 IAM、Console、Ingest 和 Web，连接已配置的 PostgreSQL、Redis 和 Kafka。要持久化事件，还需按 [Ingest 说明](../../../src/apps/ingest/README.md#clickhouse-事件存储)初始化 ClickHouse 并单独运行事件写入进程。可通过 `MODULES` 选择本次启动的应用。开发编译使用系统临时目录并清理。
 
 模块可独立启动，显式`--config`选择自己的config.yaml；省略时读取工作目录下config.yaml。根.env只是统一入口加载的环境，不要求模块依赖根脚本。`make build`按模块产出Go二进制及Next.js的`.next/`服务端与客户端产物。停止优先读取启动器写入的`.spx/run.json`进程登记并终止进程树；无登记时按工作区监听器识别（Windows 使用 Next 开发锁）回退，不依赖长期运行的标记服务。
 

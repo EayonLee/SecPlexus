@@ -137,8 +137,6 @@
     "profileActions": "Profile actions",
     "accountId": "Account ID",
     "changeAndSignOut": "Change password and sign out",
-    "configurationManaged": "Managed by system configuration",
-    "configurationPasswordHelp": "Change this password in IAM configuration",
     "confirmCurrentPassword": "Confirm current password",
     "confirmPassword": "Confirm new password",
     "currentPassword": "Current password",

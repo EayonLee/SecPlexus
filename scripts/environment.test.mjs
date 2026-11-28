@@ -59,8 +59,8 @@ test('the root loader preserves explicit empty passwords from both sources', (t)
 test('Kafka credentials are limited to Ingest', () => {
   const env = {
     SPX_INGEST_SOURCE_SITE_A_PASSWORD: 'input-credential',
-    SPX_INGEST_KAFKA_PUBLISH_SASL_PASSWORD: 'publisher-credential',
-    SPX_INGEST_KAFKA_STORE_SASL_PASSWORD: 'consumer-credential',
+    SPX_CLICKHOUSE_PASSWORD: 'storage-credential',
+    SPX_KAFKA_PASSWORD: 'platform-credential',
     SPX_KAFKA_RETENTION_DAYS: '7',
   };
   for (const received of [webEnvironment(env), moduleEnvironment(env, 'iam'), moduleEnvironment(env, 'console')]) {

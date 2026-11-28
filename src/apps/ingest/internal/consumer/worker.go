@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kerr"
@@ -177,16 +178,40 @@ func (w Worker) storeBatch(ctx context.Context, records []*kgo.Record) error {
 			end++
 		}
 
+		stored, quarantined := 0, 0
+		// 首条记录仅供定位，不把跨分区批次当作连续位移。
+		fail := func(phase string, err error) {
+			level := slog.LevelError
+			if errors.Is(ctx.Err(), context.Canceled) {
+				level = slog.LevelDebug
+			}
+			first := records[0]
+			logging.From(ctx).Log(ctx, level, "Event storage batch stopped",
+				"event", "ingest.events.batch_failed", "phase", phase, "outcome", "replay_possible",
+				"records", end, "stored_confirmed", stored, "quarantine_confirmed", quarantined,
+				"first_topic", first.Topic, "first_partition", first.Partition, "first_offset", first.Offset,
+				"error", logging.Error(err))
+		}
 		if err := w.Store.Insert(ctx, body.Bytes()); err != nil {
+			fail("insert", err)
 			return fmt.Errorf("store event batch: %w", err)
 		}
+		stored = end - len(rejects)
 		if len(rejects) != 0 {
-			if err := w.Kafka.ProduceSync(ctx, rejects...).FirstErr(); err != nil {
+			results := w.Kafka.ProduceSync(ctx, rejects...)
+			for _, item := range results {
+				if item.Err == nil {
+					quarantined++
+				}
+			}
+			if err := results.FirstErr(); err != nil {
+				fail("quarantine", err)
 				return fmt.Errorf("publish event failures: %w", err)
 			}
 			logging.From(ctx).Warn("Events sent to failure topic", "event", "ingest.events.quarantined", "count", len(rejects))
 		}
 		if err := w.Kafka.CommitRecords(ctx, records[:end]...); err != nil {
+			fail("commit_offsets", err)
 			return fmt.Errorf("commit event offsets: %w", err)
 		}
 		logging.From(ctx).Debug("Event offsets committed", "event", "ingest.events.batch_committed", "stored", end-len(rejects))

@@ -16,7 +16,9 @@ current `main` branch.
   append-only audit.
 - IAM: versioned Goose migrations with a single accounts baseline, table and
   column comments, and typed constants for every closed value set.
-- Console: identity context and authorized SSE connections.
+- Console: authorized identity context and health probes.
+- Ingest: HTTP, Syslog and Kafka inputs, versioned parsing rules, OCSF Event publication to Kafka, and a dedicated ClickHouse writer with Event lookup.
+- Web: data input management and parsing rule creation, preview and revision history.
 - Web: real IAM pages for login, profile, users, roles and audit; English and
   Simplified Chinese; same-origin API proxy.
 - Cross-platform development entry: `make dev`, `make test`, `make build` and
