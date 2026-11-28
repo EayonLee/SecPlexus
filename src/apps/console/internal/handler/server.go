@@ -3,18 +3,21 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/EayonLee/SecPlexus/src/apps/console/internal/model"
 	"github.com/EayonLee/SecPlexus/src/packages/go/iamclient"
+	"github.com/EayonLee/SecPlexus/src/packages/go/logging"
 	"github.com/EayonLee/SecPlexus/src/packages/go/result"
 )
 
 // Server 使用 IAM 的授权结果处理 Console 请求。
 type Server struct {
-	IAM *iamclient.Client // 用于查询 IAM 权限目录。
+	catalog logging.DependencyState
+	IAM     *iamclient.Client // 用于查询 IAM 权限目录。
 }
 
 // Live 报告 Console HTTP 进程可响应。
@@ -27,7 +30,14 @@ func (s *Server) Ready(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
 	defer cancel()
 
-	if err := s.IAM.ValidateActions(ctx, iamclient.PermissionConsoleContextRead); err != nil {
+	err := s.IAM.ValidateActions(ctx, iamclient.PermissionConsoleContextRead)
+	reason := "catalog_check_failed"
+	var failure *iamclient.Error
+	if errors.As(err, &failure) {
+		reason = failure.Reason
+	}
+	s.catalog.Observe(ctx, "iam_permission_catalog", reason, err)
+	if err != nil {
 		result.Fail(c.Writer, result.CodeServiceUnavailable)
 		return
 	}

@@ -44,21 +44,20 @@
 
 ## 3. 存储与冷热分层业界全景
 
-| 厂商 | 冷层叫什么 | 冷层能否检索 | 冷层能否 SQL 分析 | 延迟 | 并发 |
-|---|---|---|---|---|---|
-| 阿里云 SLS | 低频/归档存储 | ✅ | ✅ **能** | 低频百 ms–秒；归档**分钟** | 归档层**查询 1 / 分析 1** |
-| 腾讯云 CLS | 低频存储 | ✅ 仅全文 | ❌ **不能**（无键值/仪表盘/告警） | 亿条全文 2s | — |
-| 火山引擎 TLS | 归档存储 | 未核实 | 未核实 | 第三方称分钟级（不采信） | — |
-| Splunk SmartStore | warm（对象存储） | ✅ | ✅ | 缓存命中≈热层；**97% 搜索回看 ≤24h**（缓存策略依据） | — |
-| Elastic | cold / frozen | ✅ | ✅ | frozen p99.9：未缓存 2.3–13s / 已缓存 1–11s；最差首查 5 分钟 | — |
-| MS Sentinel | Data Lake tier | ⚠️ 只能 KQL job | ❌ **不能实时分析和威胁狩猎** | 摄入延迟 15 分钟 | — |
-| Google SecOps | **不分冷热** | ✅ 12 个月全热态 | ✅ | 与查最近一小时相同 | — |
+| 产品 | 对历史数据的访问方式 | 核对依据 |
+| --- | --- | --- |
+| 阿里云 SLS | 提供低频与归档存储，选型时需要区分数据所在层级。 | [SLS 产品说明](https://www.alibabacloud.com/help/en/sls/what-is-log-service) |
+| 腾讯云 CLS | 低频层可做全文检索。键值检索和统计分析需要标准层。 | [存储类型对照](https://cloud.tencent.com/document/product/614/60019) |
+| Splunk SmartStore | 远端对象存储保存数据，索引器用本地缓存服务搜索。 | [SmartStore 架构](https://help.splunk.com/en/data-management/manage-splunk-enterprise-indexers/10.4/implement-smartstore-to-reduce-local-storage-requirements/smartstore-architecture-overview) |
+| Elastic | 可搜索快照支持查询历史索引。部分挂载的索引按需从快照读取数据，本地缓存影响重复查询成本。 | [可搜索快照](https://www.elastic.co/docs/deploy-manage/tools/snapshot-and-restore/searchable-snapshots) |
+| Microsoft Sentinel | 数据湖支持交互式 KQL 和异步作业，两者共享租户限额。部分实时检测和狩猎功能取决于数据所在层级。 | [KQL 查询](https://learn.microsoft.com/en-us/azure/sentinel/datalake/kql-queries) · [数据分层](https://learn.microsoft.com/en-us/azure/sentinel/manage-data-overview) |
+| Google SecOps | SIEM 数据默认留存 12 个月。留存期限本身不能推导历史查询的延迟。 | [留存说明](https://docs.cloud.google.com/chronicle/docs/about/data-retention) |
 
-三条实现路径：A 统一热存储（仅 Google，不可复制）；B 冷层可查但降级 + **本地缓存层必需**（Elastic benchmark 证明无缓存的冷查询是灾难）；C 冷层=归档（腾讯/Sentinel）。按"工作记忆"存储模型（02 §6.1），告警存 PostgreSQL 只留 90 天工作窗口（≈9–27GB）；SecPlexus 的标准 Event 与保存在正文中的数据按 UTC 月分区永久存储。若告警规模超限（单租户 >100 万条/天），先按 Panther 式拆分演进——告警核心状态留 PG、内容外置——本表备查。
+不同存储层对全文检索、交互式分析和实时检测的支持各异。SecPlexus 当前在 ClickHouse 按 UTC 事件发生月永久保存标准 Event。告警工作窗口和容量估算见[技术架构](02-technical-architecture.md)，属于后续模块设计。
 
 ### 3.1 存储分工的参照实现
 
-告警与遥测分开存储是这些项目的共同选择，不是我们的发明：
+下表比较各项目的遥测存储、告警对象和状态更新方式。
 
 | 项目 | 遥测/日志 | 告警 | 备注 |
 |---|---|---|---|
@@ -66,7 +65,7 @@
 | [SigNoz](https://signoz.io/docs/manage/administrator-guide/configuration/relational-database/) | ClickHouse | PG/SQLite（告警规则与状态） | 原文：关系库"exclusively for storing metadata and control-plane information" |
 | [Panther](https://docs.panther.com/resources/panther-architecture) | Data Lake（S3） | **DynamoDB 存告警核心，关联事件回 lake 取** | 规模超限时的拆分范式 |
 | [Matano](https://github.com/matanolabs/matano) | Iceberg（S3） | 同一个 lake 的 `matano_alerts` 表 | 只追加，无状态更新 |
-| AiSOC（本项目参照） | ClickHouse | **PostgreSQL（完整告警，可 UPDATE）** | 见 02 §6.2 |
+| AiSOC（本项目参照） | 完整部署的 ClickHouse 事件湖（Compose 的 `full` profile） | **PostgreSQL（完整告警，可 UPDATE）** | 见 02 §6.2 |
 
 **结论**：中小规模选"告警全在 PostgreSQL"（nano/SigNoz/AiSOC）；超过 PostgreSQL 承受能力再选 Panther 式拆分。我们采用前者，与 AiSOC 保持一致。
 
@@ -77,7 +76,7 @@
 | Kafka | **4.2.2** | 4.x 全线移除 ZooKeeper（4.4.0 release notes 中 ZooKeeper 出现 0 次）；4.2 线已发至第 3 个补丁版（2026-09-22），首发版坑已过。4.4.0 刚发布一个月、尚无补丁版，不作新项目第一版 |
 | ClickHouse | **26.8 LTS** | 官方每年 3 月与 8 月各发一个 LTS，支持 1 年。26.8 于 2026-08-27 发布，支持到 2027-08-27，是当前支持窗口最长的 LTS（26.3 于 2027-03-26 到期）。月度 stable 只保最近三个版本，不适合作为部署基线 |
 
-CNCF/Apache 的版本选择原则：选"LTS + 已有多轮补丁"的组合，不选首发版，也不用非 LTS 的月度版本作为生产基线。
+SecPlexus 部署版本和镜像摘要以 [Compose 清单](../../../deploy/compose/compose.yaml) 为准。
 
 ## 4. 工程质量检查项
 

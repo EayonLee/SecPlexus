@@ -7,7 +7,9 @@
 
 这套文档是 SecPlexus 的业务架构、技术架构与部署架构的完整设计。它不是拍脑袋的产物：**每一条关键决策都有出处**——来自对国内云厂商（阿里云、腾讯云、火山引擎、奇安信）、开源安全平台（Wazuh）、海外 AI SOC 公司（Dropzone、Prophet、Exaforce、Torq、Intezer、Microsoft）以及大型开源项目（Dify 159k★、Supabase 114k★、RAGFlow 93k★、JumpServer 32k★、GitLab）的逐一调研。证据明细见 [04-research-references.md](04-research-references.md)。
 
-## 一页全景
+## 目标架构全景
+
+当前交付入口是源码与 Compose。下图中的 CLI、Helm 和离线包属于部署设想。
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
@@ -44,6 +46,8 @@
 | [01-business-architecture.md](01-business-architecture.md) | 产品定位、运营对象模型、三队列工作台、AI 研判闭环、影子模式 | 我们运营什么、人机怎么协同 |
 | [02-technical-architecture.md](02-technical-architecture.md) | 服务划分、数据流、数据模型、Agent 编排、AI 可靠性、检索与存储 | 用什么服务实现、数据长什么样 |
 | [03-deployment-architecture.md](03-deployment-architecture.md) | monorepo、镜像策略、部署形态、信创与离线交付 | 怎么部署、怎么扩展、怎么进内网 |
+| [日志检索与 Agent 调查调研](log-search-and-agent-investigation-research.md) | 检索能力、数据源和查询预算 | 后续调查能力有哪些实施依据 |
+| [事件字段契约调研](event-schema-research.md) | OCSF 字段目录与事件投影 | 字段契约如何约束生产与消费 |
 | [04-research-references.md](04-research-references.md) | 全部调研证据：厂商对照、评测数据、失败教训、参考链接 | 凭什么这么设计 |
 
 ## 五条设计原则
@@ -55,7 +59,7 @@
 3. **Event 与 Alert 是核心实体。** Event 在 ClickHouse 留存，Alert 在 PostgreSQL 管理状态并引用 Event；Incident View 按告警分组研判。[事件契约与存储](../../plans/event-contract/spec.md)
 4. **每一次自动化都要有据可查**——"有文档的结论"而不是"无解释的关闭"。
 5. **数据面质量先于 AI**——AI 再强也救不了喂进来的垃圾（Microsoft agent 被用户评 "mid" 的教训）。
-6. **大脑的产出永久，输入只留工作窗口**——案件、调查记录、机构记忆永久；告警是用户系统的数据，只留 90 天工作记忆，考古跳回用户自己的 SIEM（存储即定位：我们不是第二档案馆）。
+6. **区分标准事件和告警的留存。** 已接入的标准 Event 在 ClickHouse 永久保存。告警工作窗口、案件证据快照和调查记录的留存属于后续模块设计。
 7. **正确性由机器保证，不靠人的记忆**——权限键由路由声明、资源归属由所属模块校验、种子数据声明式同步、错误码集中注册、单语言共享包即单一事实源：一切"手动维护/人肉纪律"的方案不进入本系统。
 
 ## 证据标记约定

@@ -24,7 +24,7 @@ legacy console. It replaces the brain, not the limbs.
 <div align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License" /></a>
   <a href="https://github.com/EayonLee/SecPlexus/actions/workflows/ci.yml"><img src="https://github.com/EayonLee/SecPlexus/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status" /></a>
-  <img src="https://img.shields.io/badge/Go-1.27.3-00ADD8?logo=go&amp;logoColor=white" alt="Go 1.27.3" />
+  <img src="https://img.shields.io/badge/Go-1.27.4-00ADD8?logo=go&amp;logoColor=white" alt="Go 1.27.4" />
   <img src="https://img.shields.io/badge/Next.js-16.4.3-000000?logo=nextdotjs&amp;logoColor=white" alt="Next.js 16.4.3" />
   <img src="https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&amp;logoColor=white" alt="PostgreSQL 16" />
   <img src="https://img.shields.io/badge/Redis-7-DC382D?logo=redis&amp;logoColor=white" alt="Redis 7" />
@@ -161,15 +161,15 @@ flowchart LR
   OS -.-> ING
 ```
 
-The diagram shows the target architecture. The current implementation includes IAM, Web, Console, and Ingest. Ingest accepts HTTP, Syslog, and Kafka input and publishes normalized events to Kafka.
+The diagram shows the target architecture. The current implementation includes IAM, Web, Console, and Ingest. Ingest accepts HTTP, Syslog, and Kafka input and publishes normalized Events to Kafka. A separate writer persists them in ClickHouse.
 
 ## Tech stack
 
 | Layer | Choices |
 | --- | --- |
 | Services | Go 1.27, Gin, sqlc, Goose, pgx; Python for the planned correlator, agent-runtime, SOAR and ai-policy; Next.js 16 and React 19 for Web |
-| Data | PostgreSQL 16, Redis 7, Kafka, ClickHouse, S3-compatible object storage |
-| AI | Graph-orchestrated agent runtime, `llm-gateway` (Bifrost core), NeMo Guardrails, `ai-gateway` (agentgateway) |
+| Data | PostgreSQL 16, Redis 7, Kafka and ClickHouse. S3-compatible object storage is planned |
+| AI (planned) | Graph-orchestrated agent runtime, `llm-gateway` (Bifrost core), NeMo Guardrails, `ai-gateway` (agentgateway) |
 | Tooling | pnpm, GNU Make, Biome, Vitest, Playwright, Go test |
 
 ## Quick start
@@ -178,11 +178,11 @@ The diagram shows the target architecture. The current implementation includes I
 
 | Tool | Version / requirement |
 | --- | --- |
-| Go | 1.27.3 |
+| Go | 1.27.4 |
 | Node.js | 22.12 or newer; 24 recommended |
 | pnpm | 10.32.1 |
 | GNU Make | Required for the root commands on all platforms |
-| PostgreSQL / Redis | Reachable instances, or the supplied Compose stack |
+| PostgreSQL / Redis / Kafka / ClickHouse | Reachable instances, or the supplied Compose stack |
 | Docker with Compose | Only when you choose container dependencies |
 
 On Windows, install GNU Make (w64devkit, Chocolatey, MSYS2 or equivalent) and run
@@ -198,12 +198,12 @@ cd SecPlexus
 make config
 
 # 2. Edit .env:
-#    - set SPX_IAM_BOOTSTRAP_PASSWORD (12–128 characters)
+#    - initial login defaults to admin / secplexus123456 (override before deployment)
 #    - set SPX_IAM_CSRF_KEY (exactly 32 bytes; openssl rand -hex 16)
 #    - set distinct SPX_CONSOLE_IAM_TOKEN and SPX_INGEST_IAM_TOKEN values
 #      (32–512 bytes each; run openssl rand -hex 32 separately for each token)
 #    - point PostgreSQL/Redis at your instances
-#    - configure SPX_KAFKA_BROKERS and create the Event topic
+#    - configure Kafka and ClickHouse; initialize the topics and migrate the Event table as described in the Ingest README
 
 # 3. Optional: start the supplied PostgreSQL and Redis containers.
 make compose-up SERVICES="postgresql redis"
@@ -212,9 +212,9 @@ make compose-up SERVICES="postgresql redis"
 make dev
 ```
 
-Open <http://127.0.0.1:5173> and sign in with the administrator configured in
-`.env`. Set its password before the first start. The configured administrator cannot be edited, disabled or
-re-passworded from the UI. Set the new credentials in the deployment configuration and run IAM's explicit administrator maintenance command.
+For a source deployment, run `make event-store ACTION=store-events` in a separate terminal to persist Events from Kafka to ClickHouse.
+
+Open <http://127.0.0.1:5173> and sign in with `admin` / `secplexus123456` or the initial credentials supplied in `.env`. Change the password under Profile. Restarting preserves the current password.
 
 After filling in `.env`, `make compose-up` builds and starts Web, IAM, Console, Ingest,
 PostgreSQL, Redis, Kafka and ClickHouse. It initializes the administrator, database schemas

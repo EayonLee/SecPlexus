@@ -12,7 +12,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/repository"
 )
@@ -48,7 +47,7 @@ func UnmigratedDatabase(t *testing.T) *repository.Store {
 	}
 
 	parsed.Path = "/" + name
-	pool, err := pgxpool.New(ctx, parsed.String())
+	pool, err := repository.Open(ctx, parsed.String())
 	if err != nil {
 		t.Fatal(err)
 	}

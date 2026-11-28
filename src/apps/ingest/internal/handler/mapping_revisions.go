@@ -17,8 +17,8 @@ import (
 
 // ListMappingRevisions 分页返回同一个解析规则的修订，不返回规则定义和样本原文。
 func (a *Admin) ListMappingRevisions(c *gin.Context) {
-	id := c.Param("id")
-	if _, err := uuid.Parse(id); err != nil {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
 		result.Fail(c.Writer, result.CodeNotFound)
 		return
 	}
@@ -30,9 +30,9 @@ func (a *Admin) ListMappingRevisions(c *gin.Context) {
 		return
 	}
 	const pageSize = 20
-	rows, err := a.Store.ListMappingRevisions(c.Request.Context(), id, query.Before, pageSize+1)
+	rows, err := a.Store.ListMappingRevisions(c.Request.Context(), id.String(), query.Before, pageSize+1)
 	if err != nil {
-		writeRepositoryError(c.Writer, err)
+		writeRepositoryError(c, err)
 		return
 	}
 	var next *int32
@@ -65,7 +65,7 @@ func (a *Admin) RestoreMappingRevision(c *gin.Context) {
 		ExpectedVersion int32 `json:"expected_version" binding:"required,gt=0"`
 	}
 	if err := c.ShouldBindJSON(&request); err != nil {
-		writeMappingError(c.Writer, err)
+		writeMappingInputError(c, err)
 		return
 	}
 	item, ok := a.readRevision(c)
@@ -74,7 +74,7 @@ func (a *Admin) RestoreMappingRevision(c *gin.Context) {
 	}
 	digest, err := normalizer.ExecutionDigest(item.Definition, item.Vendor, item.Product)
 	if err != nil || item.Verification == nil || digest != item.Verification.Digest {
-		writeMappingError(c.Writer, &validation.Issue{Field: "version", Code: "revision_requires_verification"})
+		writeMappingError(c, &validation.Issue{Field: "version", Code: "revision_requires_verification"})
 		return
 	}
 
@@ -88,32 +88,32 @@ func (a *Admin) RestoreMappingRevision(c *gin.Context) {
 		AuthorID: ruleAuthor(c), ExpectedVersion: request.ExpectedVersion,
 	})
 	if err != nil {
-		writeMappingError(c.Writer, err)
+		writeMappingError(c, err)
 		return
 	}
 	params.Verification = item.Verification
 	restored, err := a.Store.UpdateMapping(ctx, item.ParsingRuleID, params)
 	if err != nil {
-		writeMappingError(c.Writer, err)
+		writeMappingError(c, err)
 		return
 	}
 	result.Success(c.Writer, toMapping(restored))
 }
 
 func (a *Admin) readRevision(c *gin.Context) (repository.MappingRevision, bool) {
-	id := c.Param("id")
 	version, err := strconv.ParseInt(c.Param("version"), 10, 32)
 	if err != nil || version <= 0 {
 		result.Fail(c.Writer, result.CodeNotFound)
 		return repository.MappingRevision{}, false
 	}
-	if _, err := uuid.Parse(id); err != nil {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
 		result.Fail(c.Writer, result.CodeNotFound)
 		return repository.MappingRevision{}, false
 	}
-	item, err := a.Store.ReadMappingRevision(c.Request.Context(), id, int32(version))
+	item, err := a.Store.ReadMappingRevision(c.Request.Context(), id.String(), int32(version))
 	if err != nil {
-		writeRepositoryError(c.Writer, err)
+		writeRepositoryError(c, err)
 		return repository.MappingRevision{}, false
 	}
 	return item, true

@@ -6,6 +6,8 @@
 
 | 计划 ID | 需求名称 | 范围 | 状态 | Spec | Plan |
 |---|---|---|---|---|---|
+| [deployment-credentials](deployment-credentials/spec.md) | 部署账号 | 基础设施连接和首次管理员初始化 | 已实施 | [spec](deployment-credentials/spec.md) | [plan](deployment-credentials/plan.md) |
+| [service-diagnostics](service-diagnostics/spec.md) | 核心处理链路日志 | IAM 管理事务、Console 依赖诊断、Ingest 接收至入库的故障定位与降噪 | 已实施并通过故障注入与隔离集成验收 | [spec](service-diagnostics/spec.md) | [plan](service-diagnostics/plan.md) |
 | [flat-authorization](flat-authorization/spec.md) | 扁平授权：权限只由用户与角色表达 | 用户→角色→权限单一路径；扁平权限键 7 项；`/api/v1/iam` 扁平路由；内置数据启动幂等写入；Console 与审计无范围维度；单基线迁移 | 已实施（封板待人工验收） | [spec](flat-authorization/spec.md) | [plan](flat-authorization/plan.md) |
 | [engineering-standards](engineering-standards/spec.md) | 工程规范固化：数据库设计、后端结构与日志 | 数据库注释与封闭取值枚举化；Go 目录/分层/命名规范；日志简单英文；证据驱动 | 已实施（Windows 实测） | [spec](engineering-standards/spec.md) | [plan](engineering-standards/plan.md) |
 | [cross-platform-runtime](cross-platform-runtime/spec.md) | 跨平台运行时与开发工具 | Windows/macOS/Linux 同一 `pnpm` 入口；进程树登记与停止；Make 可选；测试不使用 shell 通配符；构建/E2E 平台适配 | 已实施（Windows 实测） | [spec](cross-platform-runtime/spec.md) | [plan](cross-platform-runtime/plan.md) |

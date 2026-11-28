@@ -17,7 +17,7 @@ import (
 func TestListUsersTreatsWildcardsLiterally(t *testing.T) {
 	store := testutil.Database(t)
 	ctx := context.Background()
-	if err := store.SyncAdministrator(ctx, "admin", "wildcard search password"); err != nil {
+	if err := store.InitializeAdministrator(ctx, "admin", "wildcard search password"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -67,7 +67,7 @@ func TestListUsersTreatsWildcardsLiterally(t *testing.T) {
 func TestListUsersProjectsAssignedRoles(t *testing.T) {
 	store := testutil.Database(t)
 	ctx := context.Background()
-	if err := store.SyncAdministrator(ctx, "admin", "role projection password"); err != nil {
+	if err := store.InitializeAdministrator(ctx, "admin", "role projection password"); err != nil {
 		t.Fatal(err)
 	}
 

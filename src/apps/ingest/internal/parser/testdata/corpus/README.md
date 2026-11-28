@@ -11,7 +11,7 @@
 - 每次改动解析器都会跑全部语料（`corpus_test.go`），形态回归立刻暴露；
 - 同一批样本同时是 Go 原生模糊测试的种子（`fuzz_test.go`），
   变异库会在此基础上生成更恶劣的输入；
-- 新增厂商时只需要往这里加一个文件，测试自动覆盖。
+- 同一解析参数下的新样本追加到对应文件即可。新增文件时，把文件名和参数登记到 [corpusVariants](../../corpus_test.go)，回归和模糊测试都从这份清单读取。
 
 ## 为什么放在 `testdata/` 而不是仓库根 `tests/`
 
@@ -27,7 +27,7 @@ Go 工具链把包内名为 `testdata` 的目录**整体忽略**（不参与 bui
 | 位置 | 放什么 | 谁来跑 |
 |---|---|---|
 | `<package>/testdata/` | 该包测试用的纯数据（语料、fuzz 种子、期望输出） | `go test` |
-| `tests/integration/` | 需要 PostgreSQL/Redis/Kafka 的集成脚本 | `make integration` |
+| `tests/integration/` | 需要真实依赖的集成脚本，事件存储用例还需 ClickHouse | `make integration` |
 | `src/apps/web/tests/e2e/` | 浏览器端到端流程 | `make test-e2e` |
 
 `testdata/fuzz/<FuzzName>/` 是 `go test -fuzz` 自动写入的**回归语料**：
@@ -42,8 +42,7 @@ corpus/<variant>.txt     每行一条样本，文件名对应 corpusVariants
 ## 来源与许可
 
 语料只收录**格式规范里公开的写法**与**按公开规范自行构造**的样本，
-不复制任何厂商文档原文。FortiGate 样本依照 [FortiOS CEF 流量日志字段定义](https://docs.fortinet.com/document/fortigate/7.0.8/fortios-log-message-reference/949981/traffic-log-support-for-cef) 自行构造，使用文档保留地址与虚构内容。若要从开源数据集导样本（见下），必须在该文件顶部
-注明来源、许可与获取日期。
+不复制任何厂商文档原文。FortiGate 样本依照 [FortiOS CEF 流量日志字段定义](https://docs.fortinet.com/document/fortigate/7.0.8/fortios-log-message-reference/949981/traffic-log-support-for-cef) 自行构造，使用文档保留地址与虚构内容。若要从开源数据集导样本（见下），在本 README 中按语料文件注明来源、许可与获取日期。解析器会把样本文件中的每个非空行作为报文读取。
 
 可用的公开数据集（按需导入，注意各自许可）：
 

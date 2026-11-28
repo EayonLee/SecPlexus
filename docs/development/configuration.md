@@ -14,7 +14,7 @@
 
 ## PostgreSQL 与 Redis
 
-IAM 和 Ingest 共用 PostgreSQL 与 Redis。Compose 按服务名定位自带实例，根模板集中提供自带实例的端口、账号设置及外接实例的标准连接入口。PostgreSQL 的库和 schema 按模块管理，Redis 用键前缀区分模块。Console 调用 IAM，当前无需连接 PostgreSQL 或 Redis。
+IAM 和 Ingest 共用 PostgreSQL 与 Redis。Compose 按服务名定位自带实例，根模板集中提供自带实例的端口、账号设置及外接实例的标准连接入口。PostgreSQL 共用一个部署数据库，表和迁移账本按模块 schema 管理，Redis 用键前缀区分模块。Console 调用 IAM，当前无需连接 PostgreSQL 或 Redis。
 
 独立运行连接外部实例时，分别设置 `SPX_POSTGRESQL_URL` 和 `SPX_REDIS_URL`。URL 包含完整的地址、账号、库及 TLS 设置。Compose 自带实例的连接交给编排，外接实例的账号及权限由部署者预设。用户名、密码中的保留字符按 URI 编码。 [PostgreSQL 连接串](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNSTRING) · [Compose 服务发现](https://docs.docker.com/compose/how-tos/networking/#default-network-and-service-discovery)
 
@@ -32,7 +32,7 @@ IAM 和 Ingest 共用 PostgreSQL 与 Redis。Compose 按服务名定位自带实
 
 ## Redis 键模板
 
-共享客户端和键模板位于 [redis](../../src/packages/go/redis)。模板固定为 `spx:<模块>:<业务>:<标识>`，例如 `spx:iam:ratelimit:account:<sha256>`。新增键由所属模块维护。同一部署的副本共用连接与前缀。
+共享客户端和键模板位于 [redis](../../src/packages/go/redis)。键使用 `spx:<模块>:` 前缀，后续键段由所属模块定义，例如 `spx:iam:ratelimit:account:<sha256>`。新增键由所属模块维护。同一部署的副本共用连接与前缀。
 
 ## 服务位置、监听与浏览器入口
 
@@ -61,14 +61,15 @@ YAML 使用标准参数表达式 `${NAME-default}`（未设置才后备）或 `$
 
 ```sh
 make config      # 首次运行生成.env，然后停止以便检查
-# 在根 .env 填写管理员密码、CSRF 签名密钥与各服务凭据。
+# 在根 .env 填写 CSRF 签名密钥与各服务凭据。
 # 独立运行时填写实际依赖地址。
-# 使用已有PG/Redis，或显式部署基础组件：
-make compose-up SERVICES="postgresql redis"
-make dev
+# 启动完整应用、依赖、初始化任务和事件写入进程
+make compose-up
 ```
 
-`make dev` 先离线校验选中的应用，再连接依赖、迁移并执行首次管理员初始化。托管管理员默认名为 `admin`，口令须显式设置（12–128 个字符）。迁移同步权限目录，重复初始化保留登录信息。显式运行 `iam sync-administrator` 才会应用托管凭据变化，并撤销受影响的会话。
+源码开发连接已准备好的依赖。验证事件完整链路，还须初始化 Kafka 主题、迁移 ClickHouse 并在独立进程运行 `store-events`。见 [Ingest 启动说明](../../src/apps/ingest/README.md#本地启动与验证)。
+
+`make dev` 先离线校验选中的应用，再连接依赖、迁移并执行首次管理员初始化。首次登录默认为 `admin` / `secplexus123456`。迁移同步权限目录，重复初始化保留登录信息。管理员在个人资料中改密后须重新登录。
 
 本地开发用 PostgreSQL、Redis 是持久资源：`make compose-up SERVICES="postgresql redis"` 创建或启动同一套容器，数据使用命名卷保存；以后可在 Docker Desktop 中直接启动已有容器，也可重复执行该命令。`make stop`只停止它们，不删除容器、卷或账号数据。普通启动、停止和测试清理都不能对这套开发资源执行 `down -v`、`rm -v` 或全局 prune；自动化测试另用隔离测试资源（临时数据库或显式测试容器），并仅清理本次测试资源。
 
@@ -78,7 +79,7 @@ make dev
 | make dev | 迁移、启动四个应用，Go/React代码热更新 |
 | make build | 构建Go二进制到bin/、Web到模块.next/；可无.env，存在时加载Web所属配置 |
 | make preview | 启动后端并预览已构建Web，公共地址需与实际访问地址一致 |
-| make compose-up [SERVICES="postgresql redis"] | 显式构建并部署整套服务 |
+| make compose-up [SERVICES="postgresql redis"] | 默认构建并启动整栈；指定 SERVICES 时仅启动选定服务及其依赖 |
 | make event-store [ACTION=…] | 使用根配置检查、迁移、核对或运行 Ingest 事件存储，默认执行离线检查 |
 | make stop | 停当前工作区应用/容器，保留数据，无需.env |
 | make test | 运行脚本、Go与Web单元测试 |
@@ -92,6 +93,8 @@ make dev
 go run ./src/apps/iam/cmd check-config --config src/apps/iam/config.yaml
 go run ./src/apps/console/cmd check-config --config src/apps/console/config.yaml
 go run ./src/apps/iam/cmd migrate --config src/apps/iam/config.yaml
+go run ./src/apps/iam/cmd initialize-administrator --config src/apps/iam/config.yaml
+# 以下是两个常驻进程，分别在独立终端运行。
 go run ./src/apps/iam/cmd serve --config src/apps/iam/config.yaml
 go run ./src/apps/console/cmd --config src/apps/console/config.yaml
 ```
@@ -107,7 +110,7 @@ Web独立运行使用Next.js原生.env.example→.env.local；NEXT_PUBLIC_*不�
 | `SPX_IAM_CSRF_KEY` | 必填，恰好 32 字节；`openssl rand -hex 16` 可生成 | 首次启动前填写；所有 IAM 副本保持一致 |
 | `SPX_CONSOLE_IAM_TOKEN` | 必填，32–512 字节；`openssl rand -hex 32` 可生成 | 首次启动前填写；IAM 和 Console 使用同一个值 |
 | `SPX_INGEST_IAM_TOKEN` | 必填，32–512 字节，使用独立值 | 首次启动前填写；IAM 和 Ingest 使用同一个值 |
-| `SPX_IAM_BOOTSTRAP_USERNAME/PASSWORD` | 用户名默认 `admin`；密码必填，12–128 字符 | 设置唯一系统管理员 |
+| `SPX_IAM_BOOTSTRAP_USERNAME/PASSWORD` | 默认 `admin` / `secplexus123456`，自定义初始口令为 12–128 字符 | 设置唯一系统管理员 |
 | `SPX_WEB_PORT` | 根模板 `5173`；独立 Web 必填 | 修改 Web 本机监听端口 |
 | `SPX_<APP>_HOST`、`SPX_<APP>_PORT` | 根入口默认推导同机地址。IAM、Console、Ingest 分别使用 8081、8080、8082 | 独立运行且调用方与服务分开部署时设置连接目标 |
 | `SPX_KAFKA_BROKERS` | 独立运行 Ingest 必填，Compose 使用 `kafka:9092` | 独立运行时填写实际 broker 地址，多个地址用逗号分隔 |
@@ -115,7 +118,7 @@ Web独立运行使用Next.js原生.env.example→.env.local；NEXT_PUBLIC_*不�
 | `SPX_POSTGRESQL_*`、`SPX_REDIS_*` | 见根模板；对应实例、库及账号必须已存在 | 使用已有远程基础设施时统一修改；不自动创建外部账号 |
 | 低频调优与诊断 | 根模板在对应模块内以注释展示。模块 YAML 保持默认值 | 按项取消注释并调整，查看该项适用的启动方式 |
 
-独立运行修改配置后重启受影响的进程。整栈 Compose 修改 `.env` 后再次执行 `make compose-up`，让 Compose 以新环境创建受影响的容器。Go 开发热更新只监听代码和 SQL，改 YAML 后重新启动。已有托管管理员改名或改密需要执行 IAM 的 `sync-administrator`。已有 Kafka 主题在重新启动应用前先完成 [主题保留期维护](../../src/apps/ingest/README.md#修改已有主题的保留期)。
+独立运行修改配置后重启受影响的进程。整栈 Compose 修改 `.env` 后再次执行 `make compose-up`，让 Compose 以新环境创建受影响的容器。Go 开发热更新只监听代码和 SQL，改 YAML 后重新启动。已有 Kafka 主题在重新启动应用前先完成 [主题保留期维护](../../src/apps/ingest/README.md#修改已有主题的保留期)。
 
 `config:check` 检查字段、类型、范围和必填凭证，不验证网络连通性、数据库权限或 schema 版本；这些由迁移和服务就绪检查验证。错误会指出 YAML 字段或环境变量名，不显示输入值。检查失败先按字段旁声明修正，再重新执行；没有应用迁移或启动任何选中服务。
 
@@ -147,7 +150,7 @@ Web 与 API 默认通过同一个入口访问。IAM 根据 `auth.web_origin` 校
 登录限流按来源地址分桶，来源地址取自 `ClientIP()`，而它是否采信 `X-Forwarded-For` 完全由可信代理列表决定。
 
 - 未配置 `SPX_IAM_TRUSTED_PROXY_CIDRS`：不解析转发头，来源地址就是直连对端。直连部署必须保持这个状态，否则任何客户端都能伪造来源。
-- 部署在反向代理之后：填真实代理网段。留空会让所有请求看起来都来自代理地址，登录限流退化为全站共用一个桶（默认 20 次/分钟）。
+- 部署在反向代理之后：填真实代理网段。留空会让所有请求看起来都来自代理地址，登录限流退化为全站共用一个桶（按来源 IP 默认每分钟 60 次；按账号另计，默认每 15 分钟 20 次）。
 - 写成 `0.0.0.0/0` 或 `::/0`：启动直接失败。这两个值等于信任任意客户端，与限流的目的相反。
 
 正式入口将 `SPX_WEB_EDGE_TOKEN` 注入 Web，并以相同值配置反代。令牌使用 32 字节随机量的十六进制编码。下面两条指令放在转发到 Web 的 `location` 中，令牌一行由部署侧凭据文件提供。
@@ -165,7 +168,7 @@ include /run/secrets/secplexus-edge-header.conf;
 
 ### 安全响应头
 
-Go 服务（IAM、Console）与 Web 都下发同一组头，取值依据 [OWASP HTTP Headers Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Headers_Cheat_Sheet.html)：
+Go 服务（IAM、Console、Ingest）与 Web 都下发同一组头，取值依据 [OWASP HTTP Headers Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Headers_Cheat_Sheet.html)：
 
 | 头 | 值 | 作用 |
 |---|---|---|
@@ -205,7 +208,7 @@ Next 窄代理不透传 X-Forwarded-For、X-Real-IP 或 Forwarded，Gin 只信�
 ```yaml
 kafka:
   brokers: "${SPX_KAFKA_BROKERS-}"
-  namespace: "${SPX_KAFKA_NAMESPACE-spx}"
+  namespace: "${SPX_KAFKA_NAMESPACE-secplexus}"
   retention_days: "${SPX_KAFKA_RETENTION_DAYS-7}"
 ```
 
@@ -221,11 +224,9 @@ kafka:
 
 参考：[参数展开组件](https://pkg.go.dev/mvdan.cc/sh/v3/expand)、[Viper](https://github.com/spf13/viper)、[Next.js 官方环境加载](https://nextjs.org/docs/app/guides/environment-variables)。
 
-## 首次构建与网络排障
+## Web 构建字体
 
-Web 保留模板的 `next/font/google` 字体注册方式，首次构建需要访问 `fonts.googleapis.com` 和 `fonts.gstatic.com`。出现 `Error while requesting resource`，并伴随字体内部模块解析失败时，先检查构建机器到字体服务的 DNS、代理与网络连通性；这不代表 IAM/Console 的地址或应用证书配置错误。依赖安装成功不等于字体下载成功，后续命中缓存的构建也不等于首次构建验收通过。服务运行仍使用 HTTP，不能通过给 IAM 增加证书或关闭 TLS 校验来处理构建时的外部网络问题。
-
-需要完全离线或受限网络构建时，必须另行确定字体资源随项目交付的方式及许可证，保持现有字体、字重与主题基准；本次没有替换字体或新增下载代理配置。
+字体来自 pnpm 锁定的 `@fontsource-variable/*` 依赖，由[全局样式](../../src/apps/web/src/app/globals.css)引入并随 Web 静态资源发布。受限网络构建须预先准备锁文件对应的包；字体缺失时检查 pnpm 安装结果和静态资源路径。
 
 ## 配置命名规则（强制）
 
@@ -233,11 +234,11 @@ Web 保留模板的 `next/font/google` 字体注册方式，首次构建需要�
 
 ### 依赖连接与业务配置
 
-模块 YAML 使用 `postgresql`、`redis`、`clickhouse`、`kafka` 记录实际依赖。根模板只维护一份平台地址和传输设置。常驻进程、查询和迁移账号分别只获取所需权限。模块拥有主题、数据库、表、键及业务策略。
+模块 YAML 使用 `postgresql`、`redis`、`clickhouse`、`kafka` 记录实际依赖。根模板只维护一份平台地址和传输设置。每个基础设施使用一个部署账号，默认用户名和密码均为 `secplexus`。服务仅接收自己所连接的基础设施凭据。模块拥有主题、数据库、表、键及业务策略。
 
 源码或自定义编排中的 PostgreSQL 使用相同的连接字段。外接环境为迁移和常驻服务按各自的进程注入 `SPX_POSTGRESQL_URL`，共享集群地址及数据库，分别使用持有所需权限的账号。内置开发 Compose 共用单个开发账号。
 
-Ingest 的 `input.kafka` 用于外部 Kafka 数据接入，`kafka` 用于平台集群连接，`events` 声明发布和写入身份。事件主题、写入失败主题和消费组由 `SPX_KAFKA_NAMESPACE` 统一派生，默认 `spx`。共享集群中的每套部署使用不同且稳定的命名空间。Kafka 平台主题默认保留 7 天，使用 `SPX_KAFKA_RETENTION_DAYS` 调整。ClickHouse 事件按 UTC 月分区永久保存。 [Ingest 配置](../../src/apps/ingest/config.yaml) · [Kafka 消费组配置](https://kafka.apache.org/42/configuration/consumer-configs/#group.id)
+Ingest 的 `input.kafka` 用于外部 Kafka 数据接入，`kafka` 用于平台集群连接，`events` 设置写入批次和表结构检查间隔。事件主题、写入失败主题和消费组由 `SPX_KAFKA_NAMESPACE` 统一派生，默认 `secplexus`。共享集群中的每套部署使用不同且稳定的命名空间。Kafka 平台主题默认保留 7 天，使用 `SPX_KAFKA_RETENTION_DAYS` 调整。ClickHouse 事件按 UTC 月分区永久保存。 [Ingest 配置](../../src/apps/ingest/config.yaml) · [Kafka 消费组配置](https://kafka.apache.org/42/configuration/consumer-configs/#group.id)
 
 根模板按同样的顺序组织公开与私有环境文件。每个组件使用三行分隔标题。模块里的共用小组依次为网络、服务凭据和日志，模块专用选项插在服务凭据与日志之间。每种用途只使用一个连续小组，常用项和可选项一起展示。小组之间空一行，注释写在相关项上方，说明用途、单位、空值含义或适用方式。需要一起设置的项相邻排列。
 
@@ -245,8 +246,7 @@ Ingest 的 HTTP 请求体和并发上限、每个数据接入的限流、队列�
 
 ### 共享库不绑定 Web 框架
 
-`iamclient` 只包含协议客户端（`Authorize`、`RecordAudit`、类型与常量），
-不 import 任何 Web 框架。gin 适配与审计编排在 `httpx/middleware`（`Guard`、`Session`）。
+[`iamclient`](../../src/packages/go/iamclient) 提供授权、权限目录核对和审计提交客户端。业务服务通过 [Gin Guard](../../src/packages/go/httpx/middleware) 调用 IAM。负责提交浏览器会话的 [Session 中间件](../../src/apps/iam/internal/middleware/session.go) 由 IAM 自己维护。
 
 依据：`golang.org/x/oauth2` 的 `Transport` 实现 `http.RoundTripper`、Kubernetes client-go
 只提供 net/http 客户端，框架适配都在使用方。这样 `iamclient` 可被 CLI、任务、其他框架复用。

@@ -13,11 +13,13 @@ x-postgresql: &postgresql
 x-redis: &redis
   SPX_REDIS_HOST: redis
   SPX_REDIS_PORT: '6379'
-  SPX_REDIS_USER: ${SPX_REDIS_USER:-default}
+  SPX_REDIS_USER: ${SPX_REDIS_USER:-secplexus}
   SPX_REDIS_PASSWORD: ${SPX_REDIS_PASSWORD-secplexus}
   SPX_REDIS_DB: ${SPX_REDIS_DB:-0}
 
 x-events: &events
+  SPX_KAFKA_USERNAME: ${SPX_KAFKA_USERNAME:-secplexus}
+  SPX_KAFKA_PASSWORD: ${SPX_KAFKA_PASSWORD:-secplexus}
   SPX_KAFKA_BROKERS: kafka:9092
   SPX_KAFKA_RETENTION_DAYS:
   SPX_KAFKA_NAMESPACE:
@@ -25,8 +27,10 @@ x-events: &events
   SPX_INGEST_LOG_FILE: ''
 
 x-clickhouse: &clickhouse
+  SPX_CLICKHOUSE_USERNAME: ${SPX_CLICKHOUSE_USERNAME:-secplexus}
+  SPX_CLICKHOUSE_PASSWORD: ${SPX_CLICKHOUSE_PASSWORD:-secplexus}
   SPX_CLICKHOUSE_URL: http://clickhouse:8123
-  SPX_INGEST_CLICKHOUSE_DATABASE: ${SPX_INGEST_CLICKHOUSE_DATABASE:-spx}
+  SPX_INGEST_CLICKHOUSE_DATABASE: ${SPX_INGEST_CLICKHOUSE_DATABASE:-secplexus}
 
 x-iam: &iam
   <<: [*postgresql, *redis]
@@ -73,7 +77,7 @@ services:
     image: redis:7-alpine@sha256:6ba19c50b56777f5c11c58eff8ddb69d0d5f27ba131cffb63f180ccfd43c66af
     ports: ["127.0.0.1:${SPX_REDIS_PORT:-6379}:6379"]
     environment:
-      REDIS_USER: ${SPX_REDIS_USER:-default}
+      REDIS_USER: ${SPX_REDIS_USER:-secplexus}
       REDISCLI_AUTH: ${SPX_REDIS_PASSWORD-secplexus}
     # 使用 ACL 的哈希规则，避免明文密码出现在 Redis 进程参数中。
     command:
@@ -102,41 +106,44 @@ services:
   kafka:
     image: apache/kafka:4.2.2@sha256:1213eb3943d551e5ed1fca7a4e109001cee35770b66a02a0c37a8964efe09b69
     environment:
+      SPX_KAFKA_USERNAME: ${SPX_KAFKA_USERNAME:-secplexus}
+      SPX_KAFKA_PASSWORD: ${SPX_KAFKA_PASSWORD:-secplexus}
+      KAFKA_OPTS: -Djava.security.auth.login.config=/tmp/secplexus-kafka-jaas.conf
+      KAFKA_SASL_ENABLED_MECHANISMS: PLAIN
+      KAFKA_SASL_MECHANISM_INTER_BROKER_PROTOCOL: PLAIN
+      KAFKA_INTER_BROKER_LISTENER_NAME: CLIENT
       KAFKA_NODE_ID: '1'
       KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENERS: CLIENT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: CLIENT://kafka:9092
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,CLIENT:SASL_PLAINTEXT
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: '1'
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: '1'
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: '0'
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'false'
       KAFKA_LOG_DIRS: /var/lib/kafka/data
       KAFKA_HEAP_OPTS: '-Xms256m -Xmx512m'
-    volumes: [kafka_data:/var/lib/kafka/data]
+    command: [/bin/sh, /opt/secplexus/kafka-start.sh]
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+      - ./deploy/compose/kafka-start.sh:/opt/secplexus/kafka-start.sh:ro
     restart: unless-stopped
     logging: *logging
     healthcheck:
-      test: [CMD-SHELL, '/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server kafka:9092 >/dev/null 2>&1']
+      test: [CMD-SHELL, '/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server kafka:9092 --command-config /tmp/secplexus-kafka-client.properties >/dev/null 2>&1']
       interval: 5s
-      timeout: 5s
+      timeout: 15s
       retries: 24
   clickhouse:
     image: clickhouse/clickhouse-server:26.8.47.5@sha256:13f4949b03320e04fe1d2f75ed38734530e78b55469168cc6d5062f198563269
     environment:
-      CLICKHOUSE_DB: ${SPX_INGEST_CLICKHOUSE_DATABASE:-spx}
-      CLICKHOUSE_USER: ${SPX_INGEST_CLICKHOUSE_MIGRATION_USERNAME:-spx_migration}
-      CLICKHOUSE_PASSWORD: ${SPX_INGEST_CLICKHOUSE_MIGRATION_PASSWORD:-spx-development-migration}
-      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: '1'
-      SPX_INGEST_CLICKHOUSE_USERNAME: ${SPX_INGEST_CLICKHOUSE_USERNAME:-spx_events}
-      SPX_INGEST_CLICKHOUSE_PASSWORD: ${SPX_INGEST_CLICKHOUSE_PASSWORD:-spx-development-writer}
-      SPX_INGEST_CLICKHOUSE_READER_USERNAME: ${SPX_INGEST_CLICKHOUSE_READER_USERNAME:-spx_event_reader}
-      SPX_INGEST_CLICKHOUSE_READER_PASSWORD: ${SPX_INGEST_CLICKHOUSE_READER_PASSWORD:-spx-development-reader}
+      CLICKHOUSE_DB: ${SPX_INGEST_CLICKHOUSE_DATABASE:-secplexus}
+      CLICKHOUSE_USER: ${SPX_CLICKHOUSE_USERNAME:-secplexus}
+      CLICKHOUSE_PASSWORD: ${SPX_CLICKHOUSE_PASSWORD:-secplexus}
     volumes:
       - clickhouse_data:/var/lib/clickhouse
-      - ./deploy/compose/clickhouse-user.sh:/docker-entrypoint-initdb.d/01-event-user.sh:ro
     restart: unless-stopped
     logging: *logging
     healthcheck:
@@ -162,10 +169,7 @@ services:
     image: *ingest-image
     pull_policy: never
     command: [migrate-event-store]
-    environment:
-      <<: *clickhouse
-      SPX_INGEST_CLICKHOUSE_MIGRATION_USERNAME: ${SPX_INGEST_CLICKHOUSE_MIGRATION_USERNAME:-spx_migration}
-      SPX_INGEST_CLICKHOUSE_MIGRATION_PASSWORD: ${SPX_INGEST_CLICKHOUSE_MIGRATION_PASSWORD:-spx-development-migration}
+    environment: *clickhouse
     depends_on: { clickhouse: { condition: service_healthy } }
     logging: *logging
   store-events:
@@ -174,8 +178,6 @@ services:
     entrypoint: [/bin/sh, -ec, '/usr/local/bin/spx-entrypoint check-kafka --store && /usr/local/bin/spx-entrypoint check-event-store && exec /usr/local/bin/spx-entrypoint store-events']
     environment:
       <<: [*clickhouse, *events]
-      SPX_INGEST_CLICKHOUSE_USERNAME: ${SPX_INGEST_CLICKHOUSE_USERNAME:-spx_events}
-      SPX_INGEST_CLICKHOUSE_PASSWORD: ${SPX_INGEST_CLICKHOUSE_PASSWORD:-spx-development-writer}
     depends_on:
       event-topics: { condition: service_completed_successfully }
       clickhouse-migrate: { condition: service_completed_successfully }
@@ -198,7 +200,7 @@ services:
     environment:
       <<: *iam
       SPX_IAM_BOOTSTRAP_USERNAME: ${SPX_IAM_BOOTSTRAP_USERNAME-admin}
-      SPX_IAM_BOOTSTRAP_PASSWORD: ${SPX_IAM_BOOTSTRAP_PASSWORD-}
+      SPX_IAM_BOOTSTRAP_PASSWORD: ${SPX_IAM_BOOTSTRAP_PASSWORD-secplexus123456}
     logging: *logging
     depends_on: { iam-migrate: { condition: service_completed_successfully } }
   iam:
@@ -238,8 +240,6 @@ services:
     entrypoint: [/bin/sh, -ec, '/usr/local/bin/spx-entrypoint check-kafka && exec /usr/local/bin/spx-entrypoint serve']
     environment:
       <<: [*postgresql, *redis, *events, *clickhouse]
-      SPX_INGEST_CLICKHOUSE_READER_USERNAME: ${SPX_INGEST_CLICKHOUSE_READER_USERNAME:-spx_event_reader}
-      SPX_INGEST_CLICKHOUSE_READER_PASSWORD: ${SPX_INGEST_CLICKHOUSE_READER_PASSWORD:-spx-development-reader}
       # 未设置时使用 Ingest config.yaml 的默认值。显式的 0 由 Ingest 解释。
       SPX_INGEST_HTTP_MAX_BODY_BYTES:
       SPX_INGEST_HTTP_MAX_CONCURRENT_REQUESTS:

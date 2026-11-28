@@ -230,6 +230,7 @@ type Pipeline struct {
 	inflight sync.WaitGroup
 
 	accepted     atomic.Uint64
+	diagnostics  parseDiagnostics
 	parsed       atomic.Uint64
 	parseFailed  atomic.Uint64
 	published    atomic.Uint64
@@ -358,12 +359,18 @@ func (p *Pipeline) Start(ctx context.Context) error {
 		close(p.batcher)
 	}()
 
-	select {
-	case <-ctx.Done():
-	case <-p.done:
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ticker.C:
+			p.diagnostics.report(ctx)
+		case <-ctx.Done():
+			return p.shutdown()
+		case <-p.done:
+			return p.shutdown()
+		}
 	}
-
-	return p.shutdown()
 }
 
 // Close 让管道进入关停：不再受理新报文，已在途的继续处理。
@@ -388,6 +395,7 @@ func (p *Pipeline) shutdown() error {
 	p.workers.Wait()
 	close(p.events)
 	<-p.batcher
+	p.diagnostics.report(p.publishContext)
 
 	if p.publishContext.Err() != nil {
 		logging.From(p.publishContext).Error("Pipeline drain deadline reached",
@@ -495,9 +503,8 @@ func (p *Pipeline) parse(job Job) Event {
 	event, _, _ = job.mixedEvent(event)
 	if event.Outcome.Reason == ReasonEnginePanic {
 		p.panics.Add(1)
-		logging.From(context.Background()).Error("Parse engine panicked",
-			"event", "parse.engine_panic", "input_id", job.Source.ID)
 	}
+	p.diagnostics.observe(p.publishContext, job.Source, event.Outcome)
 	if p.options.Observations != nil {
 		p.options.Observations.Normalize(job.Source.ID, time.Now(), event.Outcome.Status)
 	}
@@ -774,7 +781,7 @@ func (p *Pipeline) publish(batch []Event) {
 
 		p.publishRetry.Add(1)
 		logging.From(context.Background()).Warn("Publish failed; retrying", "event", "publish.retry",
-			"events", len(batch), "backoff_ms", backoff.Milliseconds(), "error", logging.Error(err))
+			"events", len(batch), "confirmed", size-len(batch), "phase", "publish", "outcome", "retry", "backoff_ms", backoff.Milliseconds(), "error", logging.Error(err))
 
 		timer := time.NewTimer(backoff)
 		select {

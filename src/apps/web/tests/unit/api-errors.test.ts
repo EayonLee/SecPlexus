@@ -3,14 +3,16 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vite
 import { http } from "../../src/spx/api/client";
 import { me } from "../../src/spx/api/iam/auth";
 import { listInputPage } from "../../src/spx/api/ingest/inputs";
+import { validateMapping } from "../../src/spx/api/ingest/mappings";
 import { useIdentity } from "../../src/spx/iam/session";
 import { createServer } from "node:http";
 
 const id = "bfdb6dba-d146-43a0-a9e1-251e0c955442";
 let status = 401;
+let body: Record<string, unknown> | undefined;
 const server = createServer((_request, response) => {
-  response.writeHead(status, { "Content-Type": "text/plain", "X-Request-ID": id });
-  response.end("secret-upstream-error");
+  response.writeHead(status, { "Content-Type": body ? "application/json" : "text/plain", "X-Request-ID": id });
+  response.end(body ? JSON.stringify(body) : "secret-upstream-error");
 });
 beforeAll(async () => {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -19,6 +21,7 @@ beforeAll(async () => {
   http.defaults.baseURL = `http://127.0.0.1:${address.port}`;
 });
 beforeEach(() => {
+  body = undefined;
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   useIdentity.setState({ status: "authenticated" });
 });
@@ -43,5 +46,27 @@ it("marks a malformed 503 unavailable without logging its body", async () => {
 it("preserves the authenticated shell when a business collection is unavailable", async () => {
   status = 503;
   await expect(listInputPage({ limit: 20 })).rejects.toMatchObject({ status: 503, code: "service_unavailable" });
+  expect(useIdentity.getState().status).toBe("authenticated");
+});
+
+it("preserves actionable rule validation errors and the request ID", async () => {
+  status = 400;
+  const fields = [{ field: "name", code: "invalid_type" }];
+  body = { code: "invalid_request", message: "Invalid request", data: null, request_id: id, field_errors: fields };
+  await expect(validateMapping({}, ["sample"])).rejects.toMatchObject({
+    status,
+    code: "invalid_request",
+    fieldErrors: fields,
+    requestID: id,
+  });
+});
+
+it.each([
+  [500, "internal_error"],
+  [503, "service_unavailable"],
+] as const)("keeps collection failures (%i) separate from form errors", async (responseStatus, code) => {
+  status = responseStatus;
+  body = { code, message: "Unavailable", data: null, request_id: id };
+  await expect(listInputPage({ limit: 20 })).rejects.toMatchObject({ status, code, fieldErrors: [], requestID: id });
   expect(useIdentity.getState().status).toBe("authenticated");
 });

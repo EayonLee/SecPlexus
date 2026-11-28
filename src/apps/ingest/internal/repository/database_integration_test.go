@@ -8,10 +8,11 @@ import (
 	"testing"
 
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/repository"
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/testutil"
 )
 
 func TestFirstSchemaIsEmptyAndMigrationPreservesCurrentData(t *testing.T) {
-	pool := unmigratedPool(t)
+	pool := testutil.UnmigratedPool(t)
 	ctx := context.Background()
 	dsn := pool.Config().ConnConfig.ConnString()
 	if err := repository.Migrate(ctx, dsn); err != nil {

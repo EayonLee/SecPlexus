@@ -1,14 +1,18 @@
-package repository
+package postgresql
 
 import (
 	"context"
+	"database/sql/driver"
 	"errors"
+	"io"
 	"log/slog"
+	"net"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/puddle/v2"
 
 	"github.com/EayonLee/SecPlexus/src/packages/go/logging"
 )
@@ -17,7 +21,7 @@ import (
 type queryStartedAt struct{}
 
 // QueryTracer 只记录失败和慢查询。
-// pgx 的诊断回调不提供 SQL 文本与参数，因此这里结构上就不可能输出它们；
+// TraceQueryStartData 含 SQL 与参数，钩子只保存开始时间；
 // 保留的只有 SQLSTATE、约束名和代码位置。
 type QueryTracer struct{}
 
@@ -61,4 +65,16 @@ func (QueryTracer) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, data pgx.Trac
 	}
 
 	log.Log(ctx, level, "Database operation finished", "event", event, "duration_ms", elapsed.Milliseconds(), "error", logging.Error(data.Err), "source", logging.Stack())
+}
+
+// Unavailable 区分暂时无法使用 PostgreSQL 与业务约束或查询实现错误。
+func Unavailable(err error) bool {
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) {
+		return strings.HasPrefix(pg.Code, "08") || strings.HasPrefix(pg.Code, "53") || strings.HasPrefix(pg.Code, "57P")
+	}
+	var connect *pgconn.ConnectError
+	var network net.Error
+	return errors.As(err, &connect) || errors.As(err, &network) || errors.Is(err, puddle.ErrClosedPool) ||
+		errors.Is(err, driver.ErrBadConn) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }

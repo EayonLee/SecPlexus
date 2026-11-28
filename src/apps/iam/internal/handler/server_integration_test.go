@@ -10,7 +10,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/authorization"
 	"io"
 	"net"
 	"net/http"
@@ -28,6 +27,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/authentication"
+	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/authorization"
 	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/config"
 	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/handler"
 	iammiddleware "github.com/EayonLee/SecPlexus/src/apps/iam/internal/middleware"
@@ -185,7 +185,7 @@ func newFixture(t *testing.T, configure func(*config.Config)) *httpFixture {
 	memberUsername := "auditor" + uuid.NewString()[:8]
 	initial := "isolated initial password"
 	password := initial
-	if err := store.SyncAdministrator(ctx, adminUsername, initial); err != nil {
+	if err := store.InitializeAdministrator(ctx, adminUsername, initial); err != nil {
 		t.Fatal(err)
 	}
 
@@ -265,7 +265,7 @@ func newFixture(t *testing.T, configure func(*config.Config)) *httpFixture {
 	}
 
 	service := &service.Service{Store: store, Sessions: authentication.NewSessions(store, cfg), Config: cfg}
-	limiter, err := authentication.NewLimiter(redisClient, 60, 20)
+	limiter, err := authentication.NewLimiter(redisClient, cfg.Auth.LoginIPRate, cfg.Auth.LoginAccountRate)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -369,11 +369,14 @@ func TestFlatAuthorizationRoleAndUserLifecycle(t *testing.T) {
 	admin.code("PUT", "/api/v1/iam/roles/"+builtinID+"/permissions", map[string]any{"permissions": []string{"iam.audit.read"}}, 409, "iam.builtin_role_immutable")
 	admin.code("DELETE", "/api/v1/iam/roles/"+builtinID, nil, 409, "iam.builtin_role_immutable")
 
-	// 配置托管账号不可删除、停用、重置密码；自身改密也被拒绝。
+	// 配置托管账号不可删除、停用、重置密码；本人验证旧密码后可修改。
 	admin.code("PATCH", "/api/v1/iam/users/"+userID, map[string]any{"display_name": f.admin, "status": "disabled"}, 409, "iam.configured_user_immutable")
 	admin.code("DELETE", "/api/v1/iam/users/"+userID, nil, 409, "iam.configured_user_immutable")
 	admin.code("POST", "/api/v1/iam/users/"+userID+"/reset-password", map[string]any{"password": "another reset password"}, 409, "iam.configured_user_immutable")
-	admin.code("POST", "/api/v1/iam/me/password", map[string]any{"old_password": initial, "new_password": "another changed password"}, 409, "iam.configured_user_immutable")
+	admin.change(initial, "another changed password")
+	admin.login(f.admin, "another changed password")
+	admin.change("another changed password", initial)
+	admin.login(f.admin, initial)
 
 	// 权限目录来自数据库投影，超级管理员可委派目录里的全部权限。
 	// 与目录常量比对而不是记数字：新增权限点时这里应自动跟随。

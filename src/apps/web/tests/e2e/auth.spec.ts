@@ -426,7 +426,7 @@ test("角色管理：创建角色、勾选权限并可删除", async ({ page }) 
   await expect(page.getByRole("row", { name: new RegExp(name) })).toHaveCount(0);
 });
 
-test("配置管理的账号不能删除或停用，密码只能由配置更新", async ({ page }) => {
+test("配置管理的账号不能删除或停用，可以自行修改密码", async ({ page }) => {
   await browserLogin(page, adminUsername, adminPassword);
   await page.goto("/settings/users");
   await page.getByPlaceholder("搜索用户名或显示名", { exact: true }).fill(adminUsername);
@@ -447,10 +447,8 @@ test("配置管理的账号不能删除或停用，密码只能由配置更新",
   await expect(drawer.getByRole("textbox", { name: "显示名称", exact: true })).toHaveCount(0);
   await page.goto("/settings/profile");
   await page.getByRole("tab", { name: "密码与登录", exact: true }).click();
-  const lock = page.getByRole("button", { name: "密码由系统配置管理", exact: true });
-  await lock.focus();
-  await expect(page.getByRole("tooltip")).toContainText("请在 IAM 配置中更新密码");
-  await expect(page.getByRole("button", { name: "更改密码", exact: true })).toHaveCount(0);
+  await page.getByRole("button", {name:"更改密码",exact:true}).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
 });
 
 test("审计页展示扁平事件列，不再有组织列与筛选", async ({ page }) => {

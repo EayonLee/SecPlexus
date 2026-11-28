@@ -15,7 +15,7 @@ app:
 # 服务间调用凭证
 # 每个调用方（console 等）有独立 token，且只能请求这里列出的 action。
 # token 同时充当两件事：证明"我是某个内部服务"，以及限定"我能问哪些权限问题"。
-# 它不能替代登录用户——IAM 校验完服务凭证后，还要再校验调用方带来的用户 Cookie。
+# 查询原用户权限时同时校验用户会话；服务读取权限目录、投递审计只校验服务身份及对应权限。
 service_clients:
   console:
     # console 调用 IAM 用的独立服务凭据，长度 32–512 字节。
@@ -53,8 +53,8 @@ redis:
   host: "${SPX_REDIS_HOST-127.0.0.1}"
   # Redis 端口，默认 6379。
   port: "${SPX_REDIS_PORT-6379}"
-  # Redis ACL 用户名。Redis 6+ 默认用户名是 default；外部 Redis 需预先建好这个用户并授权。
-  user: "${SPX_REDIS_USER-default}"
+  # 平台 Redis ACL 用户名，外部实例须预先创建并授权。
+  user: "${SPX_REDIS_USER-secplexus}"
   # Redis 密码。
   password: "${SPX_REDIS_PASSWORD-secplexus}"
   # Redis 逻辑库编号（0-15）。不同平台部署可以用不同库号隔离，但同一部署内所有模块用同一个。
@@ -63,11 +63,11 @@ redis:
   url: "${SPX_REDIS_URL-}"
 
 # 托管管理员
-# 首次部署由 initialize-administrator 创建。已有实例改名或改密时执行 sync-administrator。
+# 首次部署创建，重复启动保留现有账号和密码。
 bootstrap:
-  # 首次部署须填写 12–128 个字符的密码。
   username: "${SPX_IAM_BOOTSTRAP_USERNAME-admin}"
-  password: "${SPX_IAM_BOOTSTRAP_PASSWORD-}"
+  # 首次登录密码，可覆盖为 12–128 个字符。
+  password: "${SPX_IAM_BOOTSTRAP_PASSWORD-secplexus123456}"
 
 # 账号与登录策略
 auth:

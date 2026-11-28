@@ -1,9 +1,13 @@
 package pipeline_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
+	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/input"
@@ -260,4 +264,32 @@ func TestUnverifiedSourceFieldsAreExcluded(t *testing.T) {
 	if _, ok := envelope["unmapped"]; ok {
 		t.Fatalf("unverified source values entered Event: %#v", envelope["unmapped"])
 	}
+}
+
+func TestParseIncidentWindow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var out bytes.Buffer
+		old := slog.Default()
+		slog.SetDefault(slog.New(slog.NewJSONHandler(&out, nil)))
+		defer slog.SetDefault(old)
+		line := pipeline.New(pipeline.Options{Workers: 1}, &recorder{})
+		ctx, stop := context.WithCancel(context.Background())
+		defer stop()
+		go line.Start(ctx)
+		entry := input.Entry{ID: "device-1", ParsingRuleID: "rule-1", ParsingRuleVersion: 3, Mapping: jsonRule(t)}
+		for range 1000 {
+			line.Parse(entry, []byte("secret-sample"), time.Now(), "id")
+		}
+		line.Parse(entry, []byte(`{"src":"192.0.2.1"}`), time.Now(), "id")
+		time.Sleep(time.Minute + time.Millisecond)
+		synctest.Wait()
+		for _, v := range []string{"parse.degraded", "parse.recovered", `"format_mismatch":1000`, "rule-1"} {
+			if !strings.Contains(out.String(), v) {
+				t.Errorf("missing %s", v)
+			}
+		}
+		if strings.Count(out.String(), "\n") != 2 || strings.Contains(out.String(), "secret-sample") {
+			t.Error("unbounded or unsafe logs")
+		}
+	})
 }

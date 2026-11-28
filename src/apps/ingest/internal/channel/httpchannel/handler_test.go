@@ -1,10 +1,12 @@
 package httpchannel_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -269,6 +271,7 @@ func TestOversizedBatchIsRejectedBeforeReadingRemainingJSON(t *testing.T) {
 }
 
 func TestConcurrentBodyLimitRejectsBeforeReading(t *testing.T) {
+	checkDeliveryLog(t, "ingest.receive_rejected", map[string]any{"input_id": "conn-1", "reason": "capacity"})
 	const capacity = 2
 	registry := input.NewMemory()
 	registry.Replace([]input.Entry{{ID: "conn-1", Token: input.DigestToken(testToken)}})
@@ -318,6 +321,7 @@ func (body waitingBody) Read(_ []byte) (int, error) {
 
 // 限流命中返回 429 并带 Retry-After。
 func TestRateLimitedReturns429(t *testing.T) {
+	checkDeliveryLog(t, "ingest.receive_rejected", map[string]any{"input_id": "conn-1", "reason": "rate_limited"})
 	limiter := &fakeLimiter{err: httpchannel.ErrRateLimited}
 	server, _, publisher, _ := harness(t, limiter)
 
@@ -335,6 +339,7 @@ func TestRateLimitedReturns429(t *testing.T) {
 
 // 限流后端故障返回 503 而不是放行——放行等于关掉防护。
 func TestLimiterFailureReturns503(t *testing.T) {
+	checkDeliveryLog(t, "ingest.receive_rejected", map[string]any{"input_id": "conn-1", "reason": "rate_limiter_unavailable"})
 	limiter := &fakeLimiter{err: errors.New("redis down")}
 	server, _, publisher, _ := harness(t, limiter)
 
@@ -431,6 +436,7 @@ func TestNoAcceptedReturns503(t *testing.T) {
 }
 
 func TestHTTPDoesNotAcknowledgeBeforeBrokerConfirmation(t *testing.T) {
+	checkDeliveryLog(t, "ingest.delivery_unconfirmed", map[string]any{"input_id": "conn-1", "queued": float64(1), "confirmed_prefix": float64(0), "status": float64(503)})
 	registry := input.NewMemory()
 	registry.Replace([]input.Entry{{
 		ID: "conn-1", Protocol: input.ProtocolHTTP, Mapping: newRule(t),
@@ -460,6 +466,7 @@ func (unavailablePublisher) Publish(context.Context, []pipeline.Event) error {
 }
 
 func TestHTTPReportsOnlyConfirmedPrefix(t *testing.T) {
+	checkDeliveryLog(t, "ingest.delivery_unconfirmed", map[string]any{"input_id": "conn-1", "queued": float64(2), "confirmed_prefix": float64(1), "status": float64(202)})
 	registry := input.NewMemory()
 	registry.Replace([]input.Entry{{
 		ID: "conn-1", Protocol: input.ProtocolHTTP, Mapping: newRule(t),
@@ -499,4 +506,43 @@ func (*confirmFirstOnly) Publish(_ context.Context, events []pipeline.Event) err
 		return &pipeline.PartialPublishError{Failed: []int{1}, Cause: err}
 	}
 	return err
+}
+
+type logBuffer struct {
+	mu   sync.Mutex
+	data bytes.Buffer
+}
+
+func (b *logBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.data.Write(p)
+}
+
+func checkDeliveryLog(t *testing.T, event string, want map[string]any) {
+	t.Helper()
+	var output logBuffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&output, nil)))
+	t.Cleanup(func() {
+		slog.SetDefault(previous)
+		output.mu.Lock()
+		defer output.mu.Unlock()
+		found := 0
+		for _, line := range strings.Split(strings.TrimSpace(output.data.String()), "\n") {
+			var r map[string]any
+			if json.Unmarshal([]byte(line), &r) != nil || r["event"] != event {
+				continue
+			}
+			found++
+			for k, v := range want {
+				if r[k] != v {
+					t.Errorf("%s.%s=%v, want %v", event, k, r[k], v)
+				}
+			}
+		}
+		if found != 1 || strings.Contains(output.data.String(), testToken) {
+			t.Errorf("unsafe or missing diagnostic %s (%d)", event, found)
+		}
+	})
 }

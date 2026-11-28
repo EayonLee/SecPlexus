@@ -22,7 +22,7 @@ func TestBackupRestoreRevokesRestoredCredentialsBeforeServing(t *testing.T) {
 	store := testutil.Database(t)
 	ctx := context.Background()
 	password := "isolated restore password"
-	if err := store.SyncAdministrator(ctx, "admin", password); err != nil {
+	if err := store.InitializeAdministrator(ctx, "admin", password); err != nil {
 		t.Fatal(err)
 	}
 

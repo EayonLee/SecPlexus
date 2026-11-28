@@ -66,8 +66,37 @@ test('the full stack waits for Kafka topics, the ClickHouse schema and Ingest', 
   assert.equal(services.ingest.depends_on['event-topics'].condition, 'service_completed_successfully');
   assert.equal(services.web.depends_on.ingest.condition, 'service_healthy');
   assert.equal(services.web.environment.SPX_WEB_EDGE_TOKEN, 'a'.repeat(64));
-  assert.equal(services.ingest.environment.SPX_INGEST_CLICKHOUSE_MIGRATION_PASSWORD, undefined);
-  assert.equal(services['store-events'].environment.SPX_INGEST_CLICKHOUSE_MIGRATION_PASSWORD, undefined);
+  for (const name of ['ingest', 'store-events', 'clickhouse-migrate']) {
+    assert.equal(services[name].environment.SPX_CLICKHOUSE_PASSWORD, services.clickhouse.environment.CLICKHOUSE_PASSWORD);
+    assert.equal(services[name].environment.SPX_CLICKHOUSE_USERNAME, 'secplexus');
+  }
+  for (const name of ['ingest', 'store-events', 'event-topics']) {
+    assert.equal(services[name].environment.SPX_KAFKA_PASSWORD, services.kafka.environment.SPX_KAFKA_PASSWORD);
+  }
+});
+
+test('overridden infrastructure credentials reach each service that connects', (t) => {
+  const services = composeConfig(t, {
+    SPX_KAFKA_USERNAME: 'platform-client', SPX_KAFKA_PASSWORD: 'override-kafka',
+    SPX_CLICKHOUSE_USERNAME: 'platform-store', SPX_CLICKHOUSE_PASSWORD: 'override-clickhouse',
+    SPX_INGEST_CLICKHOUSE_DATABASE: 'customer_events', SPX_KAFKA_NAMESPACE: 'customer',
+  });
+  for (const name of ['kafka', 'event-topics', 'ingest', 'store-events']) {
+    assert.equal(services[name].environment.SPX_KAFKA_USERNAME, 'platform-client');
+    assert.equal(services[name].environment.SPX_KAFKA_PASSWORD, 'override-kafka');
+  }
+  assert.equal(services.clickhouse.environment.CLICKHOUSE_USER, 'platform-store');
+  assert.equal(services.clickhouse.environment.CLICKHOUSE_PASSWORD, 'override-clickhouse');
+  assert.equal(services.clickhouse.environment.CLICKHOUSE_DB, 'customer_events');
+  for (const name of ['clickhouse-migrate', 'ingest', 'store-events']) {
+    assert.equal(services[name].environment.SPX_CLICKHOUSE_USERNAME, 'platform-store');
+    assert.equal(services[name].environment.SPX_CLICKHOUSE_PASSWORD, 'override-clickhouse');
+    assert.equal(services[name].environment.SPX_INGEST_CLICKHOUSE_DATABASE, 'customer_events');
+  }
+  for (const name of ['web', 'console', 'iam']) {
+    assert.equal(services[name].environment.SPX_CLICKHOUSE_PASSWORD, undefined);
+    assert.equal(services[name].environment.SPX_KAFKA_PASSWORD, undefined);
+  }
 });
 
 test('changing the published Web port also changes the default browser origin', (t) => {

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -85,6 +86,7 @@ WHERE event_time >= fromUnixTimestamp64Milli({start:Int64}, 'UTC')
   AND event_time < fromUnixTimestamp64Milli({end:Int64}, 'UTC')
   AND event_id = {id:UUID}
 LIMIT 1 SETTINGS max_threads = 2, max_execution_time = 5 FORMAT TabSeparatedRaw`
+	started := time.Now()
 	data, err := s.queryWithParams(ctx, sql, nil, url.Values{
 		"param_id":    {id.String()},
 		"param_start": {strconv.FormatInt(from.Add(time.Millisecond-time.Nanosecond).UnixMilli(), 10)},
@@ -96,7 +98,7 @@ LIMIT 1 SETTINGS max_threads = 2, max_execution_time = 5 FORMAT TabSeparatedRaw`
 
 	data = bytes.TrimSpace(data)
 	if len(data) > 0 && !json.Valid(data) {
-		return nil, errors.New("invalid event JSON returned by ClickHouse")
+		return nil, &queryError{phase: "decode_event", duration: time.Since(started), status: http.StatusOK}
 	}
 	return json.RawMessage(data), nil
 }
@@ -122,28 +124,32 @@ func (s *Store) queryWithParams(ctx context.Context, sql string, body []byte, qu
 	if s.username != "" {
 		req.SetBasicAuth(s.username, s.password)
 	}
+	started := time.Now()
 	res, err := s.client.Do(req)
 	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		var transport *url.Error
-		if errors.As(err, &transport) {
-			return nil, fmt.Errorf("ClickHouse request: %w", transport.Err)
-		}
-		return nil, fmt.Errorf("ClickHouse request: %w", err)
+		return nil, &queryError{phase: "transport", duration: time.Since(started), cause: err}
 	}
 	defer func() { _ = res.Body.Close() }()
-
+	failure := queryError{phase: "response", status: res.StatusCode}
+	if id, e := uuid.Parse(res.Header.Get("X-ClickHouse-Query-Id")); e == nil {
+		failure.queryID = id.String()
+	}
+	if value := res.Header.Get("X-ClickHouse-Exception-Code"); value != "" || res.StatusCode != http.StatusOK {
+		if code, e := strconv.ParseUint(value, 10, 31); e == nil {
+			failure.code = int(code)
+		}
+		failure.duration = time.Since(started)
+		return nil, &failure
+	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, maxResponse+1))
-	if err != nil {
-		return nil, fmt.Errorf("read ClickHouse response: %w", err)
-	}
-	if res.StatusCode != http.StatusOK || res.Header.Get("X-ClickHouse-Exception-Code") != "" {
-		return nil, fmt.Errorf("ClickHouse request failed with HTTP %d", res.StatusCode)
-	}
-	if len(data) > maxResponse {
-		return nil, errors.New("ClickHouse response exceeds limit")
+	if err != nil || len(data) > maxResponse {
+		failure.phase = "read_response"
+		if len(data) > maxResponse {
+			failure.phase = "response_too_large"
+		}
+		failure.cause = err
+		failure.duration = time.Since(started)
+		return nil, &failure
 	}
 	return data, nil
 }
@@ -234,3 +240,39 @@ FROM system.tables WHERE database='spx' AND name='events' FORMAT JSONEachRow`, n
 func compactSQL(sql string) string { return strings.Join(strings.Fields(sql), "") }
 
 var ttlClause = regexp.MustCompile(`\bTTL[[:space:]]`)
+
+// queryError 在错误链内保留传输原因，禁止把含 SQL 的 URL 或服务端正文交给日志与 CLI。
+type queryError struct {
+	phase, queryID string
+	status, code   int
+	duration       time.Duration
+	cause          error
+}
+
+func (e *queryError) Error() string {
+	if e.code != 0 {
+		return fmt.Sprintf("ClickHouse %s failed: HTTP %d, exception %d", e.phase, e.status, e.code)
+	}
+	if e.status != 0 {
+		return fmt.Sprintf("ClickHouse %s failed: HTTP %d", e.phase, e.status)
+	}
+	if errors.Is(e.cause, context.DeadlineExceeded) {
+		return "ClickHouse transport timed out"
+	}
+	return "ClickHouse " + e.phase + " failed"
+}
+
+func (e *queryError) Unwrap() error { return e.cause }
+func (e *queryError) DiagnosticFields() []slog.Attr {
+	fields := []slog.Attr{slog.String("phase", e.phase), slog.Int64("duration_ms", e.duration.Milliseconds())}
+	if e.status != 0 {
+		fields = append(fields, slog.Int("http_status", e.status))
+	}
+	if e.code != 0 {
+		fields = append(fields, slog.Int("exception_code", e.code))
+	}
+	if e.queryID != "" {
+		fields = append(fields, slog.String("query_id", e.queryID))
+	}
+	return fields
+}

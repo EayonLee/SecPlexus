@@ -67,11 +67,7 @@ func newCommand() *cobra.Command {
 			if err := options.Validate(); err != nil {
 				return err
 			}
-			username, password := options.Username, options.Password
-			if cmd.Name() == "migrate-event-store" {
-				username, password = options.MigrationUsername, options.MigrationPassword
-			}
-			store, err := event.NewStore(options.URL, options.Database, username, password, options.Timeout)
+			store, err := event.NewStore(options.URL, options.Database, options.Username, options.Password, options.Timeout)
 			if err != nil {
 				return err
 			}
@@ -89,26 +85,24 @@ func newCommand() *cobra.Command {
 			return err
 		}
 		if cmd.Name() == "check-kafka" || cmd.Name() == "init-event-topics" {
-			identity := cfg.Events.Publisher
 			var failureTopic, group string
 			if storeRole {
-				identity = cfg.Events.Consumer
 				failureTopic, group = cfg.Events.FailureTopic, cfg.Events.ConsumerGroup
 				if failureTopic == "" || group == "" {
 					return fmt.Errorf("event storage requires a failure topic and consumer group")
 				}
 			}
-			if err := cfg.ValidateKafka(identity); err != nil {
+			if err := cfg.ValidateKafka(); err != nil {
 				return err
 			}
 			retentionMS, _ := cfg.Kafka.RetentionMilliseconds()
 			check, cancel := context.WithTimeout(cmd.Context(), 20*time.Second)
 			defer cancel()
 			if cmd.Name() == "init-event-topics" {
-				return kafka.InitEventTopics(check, cfg.Kafka.Brokers, cfg.Kafka.Security(identity),
+				return kafka.InitEventTopics(check, cfg.Kafka.Brokers, cfg.Kafka.Security,
 					cfg.Events.Topic, cfg.Events.FailureTopic, retentionMS)
 			}
-			return kafka.CheckEvents(check, cfg.Kafka.Brokers, cfg.Kafka.Security(identity),
+			return kafka.CheckEvents(check, cfg.Kafka.Brokers, cfg.Kafka.Security,
 				cfg.Events.Topic, failureTopic, group, retentionMS)
 		}
 		if cmd.Name() == "check-config" {

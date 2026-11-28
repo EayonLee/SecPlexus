@@ -3,8 +3,12 @@
 package handler_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"log/slog"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/authentication"
@@ -50,6 +54,10 @@ func TestSecurityChangesRollbackWhenAuditCannotCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	defer slog.SetDefault(previous)
 	// 创建在业务事务内写审计；审计不可写必须让整个变更回滚。
 	client.request("POST", "/api/v1/iam/users", map[string]string{"username": "newmember", "display_name": "用户", "password": "temporary account password"}, 500)
 	var count int
@@ -57,6 +65,36 @@ func TestSecurityChangesRollbackWhenAuditCannotCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	ids := map[string]string{}
+	for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
+		var record map[string]any
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			t.Fatal(err)
+		}
+		event, _ := record["event"].(string)
+		id, _ := record["request_id"].(string)
+		switch event {
+		case "iam.management.completed":
+			if record["phase"] != "append_audit" || record["outcome"] != "failed" || record["level"] != "ERROR" {
+				t.Errorf("transaction phase, outcome or level incorrect")
+			}
+			ids[event] = id
+		case "postgresql.failed":
+			if db, _ := record["error"].(map[string]any); db["sqlstate"] == "P0001" {
+				ids[event] = id
+			}
+		case "http.completed":
+			if record["status"] == float64(500) {
+				ids[event] = id
+			}
+		}
+	}
+	if len(ids) != 3 || ids["http.completed"] == "" || ids["http.completed"] != ids["postgresql.failed"] || ids["postgresql.failed"] != ids["iam.management.completed"] {
+		t.Fatalf("missing request correlation: %v", ids)
+	}
+	if strings.Contains(logs.String(), "temporary account password") {
+		t.Fatal("credential leaked")
+	}
 	if count != 0 {
 		t.Fatal("account survived a failed audit transaction")
 	}
@@ -120,5 +158,44 @@ func TestPanicBeforeSessionCommitCompensatesLogicalSession(t *testing.T) {
 	}
 	if active != 0 {
 		t.Fatal("panic left an active logical session")
+	}
+}
+
+func TestIPLimiterReportsDependencyAndQuota(t *testing.T) {
+	f := newFixture(t, func(cfg *config.Config) { cfg.Auth.LoginIPRate = 1 })
+	client := newAPIClient(t, f.public.URL, f.public.URL)
+	client.context()
+	client.request("POST", "/api/v1/iam/auth/login", map[string]string{"username": f.admin, "password": "wrong"}, 401)
+	var logs bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	defer slog.SetDefault(old)
+	for _, test := range []struct {
+		status        int
+		reason, level string
+	}{{429, "ip_rate_limited", "WARN"}, {503, "rate_limiter_unavailable", "ERROR"}} {
+		if test.status == 503 {
+			if err := f.redis.Close(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, route := range []string{"login", "reauthenticate"} {
+			logs.Reset()
+			path := "/api/v1/iam/auth/" + route
+			client.request("POST", path, map[string]string{"password": "private-marker"}, test.status)
+			found := 0
+			for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
+				var e map[string]any
+				if err := json.Unmarshal([]byte(line), &e); err != nil {
+					t.Fatal(err)
+				}
+				if e["event"] == "auth.login_rejected" && e["reason"] == test.reason && e["route"] == path && e["level"] == test.level {
+					found++
+				}
+			}
+			if found != 1 || strings.Contains(logs.String(), "private-marker") {
+				t.Fatalf("incorrect rejection for %s, status %d", path, test.status)
+			}
+		}
 	}
 }

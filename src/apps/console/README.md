@@ -60,4 +60,4 @@ go run ./src/apps/console/cmd check-config --config src/apps/console/config.yaml
 go run ./src/apps/console/cmd --config src/apps/console/config.yaml
 ```
 
-排查时先看存活与就绪探针，再用有效账号访问授权上下文。结合请求 ID 和上游请求 ID 定位 IAM 失败。安全事件的存储和回查由 Ingest 所有。 [配置指南](../../../docs/development/configuration.md) · [日志与错误定位](../../../docs/development/observability.md)
+排查时先看存活与就绪探针，再用有效账号访问授权上下文。授权上下文调用失败时查 `rpc.failed`；就绪探针失败时查 `dependency.unready` 的 `reason`。连接失败先查网络，目录缺项先核对 IAM 权限目录。收到合法的上游请求号后，可到 IAM 查同一次请求。重复同因探测只记录首次故障，恢复记录 `dependency.recovered`。标准事件由 Ingest 写入 ClickHouse，并通过 Ingest 接口回查。 [配置指南](../../../docs/development/configuration.md) · [日志与错误定位](../../../docs/development/observability.md)

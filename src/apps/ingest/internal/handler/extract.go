@@ -20,11 +20,11 @@ func (a *Admin) ExtractMapping(c *gin.Context) {
 		Samples []string `json:"samples"`
 	}
 	if err := c.ShouldBindJSON(&request); err != nil {
-		writeMappingError(c.Writer, err)
+		writeMappingInputError(c, err)
 		return
 	}
 	if err := validation.CheckSamples(request.Samples); err != nil {
-		writeMappingError(c.Writer, err)
+		writeMappingError(c, err)
 		return
 	}
 	engine, err := normalizer.CompileExtraction(request.Extraction)

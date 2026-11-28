@@ -64,7 +64,7 @@ const (
 
 ## 4. 注释
 
-每个表、每个业务列都必须有注释。注释由迁移中的 `COMMENT ON` 维护（`00002_table_comments.sql`），
+每个表、每个业务列都必须有注释。注释由迁移中的 `COMMENT ON` 维护（见 [IAM 基线迁移](../../src/apps/iam/migrations/00001_init.sql)），
 不要只写在建表语句上——已初始化的环境要靠前向迁移拿到注释。
 
 注释写法：

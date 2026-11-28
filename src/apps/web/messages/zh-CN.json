@@ -137,8 +137,6 @@
     "profileActions": "个人资料操作",
     "accountId": "账号 ID",
     "changeAndSignOut": "修改密码并退出",
-    "configurationManaged": "密码由系统配置管理",
-    "configurationPasswordHelp": "请在 IAM 配置中更新密码",
     "confirmCurrentPassword": "确认当前密码",
     "confirmPassword": "确认新密码",
     "currentPassword": "当前密码",

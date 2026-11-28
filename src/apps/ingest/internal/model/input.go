@@ -52,15 +52,15 @@ type InputStats struct {
 // CreateInputRequest 是创建接入点的请求体。
 type CreateInputRequest struct {
 	ExpectedRuleVersion int32                   `json:"expected_rule_version" binding:"required_with=ParsingRuleID,omitempty,gt=0"`
-	Vendor              string                  `json:"vendor" binding:"omitempty,max=120"`
-	Product             string                  `json:"product" binding:"omitempty,max=120"`
-	Name                string                  `json:"name" binding:"required,min=1,max=100"`
+	Vendor              string                  `json:"vendor" binding:"omitempty,max=120,excludes=\x00"`
+	Product             string                  `json:"product" binding:"omitempty,max=120,excludes=\x00"`
+	Name                string                  `json:"name" binding:"required,min=1,max=100,excludes=\x00"`
 	Protocol            string                  `json:"protocol" binding:"required,oneof=http syslog kafka"`
-	ParsingRuleID       *string                 `json:"parsing_rule_id"`
+	ParsingRuleID       *string                 `json:"parsing_rule_id" binding:"omitempty,uuid"`
 	SyslogPort          *int32                  `json:"syslog_port"`
-	KafkaBrokers        []string                `json:"kafka_brokers"`
-	KafkaCredential     string                  `json:"kafka_credential" binding:"omitempty,max=64"`
-	KafkaTopic          *string                 `json:"kafka_topic"`
+	KafkaBrokers        []string                `json:"kafka_brokers" binding:"omitempty,max=16,dive,excludes=\x00"`
+	KafkaCredential     string                  `json:"kafka_credential" binding:"omitempty,max=64,excludes=\x00"`
+	KafkaTopic          *string                 `json:"kafka_topic" binding:"omitempty,excludes=\x00"`
 	KafkaStartPosition  enum.KafkaStartPosition `json:"kafka_start_position" binding:"omitempty,oneof=earliest since_created"`
 }
 
@@ -75,10 +75,10 @@ type CreateInputResponse struct {
 // 没有 protocol：改协议意味着换一条接入点。
 type UpdateInputRequest struct {
 	ExpectedRuleVersion int32   `json:"expected_rule_version" binding:"required_with=ParsingRuleID,omitempty,gt=0"`
-	Vendor              *string `json:"vendor" binding:"omitempty,max=120"`
-	Product             *string `json:"product" binding:"omitempty,max=120"`
-	Name                *string `json:"name" binding:"omitempty,min=1,max=100"`
-	ParsingRuleID       *string `json:"parsing_rule_id"`
+	Vendor              *string `json:"vendor" binding:"omitempty,max=120,excludes=\x00"`
+	Product             *string `json:"product" binding:"omitempty,max=120,excludes=\x00"`
+	Name                *string `json:"name" binding:"omitempty,min=1,max=100,excludes=\x00"`
+	ParsingRuleID       *string `json:"parsing_rule_id" binding:"omitempty,uuid"`
 	UnbindRule          bool    `json:"unbind_rule"`
 	Enabled             *bool   `json:"enabled"`
 	RotateToken         bool    `json:"rotate_token"`

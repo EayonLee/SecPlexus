@@ -3,9 +3,12 @@
 package repository_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,6 +20,11 @@ func TestAdminWriteCommitsAuditWithMutation(t *testing.T) {
 	pool := openPool(t)
 	store := repository.NewAdminStore(pool)
 	ctx := context.Background()
+
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	defer slog.SetDefault(previous)
 
 	event := iamclient.AuditEvent{Action: "ingest.input.write", Outcome: "success", TargetType: "input", RequestID: "test-request"}
 	ownedCtx := iamclient.ContextWithAudit(ctx, event)
@@ -73,6 +81,22 @@ func TestAdminWriteCommitsAuditWithMutation(t *testing.T) {
 	event.RequestID = ""
 	if _, _, err = store.CreateInput(iamclient.ContextWithAudit(ctx, event), repository.CreateInputParams{Name: "rollback", Protocol: "http"}); err == nil {
 		t.Fatal("business write succeeded without a valid audit fact")
+	}
+	var outcomes []string
+	for _, record := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
+		var entry struct{ Event, Phase, Outcome, Action string }
+		if err := json.Unmarshal([]byte(record), &entry); err != nil {
+			t.Fatal(err)
+		}
+		if entry.Event == "ingest.management.completed" {
+			if entry.Action != event.Action {
+				t.Fatalf("unexpected action %q", entry.Action)
+			}
+			outcomes = append(outcomes, entry.Phase+"/"+entry.Outcome)
+		}
+	}
+	if strings.Join(outcomes, ",") != "commit/committed,append_audit/failed" {
+		t.Fatalf("transaction outcomes = %v", outcomes)
 	}
 	page, err := store.ListInputPage(ctx, repository.InputListFilter{Limit: 20})
 	if err != nil || page.Total != 1 || len(page.Items) != 1 || page.Items[0].ID != created.ID {

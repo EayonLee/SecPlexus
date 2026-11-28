@@ -38,7 +38,7 @@ func (a *Admin) ListInputs(c *gin.Context) {
 	}
 	page, err := a.Store.ListInputPage(ctx, filter)
 	if err != nil {
-		writeRepositoryError(c.Writer, err)
+		writeRepositoryError(c, err)
 		return
 	}
 	result.Success(c.Writer, model.Page[model.Input]{
@@ -48,14 +48,14 @@ func (a *Admin) ListInputs(c *gin.Context) {
 
 // ReadInput 返回单个接入点及本实例的诊断快照。
 func (a *Admin) ReadInput(c *gin.Context) {
-	id := c.Param("id")
-	if _, err := uuid.Parse(id); err != nil {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
 		result.Fail(c.Writer, result.CodeNotFound)
 		return
 	}
-	item, err := a.Store.ReadInput(c.Request.Context(), id)
+	item, err := a.Store.ReadInput(c.Request.Context(), id.String())
 	if err != nil {
-		writeRepositoryError(c.Writer, err)
+		writeRepositoryError(c, err)
 		return
 	}
 	result.Success(c.Writer, a.inputModels(c.Request.Context(), []repository.Input{item})[0])
@@ -70,7 +70,7 @@ func (a *Admin) MappingInputCounts(c *gin.Context) {
 	}
 	counts, err := a.Store.MappingInputCounts(c.Request.Context(), query.IDs)
 	if err != nil {
-		writeRepositoryError(c.Writer, err)
+		writeRepositoryError(c, err)
 		return
 	}
 	result.Success(c.Writer, counts)
@@ -94,7 +94,7 @@ func (a *Admin) ListMappings(c *gin.Context) {
 	}
 	page, err := a.Store.ListMappingPage(ctx, filter)
 	if err != nil {
-		writeRepositoryError(c.Writer, err)
+		writeRepositoryError(c, err)
 		return
 	}
 	result.Success(c.Writer, model.Page[model.Mapping]{
@@ -104,14 +104,14 @@ func (a *Admin) ListMappings(c *gin.Context) {
 
 // ReadMapping 返回编辑和试算使用的完整规则。
 func (a *Admin) ReadMapping(c *gin.Context) {
-	id := c.Param("id")
-	if _, err := uuid.Parse(id); err != nil {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
 		result.Fail(c.Writer, result.CodeNotFound)
 		return
 	}
-	item, err := a.Store.ReadMapping(c.Request.Context(), id)
+	item, err := a.Store.ReadMapping(c.Request.Context(), id.String())
 	if err != nil {
-		writeRepositoryError(c.Writer, err)
+		writeRepositoryError(c, err)
 		return
 	}
 	result.Success(c.Writer, toMapping(item))

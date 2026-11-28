@@ -59,7 +59,7 @@ func Serve(ctx context.Context, cfg config.Config) (outcome error) {
 		Brokers:    cfg.Kafka.Brokers,
 		EventTopic: cfg.Events.Topic,
 
-		Security: cfg.Kafka.Security(cfg.Events.Publisher),
+		Security: cfg.Kafka.Security,
 	})
 	if err != nil {
 		return err
@@ -159,24 +159,21 @@ func Serve(ctx context.Context, cfg config.Config) (outcome error) {
 
 	go refresher.Watch(watchCtx)
 
+	var redisState logging.DependencyState
 	server := &handler.Server{
 		Stats:                line.Stats,
 		SourceSnapshotAge:    refresher.SnapshotAge,
 		KafkaOffsetsRejected: kafkaConsumer.OffsetsRejected,
 		Ready: func(ctx context.Context) error {
-			if err := client.Ping(ctx).Err(); err != nil {
-				return errors.New("cache is not ready")
+			err := client.Ping(ctx).Err()
+			redisState.Observe(ctx, "redis", "ping", err)
+			if err != nil {
+				return errors.New("Redis is not ready")
 			}
 
-			// 没有接入点的进程不能算就绪：它接不了任何数据，
-			// 报 200 只会让负载均衡把流量导给一个空壳。
+			// 首次加载后以快照租期判断就绪。没有启用接入的空快照也有效。
 			if !registry.Loaded() {
 				return errors.New("source registry is not loaded")
-			}
-
-			// 权威数据源故障时只在快照租期内继续受理，过期由 Loaded 拒绝就绪。
-			if degraded := refresher.Degraded(); degraded != "" {
-				logging.From(ctx).Warn("Source refresh degraded", "event", "input.degraded", "reason", degraded)
 			}
 
 			return nil
@@ -235,7 +232,7 @@ func Serve(ctx context.Context, cfg config.Config) (outcome error) {
 	push.MaxConcurrentRequests = cfg.Input.HTTP.MaxConcurrentRequests
 	var readEvent gin.HandlerFunc
 	if ch := cfg.ClickHouse; ch.URL != "" {
-		reader, err := event.NewStore(ch.URL, ch.Database, ch.ReaderUsername, ch.ReaderPassword, ch.Timeout)
+		reader, err := event.NewStore(ch.URL, ch.Database, ch.Username, ch.Password, ch.Timeout)
 		if err != nil {
 			return err
 		}

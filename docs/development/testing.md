@@ -49,7 +49,7 @@
 
 - Go单元测试随被测包放置，使用标准testing、清楚的子测试名和有价值的表驱动；集成测试采用`*_integration_test.go`和`integration`构建标签，显式选跑。
 - 项目前端单元测试放`src/apps/web/tests/unit/`，使用Vitest验证导航、身份边界和国际化消息/组件；与生产页面分开维护。
-- 平台浏览器E2E统一放`src/apps/web/tests/e2e/`，采用Playwright；角色、租户和会话按测试隔离。当前已接入真实IAM、Console和数据库，不Mock认证。
+- 平台浏览器E2E统一放`src/apps/web/tests/e2e/`，采用Playwright；账号、角色和会话按测试隔离。套件连接 IAM、Console、Ingest 和数据库，不Mock认证。
 - 工具选型和测试数据都属于测试，不在生产逻辑增加绕过认证、强制管理员或跳过迁移的开关。
 
 ## 可执行入口
@@ -73,8 +73,8 @@ CI 的 `Integration (ubuntu-24.04)` 任务使用 `make integration ARGS="--docke
 备份恢复用例使用与服务端兼容的 pg_dump/pg_restore；外部PG无需构建应用容器，测试仍创建独立随机数据库。
 
 CI 和需要独立依赖版本的本地复现可显式传入 `--docker`。此选项每次创建 PostgreSQL、Redis、Kafka 三个容器并使用随机端口。普通浏览器走查直接使用已启动的 Web 服务。同时运行开发栈和全栈 E2E 时使用独立的项目目录，分别保存进程登记和 Next.js 构建输出。
-浏览器套件构建真实服务，启动两个IAM及两个Console实例，并通过根启动脚本启动第一个实例及Web。CI 的 `E2E (ubuntu-24.04)` job 用 `make test-e2e ARGS="--docker"` 跑同一套用例，并用 `TZ=Asia/Shanghai` 让浏览器不在 UTC，从而覆盖展示时区偏好。
-浏览器环境先本地构建 Next.js，再通过 preview 入口启动并等待页面与 API 就绪；不连接正常开发库、不部署服务。它验证默认管理员初始化登录、新用户直接登录、主动改密、管理中心角色编辑、五种权限组合、跨标签退出、SSE撤权及越权访问拒绝。
+浏览器套件启动 Web、Ingest 及 IAM、Console 的独立测试副本。CI 的 `E2E (ubuntu-24.04)` job 用 `make test-e2e ARGS="--docker"` 跑同一套用例，并用 `TZ=Asia/Shanghai` 让浏览器不在 UTC，从而覆盖展示时区偏好。
+浏览器环境先本地构建 Next.js，再通过 preview 入口启动并等待页面与 API 就绪；不连接正常开发库、不部署服务。它验证默认管理员初始化登录、新用户直接登录、主动改密、管理中心角色编辑、权限委派、跨标签退出、越权访问拒绝，以及解析规则创建、设备推送和只读访问。
 不读取或改写开发数据库，也不使用开发登录凭据。
 
 Playwright使用单worker、有界条件等待和零重试。禁用trace与视频，避免收集密码、Cookie；
@@ -86,7 +86,7 @@ Playwright使用单worker、有界条件等待和零重试。禁用trace与视�
 GOTOOLCHAIN=go1.27.4 go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./src/...
 ```
 
-当前执行本地分层检查和业务目录产物一致性检查；不开展部署或远程 CI，实际验收证据记录在 Plan。
+自动化检查及其触发条件见 [CI 工作流](../../.github/workflows/ci.yml)。
 
 ## 安全与供应链检查
 
@@ -128,9 +128,9 @@ E2E优先语义定位（role/label等）和用户可见结果，避免内部CSS�
 
 ## Web 模块测试
 
-前端测试和工具配置由 `src/apps/web/` 维护：`vitest.config.mts`、`playwright.config.ts`、`tests/unit/`、`tests/e2e/`。根命令只编排 Go/脚本检查并转发 Web 命令，不持有前端测试依赖。
+前端测试和工具配置由 `src/apps/web/` 维护：`vitest.config.mts`、`playwright.config.ts`、`src/apps/web/tests/unit/`、`src/apps/web/tests/e2e/`。根命令只编排 Go/脚本检查并转发 Web 命令，不持有前端测试依赖。
 
-构建与类型检查覆盖全部 Next.js 路由。E2E 使用真实 Cookie、CSRF、主动改密、角色权限、越权拒绝及 SSE 撤权。通过 `make test-e2e ARGS="--grep <名称>"` 可定向运行。安装浏览器使用 `make install-browsers`。原作者站点统计、仓库星数和托管配置已移除；测试不依赖这些外部服务。
+构建与类型检查覆盖全部 Next.js 路由。E2E 使用真实 Cookie、CSRF、主动改密、角色权限和越权拒绝。通过 `make test-e2e ARGS="--grep <名称>"` 可定向运行。安装浏览器使用 `make install-browsers`。原作者站点统计、仓库星数和托管配置已移除；测试不依赖这些外部服务。
 
 国际化回归还覆盖中英文词典键、ICU变量和复数、Dashboard真实组件的双语渲染。既有IAM浏览器用例在登录前显式选择中文，独立于默认语言；语言切换浏览器检查覆盖 Cookie 持久化、html lang、元信息和桌面菜单不换行。
 
@@ -162,7 +162,7 @@ manual模式创建相同的独立双副本栈，在权限0600的临时文件中�
 
 ## 可信入口与生命周期回归
 
-全栈 E2E 直接启动 Next/IAM/Console。可以提供上面的三项测试连接，或显式 `--docker` 创建测试组件。远程 PG 只创建/删除本次随机临时库；Redis 只删除该库唯一账号/会话的精确键，不执行 FLUSH 或全平台前缀清理，也不删除共享来源桶。共用 DB 时来源桶仍共享计数并按原 TTL 到期，测试账号必须唯一。使用共享组件前需明确确认环境。备份恢复集成另需兼容版本的 pg_dump/pg_restore。
+全栈 E2E 启动 Web、IAM、Console 和 Ingest。可以提供上面的三项测试连接，或显式 `--docker` 创建测试组件。远程 PG 只创建/删除本次随机临时库；Redis 只删除该库唯一账号/会话的精确键，不执行 FLUSH 或全平台前缀清理，也不删除共享来源桶。共用 DB 时来源桶仍共享计数并按原 TTL 到期，测试账号必须唯一。使用共享组件前需明确确认环境。备份恢复集成另需兼容版本的 pg_dump/pg_restore。
 Kafka 集成入口的 `--docker` 模式会启动临时 broker，实测最早位移、发布失败重投和同实体的生产批次内顺序。使用自备隔离 broker 时：`SPX_TEST_KAFKA_BROKERS=host:9092 go test -tags=integration ./src/apps/ingest/internal/channel/kafkachannel/`。
 
 共享 HTTP 生命周期的真实监听测试覆盖后一个绑定失败释放前者、多个监听并行停止接收、默认及自定义 BaseContext 的活跃事件流观察退出取消，并保留自定义上下文值及无强杀退出；执行 `go test -race ./src/packages/go/httpx`。服务自身的资源仍由各 bootstrap 拥有，测试不停止已有进程。定向 Axios 边界测试使用真实本机 HTTP 响应覆盖迟到 401、错误密码及无效写入确认，不以手写 mock 实现代替网络/Axios 行为。
@@ -170,13 +170,11 @@ Kafka 集成入口的 `--docker` 模式会启动临时 broker，实测最早位�
 
 ## 配置托管超级管理员
 
-管理员 fixture 的用户名与密码由测试 IAM 配置注入，各副本一致。不得通过自助改密预热管理员会话：配置账号的改密、资料编辑、重置与角色分配必须被拒绝。普通账号继续验证改密成功及原会话失效。数据库集成覆盖管理员配置重复应用的幂等、凭据轮换/身份版本、账号切换和唯一索引；迁移到配置托管模式后必须应用管理员配置再验证服务可运行，不能把“版本已更新”当作初始化成功。
+管理员测试账号由隔离环境首次初始化。覆盖本人修改密码、旧会话撤销、重新初始化保留凭据，以及管理接口拒绝停用、删除或重置初始管理员密码。数据库集成覆盖同名普通账号冲突、并发首次创建和内置身份唯一约束。
 
-本轮人工设计验收只覆盖桌面浅色/深色与中英文，不开展移动端适配或新一轮窄屏验收。
+[身份 E2E](../../src/apps/web/tests/e2e/auth.spec.ts) 覆盖个人资料、用户、角色和审计页面，验证明暗主题、窄屏操作入口、托管账号保护、分页和筛选。
 
-设置页 E2E 验证 `/settings/profile`、`/settings/account` 为独立页面，头像 Settings/System 单行标签，设备管理入口移除，配置管理员凭据只读。数据表用真实接口验证默认 10 条、翻页偏移和修改每页数量后返回第一页。
-
-用户与角色流程回归覆盖真实服务端搜索、10 条候选及滚动续页、禁用候选、Unicode 名称约束，以及同一弹框内错误密码/返回/确认后的草稿保留。测试辅助命令仅允许对 `spx_e2e_<随机值>` 所有者库中的指定测试账号缩短认证时间，不在生产加入过期开关，也不等待真实 30 分钟。确认成功后业务仍未写入，必须由用户再次提交；不读取浏览器原始 Network 事件、请求体、Cookie 或登录凭据。
+用户与角色流程回归覆盖真实服务端搜索、10 条候选及滚动续页、禁用候选、Unicode 名称约束，以及二次认证出错、取消和成功后的表单行为。测试辅助命令仅允许对 `spx_e2e_<随机值>` 所有者库中的指定测试账号缩短认证时间，不在生产加入过期开关，也不等待真实 30 分钟。通用表单在确认成功后重试原提交一次；取消确认须保留草稿。验证以业务写入结果为准。
 
 
 ## IAM 统一入口

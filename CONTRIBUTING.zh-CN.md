@@ -21,13 +21,13 @@
 
 ## 了解代码结构
 
-SecPlexus 在同一仓库内维护两个 Go 服务和一个 Next.js 应用。PostgreSQL 存储 IAM
-数据与会话，Redis 用于登录限流。
+SecPlexus 在同一仓库内维护三个 Go 服务和一个 Next.js 应用。PostgreSQL 保存 IAM 与 Ingest 的管理数据。Ingest 将标准事件发布到 Kafka，再由写入进程存入 ClickHouse。
 
 | 位置 | 职责 |
 | --- | --- |
 | [`src/apps/iam/`](src/apps/iam/README.md) | 账号、认证、会话、用户、角色、扁平权限、授权与审计 |
-| [`src/apps/console/`](src/apps/console/README.md) | 运营入口；当前提供身份上下文与带授权的 SSE 连接 |
+| [`src/apps/console/`](src/apps/console/README.md) | 授权上下文与健康检查 |
+| [`src/apps/ingest/`](src/apps/ingest/README.md) | 数据接入、解析规则、标准事件发布、存储与回查 |
 | [`src/apps/web/`](src/apps/web/README.md) | Next.js、React、TypeScript、Tailwind CSS、shadcn/ui；应用框架与产品页面 |
 | [`src/packages/go/`](src/packages/README.md) | 应用之间真正复用的代码 |
 | `scripts/` 与 `deploy/` | 开发、构建、测试与部署工具 |
@@ -51,7 +51,7 @@ Console 未实现的业务工作流和演示页面不是已交付能力。
 | Node.js | 22.12 及以上；建议 24 |
 | pnpm | 10.32.1 |
 | GNU Make | 三个平台执行根命令都需要 |
-| PostgreSQL / Redis | 可访问的实例，或仓库提供的 Compose |
+| PostgreSQL / Redis / Kafka / ClickHouse | 可访问的实例，或仓库提供的 Compose |
 | Docker 与 Compose | 仅用于容器依赖或容器测试 |
 
 Windows 可通过 w64devkit、Chocolatey、MSYS2 等安装 GNU Make，然后在 PowerShell
@@ -71,28 +71,16 @@ git remote add upstream https://github.com/EayonLee/SecPlexus.git
 make config
 ```
 
-`make config` 首次运行会从模板生成 `.env` 并停止，便于检查。填写 PostgreSQL/Redis
-连接、配置托管管理员密码、CSRF 密钥和 Console 服务凭证。字段要求见
+`make config` 首次运行会从模板生成 `.env` 并停止，便于检查。填写部署所需的依赖地址、CSRF 密钥，以及 Console 和 Ingest 各自的 IAM 服务凭证。字段要求见
 [配置指南](docs/development/configuration.md)；不要将 `.env`、凭据和日志提交到仓库。
 
-可以连接已有 PostgreSQL 与 Redis，也可以启动仓库提供的依赖：
+完整部署运行 `make compose-up`。源码开发先准备依赖和事件主题，再运行 `make dev`。启动器执行 IAM 和 Ingest 迁移，启动三个 Go 服务和 Web。验证事件持久化时另行启动写入进程。见[本地运行](README.zh-CN.md#本地运行)和 [Ingest 说明](src/apps/ingest/README.md)。
 
-```sh
-make compose-up SERVICES="postgres redis"
-make dev
-```
-
-`make config` 离线校验全部选中模块，不连接数据库、不迁移、不创建业务日志。
-`make dev` 安装 Web 依赖、校验配置、执行 IAM 迁移，并启动支持热更新的 IAM、
-Console 与 Web；它只连接配置的基础设施，不启动 Docker。
-
-配置托管管理员以配置为准：修改 `SPX_IAM_BOOTSTRAP_USERNAME` /
-`SPX_IAM_BOOTSTRAP_PASSWORD` 后重启全部 IAM 副本；页面和重置命令不能修改该账号。
-普通账号可以自助改密。
+初始管理员可在个人资料中修改自己的密码。重复执行初始化会保留现有凭据。见 [IAM 运维命令](src/apps/iam/README.md#运维命令)。
 
 | 命令 | 用途 |
 | --- | --- |
-| `make build` | 构建两个 Go 服务和 Web，不要求 `.env` |
+| `make build` | 构建三个 Go 服务和 Web，不要求 `.env` |
 | `make preview` | 启动后端并预览已构建的 Web；公共 origin 需与实际地址一致 |
 | `make compose-up` | 构建并部署整套 Compose 服务 |
 | `make stop` | 停止当前工作区应用与容器，保留数据 |
@@ -133,7 +121,7 @@ Spec 说明行为、边界、兼容性与验收标准；Plan 记录方案、任�
    文档与真实调用方。
 2. 请求绑定使用 `httpx`，公共能力使用共享 HTTP 中间件，普通 JSON 使用 `result`；
    保留真实状态码、空响应和流式语义。
-3. Web 在 `src/spx/api/iam/schemas.ts` 只声明实际消费的 Zod 模型，类型由模型推导，
+3. Web 在 `src/apps/web/src/spx/api/` 的所属模块中 只声明实际消费的 Zod 模型，类型由模型推导，
    模块 API 使用 Axios；用真实 HTTP 和浏览器测试验证。
 4. 跨语言结果码或权限目录变更只能通过其 Go 源执行：`make catalogs-generate` 与
    `make catalogs`；不要手改 `.gen.*` 导出。
@@ -150,7 +138,8 @@ Spec 说明行为、边界、兼容性与验收标准；Plan 记录方案、任�
   向内传递类型化值；保留授权与当前状态检查。
 - 封闭取值使用 `CHECK` 约束和模块 `internal/enum` 常量；比较常量，不写字面量。
 - 使用 `logging.From(ctx)` 和简单英文日志；禁止记录密码、令牌、Cookie、CSRF 值、
-  请求体或私有数据。
+  请求体或私有数据。按[运行日志指南](docs/development/observability.md)选择记录位置、
+  级别和关联字段，从正常入口验证修改后的诊断。
 - 修改的 Go 文件运行 `gofmt`。导出声明使用以名称开头的中文注释，数据库列使用
   `snake_case`。
 - TypeScript 优先类型推导、具名导入、早返回和边界明确类型，避免 `any` 与无必要包装。

@@ -49,10 +49,10 @@ type Auth struct {
 	LoginAccountRate       int           `yaml:"login_account_rate"`       // 每个账号每 15 分钟允许的认证请求数。
 }
 
-// Bootstrap 描述首次初始化及显式维护使用的托管管理员配置。
+// Bootstrap 描述管理员首次初始化使用的凭据。
 type Bootstrap struct {
-	Username string `yaml:"username"` // 内置管理员用户名；改名会收回旧账号的内置标记。
-	Password string `yaml:"password"` // 内置管理员密码；只能由配置更新。
+	Username string `yaml:"username"` // 初始管理员用户名。
+	Password string `yaml:"password"` // 初始密码，仅在创建账号时写入。
 }
 
 // Retention 描述按天计算的清理窗口。
@@ -68,7 +68,7 @@ type Config struct {
 	Redis          redisconn.Config         `yaml:"redis"`           // Redis 连接配置。
 	ServiceClients map[string]ServiceClient `yaml:"service_clients"` // 服务调用方及允许的操作。
 	Auth           Auth                     `yaml:"auth"`            // 认证策略配置。
-	Bootstrap      Bootstrap                `yaml:"bootstrap"`       // 配置托管管理员的权威来源。
+	Bootstrap      Bootstrap                `yaml:"bootstrap"`       // 首次创建管理员时使用的凭据。
 	Retention      Retention                `yaml:"retention"`       // 审计和会话保留期限。
 	Logging        logging.Config           `yaml:"logging"`         // 日志输出与轮转配置。
 }

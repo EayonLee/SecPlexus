@@ -31,13 +31,12 @@ type App struct {
 // Addr 返回 HTTP 服务的监听地址。
 func (a App) Addr() string { return net.JoinHostPort(a.Host, strconv.Itoa(a.Port)) }
 
-// Kafka 是平台 Kafka 集群的连接配置。主题和角色凭据由 Events 定义。
+// Kafka 是平台 Kafka 集群的连接配置。发布、消费和主题初始化共用同一身份。
 type Kafka struct {
-	Brokers       []string `yaml:"brokers" validate:"dive,hostname_port"`
-	Protocol      string   `yaml:"security_protocol"`
-	CAFile        string   `yaml:"tls_ca_file"`
-	Namespace     string   `yaml:"namespace"`
-	RetentionDays int64    `yaml:"retention_days"`
+	Brokers        []string `yaml:"brokers" validate:"dive,hostname_port"`
+	kafka.Security `yaml:",squash"`
+	Namespace      string `yaml:"namespace"`
+	RetentionDays  int64  `yaml:"retention_days"`
 }
 
 // RetentionMilliseconds 返回部署要求的主题保留时间。
@@ -47,21 +46,6 @@ func (k Kafka) RetentionMilliseconds() (int64, error) {
 		return 0, errors.New("kafka.retention_days (SPX_KAFKA_RETENTION_DAYS) must be a positive number of days within the Kafka range")
 	}
 	return k.RetentionDays * day, nil
-}
-
-// KafkaIdentity 是平台 Kafka 角色的认证凭据。
-type KafkaIdentity struct {
-	Mechanism string `yaml:"sasl_mechanism"`
-	Username  string `yaml:"sasl_username"`
-	Password  string `yaml:"sasl_password"`
-}
-
-// Security 将共用传输设置与该角色的身份组合成客户端配置。
-func (k Kafka) Security(identity KafkaIdentity) kafka.Security {
-	return kafka.Security{
-		Protocol: k.Protocol, CAFile: k.CAFile,
-		Mechanism: identity.Mechanism, Username: identity.Username, Password: identity.Password,
-	}
 }
 
 // Pipeline 描述解析流水线的容量参数。
@@ -115,26 +99,21 @@ type KafkaChannel struct {
 	Credentials    map[string]kafka.SourceCredential `yaml:"credentials"`
 }
 
-// ClickHouse 描述事件存储的连接和数据库角色。
+// ClickHouse 描述事件存储的连接和账号。
 type ClickHouse struct {
-	URL               string        `yaml:"url"`
-	Database          string        `yaml:"database"`
-	Username          string        `yaml:"username"`
-	Password          string        `yaml:"password"`
-	ReaderUsername    string        `yaml:"reader_username"`
-	ReaderPassword    string        `yaml:"reader_password"`
-	MigrationUsername string        `yaml:"migration_username"`
-	MigrationPassword string        `yaml:"migration_password"`
-	Timeout           time.Duration `yaml:"timeout"`
+	URL      string        `yaml:"url"`
+	Database string        `yaml:"database"`
+	Username string        `yaml:"username"`
+	Password string        `yaml:"password"`
+	Timeout  time.Duration `yaml:"timeout"`
 }
 
 // Events 描述内部事件主题与 ClickHouse 写入消费组。
 type Events struct {
-	Topic         string        `yaml:"-"`
-	ConsumerGroup string        `yaml:"-"`
-	FailureTopic  string        `yaml:"-"`
-	Publisher     KafkaIdentity `yaml:"publisher"`
-	Consumer      KafkaIdentity `yaml:"consumer"`
+	Topic         string `yaml:"-"`
+	ConsumerGroup string `yaml:"-"`
+	FailureTopic  string `yaml:"-"`
+
 	BatchRecords  int           `yaml:"batch_records"`
 	BatchBytes    int           `yaml:"batch_bytes"`
 	CheckInterval time.Duration `yaml:"check_interval"`
@@ -183,7 +162,7 @@ func Load(filename string) (Config, error) {
 var kafkaNamespace = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
 
 // ValidateKafka 校验平台 Kafka 连接、资源命名、保留时间和调用身份。
-func (c Config) ValidateKafka(identity KafkaIdentity) error {
+func (c Config) ValidateKafka() error {
 	if len(c.Kafka.Brokers) == 0 {
 		return errors.New("kafka.brokers (SPX_KAFKA_BROKERS) is required")
 	}
@@ -193,7 +172,7 @@ func (c Config) ValidateKafka(identity KafkaIdentity) error {
 	if !kafkaNamespace.MatchString(c.Kafka.Namespace) {
 		return errors.New("kafka.namespace must start with a lowercase letter and contain at most 63 lowercase letters, digits or hyphens")
 	}
-	_, err := kafka.Options(c.Kafka.Security(identity))
+	_, err := kafka.Options(c.Kafka.Security)
 	return err
 }
 
@@ -232,11 +211,8 @@ func (c Config) ValidateServe() (*tls.Config, error) {
 		if err := c.ClickHouse.Validate(); err != nil {
 			return nil, err
 		}
-		if c.ClickHouse.ReaderUsername == "" {
-			return nil, errors.New("clickhouse.reader_username (SPX_INGEST_CLICKHOUSE_READER_USERNAME) is required")
-		}
 	}
-	if err := c.ValidateKafka(c.Events.Publisher); err != nil {
+	if err := c.ValidateKafka(); err != nil {
 		return nil, err
 	}
 	http := c.Input.HTTP
@@ -275,7 +251,7 @@ func (c Config) ValidateStoreEvents() error {
 	if err := c.ClickHouse.Validate(); err != nil {
 		return err
 	}
-	if err := c.ValidateKafka(c.Events.Consumer); err != nil {
+	if err := c.ValidateKafka(); err != nil {
 		return err
 	}
 	if err := c.Logging.Validate(); err != nil {

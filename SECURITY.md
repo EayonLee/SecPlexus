@@ -40,7 +40,8 @@ Reports are especially useful for:
 - authentication, session lifecycle, CSRF and origin checks;
 - authorization decisions and permission delegation;
 - the Web same-origin API proxy and cookie handling;
-- service credentials between Console and IAM;
+- IAM service credentials used by Console and Ingest;
+- device authentication, parsing untrusted logs, Event access and storage permissions;
 - migration or configuration handling that can expose data;
 - audit integrity or bypasses.
 

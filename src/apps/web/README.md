@@ -4,22 +4,22 @@
 
 | Route | Purpose |
 | --- | --- |
-| `/login` | Real IAM username/password login and mandatory password change |
+| `/login` | Sign in with an IAM username and password |
 | `/dashboard` | Authenticated security workbench based on CRM V1; template sample data |
-| `/ingest` | Console data ingestion workspace, opening the first permitted section |
+| `/ingest` | Ingest workspace, opening the first permitted section |
 | `/ingest/inputs` | Inputs, connection setup and per-input reception diagnostics |
 | `/ingest/parsing-rules` | Parsing rules, input references, field editor and sample validation |
 | `/settings/profile` | Profile details, account security and display time zone |
-| `/settings`, `/profile` | Permanent redirects to `/settings/profile` |
+| `/settings` | Permanent redirect to `/settings/profile` |
 | `/settings/users` | Users, their roles and access administration |
-| `/settings/roles` | Roles, permissions and permission previews |
+| `/settings/roles` | Roles and their assigned permissions |
 | `/settings/audit` | Audit log |
 
 The product shell uses the shared Sidebar, form, dialog and table components, plus its existing layout controls and theme switcher. Navigation follows the server capability projection. The single workbench retains CRM V1 sample data and never counts as real business statistics. The Dashboards group contains only “安全运营工作台”; real IAM navigation remains capability-based.
 
 IAM credentials stay in HttpOnly cookies. Zustand holds only the current in-memory identity and capability projection. No session, token, role, permission or business data is persisted in localStorage; only a remembered username and presentation preferences may persist. Identity versions and cancellation reject stale responses after logout or identity changes. BroadcastChannel synchronizes session changes across tabs without sharing secrets.
 
-`src/app/api/v1/[module]/[...path]/route.ts` streams IAM, Console and Ingest API requests to server-configured origins. It forwards Cookie, Origin and CSRF context, preserves response status and Set-Cookie, and forwards the device bearer token only for the Ingest event push endpoint. Service credentials stay with the Go applications. Backend authorization remains authoritative. A failed collection request keeps the current session and navigation available. A 503 from the IAM identity or CSRF context pauses the shell until the user reconnects.
+`src/app/api/v1/[module]/[...path]/route.ts` forwards requests to the configured module origin. Ingest request bodies stream upstream. IAM and Console request bodies are buffered up to 32 KiB, or 2 KiB for IAM login and reauthentication. Larger bodies receive HTTP 413. It forwards Cookie, Origin and CSRF context, preserves response status and Set-Cookie, and forwards the device bearer token only for the Ingest event push endpoint. Service credentials stay with the Go applications. Backend authorization remains authoritative. A failed collection request keeps the current session and navigation available. A 503 from the IAM identity or CSRF context pauses the shell until the user reconnects.
 
 ## Development and build
 
@@ -96,7 +96,7 @@ Use the corresponding block from `next-shadcn-admin-dashboard`. The selected ref
 | Profile and IAM forms | `products/_components/add-product-drawer.tsx`, shadcn Alert Dialog | Short forms use a dialog. User and role details and long forms use the Product drawer's 32rem maximum width, aligned header and body, and a scrollable form body. Editable forms keep their footer in reach. Deletion uses an alert dialog with the record name. |
 | Input and parsing-rule lists | `roles/_components/roles.tsx`, `products/_components/products.tsx` | Header actions, a bordered list surface, compact search and filters, muted table headers and row actions. Keep server pagination and permission checks. |
 | Input setup and diagnostics | Layout Controls option groups, searchable Combobox, Profile detail rows | A single form spans source, connection and parser settings, then review. Only the review action creates the input. The result and detail share the receiver diagnostics. The HTTP token expires from the view on dismissal or reload. |
-| Parsing-rule wizard | Product Form field groups, Tasks toolbar, Invoice editable rows and preview, standalone Mail list/details, Infrastructure collapsible groups | Setup collects raw samples. Extraction shows filtered sample fields and a per-field processing sheet. Mapping uses grouped, keyboard-searchable field choices across the v1 catalog. The Mail pattern keeps selection and result visible together on wide screens, with a sample selector on narrow screens. Classification is an optional section. |
+| Parsing-rule wizard | Product Form field groups, Tasks toolbar, Invoice editable rows and preview, standalone Mail list/details, Infrastructure collapsible groups | Setup collects raw samples. Extraction shows filtered sample fields and a per-field processing sheet. Mapping uses grouped, keyboard-searchable field choices across the v1 catalog. The wizard shows the selected event class and maps its standard fields. New rules select one class in Setup. |
 
 Business references guide the setup, validation and diagnosis workflow. Render it with the template components and project tokens. Add only controls backed by a real action. The template's MIT attribution is retained in [Third-party notices](THIRD_PARTY_NOTICES.md). Web lint disallows raw page headings and direct Sheet/Empty imports in business pages. The existing layout E2E compares the workbench's computed title typography across routes.
 
@@ -118,7 +118,7 @@ Biome rejects raw business-page controls and bypass imports. This follows the ap
 
 Inputs display their configured state separately from reception evidence. The details page groups identity, protocol settings, the bound rule and current-process reception statistics. Bulk enable and disable apply to selected inputs on the current page. The confirmation identifies the affected subset. Failed rows stay selected for retry.
 
-Search parsing rules by name, description, vendor, or product and filter by event type, format, or origin. Search data inputs by name, vendor, or product and filter by parsing rule, protocol, or status. Both management lists default to 20 rows and keep their filters and page in the URL. A rule name opens its four-step read-only view. Create and edit use the same wizard sections and controls. The saved-sample preview uses rule read permission. Draft preview uses rule write permission. The data input count uses input read permission and opens the input list with that rule selected. The input filter shares the binding picker's remote search. Layout follows the template's Invoice form and Tasks toolbar.
+Search parsing rules by name, description, vendor, or product and filter by event type, format, or origin. Search data inputs by name, vendor, or product and filter by parsing rule, protocol, or status. Both management lists default to 20 rows and keep their filters and page in the URL. A rule name opens its four-step read-only view. Create and edit use the same wizard sections and controls. Read permission exposes the saved definition and validation summary. Re-running extraction or validating draft samples requires rule write permission. The data input count uses input read permission and opens the input list with that rule selected. The input filter shares the binding picker's remote search. Layout follows the template's Invoice form and Tasks toolbar.
 
 The two lists retain the local dashboard template's toolbar, table and pagination structure. Input creation and details live in their own components. The parsing-rule wizard opens independently of its list, with setup, extraction, mapping and review steps. Each available step is a full-width control with a centered label. The step and footer action use the same checks. Setup shows the options for the selected parser type. Optional source encoding is under Advanced settings in the extraction step. The wizard keeps samples and drafts in the active session. Both extraction and complete validation use authenticated endpoints, with requests cancelled or discarded when their draft changes. Choices come from the current v1 directory; the browser caches it using the existing identity-scoped TanStack Query lifecycle. Template routes are evaluated by operator task: Products and Roles for listings, Tasks for search, Profile for details, Mail for selecting and reading a sample, Invoice for adaptive editable rows, and Infrastructure for grouped operational status.
 
@@ -157,7 +157,7 @@ IAM lists use Query and the existing TanStack Table with controlled server pagin
 
 直接使用根 `pnpm dev` / `pnpm preview`。根 `.env` 控制公开 origin 和监听地址，后端地址由实际 Go 配置推导；不需要安装独立入口或配置内部 Web 端口。详见[配置说明](../../../docs/development/configuration.md)。
 
-本机链路为浏览器 → Next → IAM/Console。Next 不透传客户端来源头；当前来源限流按代理连接来源计数，多人公网真实来源隔离尚未实现。Cookie/CSRF、Allow/Retry-After、多 Set-Cookie 与 SSE 保留各自协议，IAM API 不绕行 Console。
+本机链路为浏览器 → Next → IAM、Console 或 Ingest。默认按代理连接来源限流。部署可信入口后，Next 校验入口凭证和客户端 IP，再向 IAM 传递来源；IAM 只信任配置的代理网段。见[可信代理](../../../docs/development/configuration.md#可信代理)。Cookie/CSRF、Allow/Retry-After、多 Set-Cookie 与 SSE 保留各自协议，IAM API 不绕行 Console。
 
 Axios 负责传输、JSON、超时和取消，平台拦截器按模块 API 声明核对成功状态和 Zod 消费模型；204 校验空正文；HTML 或未声明成功状态不能触发 Mutation 成功。身份范围由会话/授权版本和能力决定，变更时统一取消请求并清缓存，二次认证开始及成功切换均隔离旧请求，错误密码保留有效身份。
 
@@ -171,13 +171,13 @@ The profile time-zone dialog writes the preference to IAM and refreshes the sess
 The read-only system security overview and its unused API/permission were removed. Session policy, authentication, authorization and personal security controls remain. Role and form pickers use the existing shadcn Select. Use the primary button for the page action and the outline variant for filter reset. Semantic status badges share success, danger, warning and information colors across both themes, with visible text. Categories remain neutral. Filters wrap at narrow widths and wide tables scroll within the list surface.
 
 
-The configured administrator is created from IAM configuration and holds the built-in administrator role. IAM applies the bootstrap username and password during explicit initialization and startup, rotating identity versions when configuration changes. Profile explains why password changes are locked. User management locks identity, status, password reset and deletion for this account. IAM rejects disabling, deleting and resetting the account, keeps its required role assigned, and checks delegation and administrator availability when updating other assignments.
+The configured administrator is created from IAM configuration and holds the built-in administrator role. Initial creation uses `initialize-administrator`. The administrator can change their own password in Profile. Reinitializing the deployment preserves the current password. User management locks identity, status, password reset and deletion for this account. IAM rejects disabling, deleting and resetting the account, keeps its required role assigned, and checks delegation and administrator availability when updating other assignments.
 
-Data tables default to 10 rows, with 10/20/30/40/50 rows-per-page controls. Server pagination includes page size in the scoped query key and resets to the first page when the size changes. Selection catalogs are not paginated data tables.
+The common page sizes are 10, 20, 30, 40 and 50. Ingest management lists and the audit list start at 20 rows. Server pagination includes page size in the scoped query key and resets to the first page when the size changes. Selection catalogs are not paginated data tables.
 
 UI copy avoids repeating page titles, tab labels and field purposes as permanent descriptions. Status belongs to the corresponding object or details field. Necessary constraints and recovery guidance appear at the relevant control; configuration-managed password guidance is available on hover or keyboard focus. Localized copy follows professional product terminology and the conventions of each language.
 
-User selection uses the template's existing Combobox with server search and TanStack infinite queries (10 options per page). Scrolling loads subsequent pages; disabled users cannot be selected. Identity confirmation happens inside the active FormDialog, retaining its RHF draft and selected user. A successful confirmation refreshes the session projection without unmounting the page; the operator explicitly submits the original form afterward. Confirmation passwords are not sent through MutationCache, persisted, logged, or replayed. The standalone Account confirmation action is removed. Account and role limits follow the IAM README.
+User selection uses the template's existing Combobox with server search and TanStack infinite queries (10 options per page). Scrolling loads subsequent pages; disabled users cannot be selected. When IAM requires recent authentication, the shared confirmation dialog preserves the form draft. After confirmation, the form retries the pending submission once. Canceling leaves the draft available. Confirmation passwords are not sent through MutationCache, persisted, logged, or replayed. The standalone Account confirmation action is removed. Account and role limits follow the IAM README.
 
 ## Offline configuration check
 
@@ -193,7 +193,7 @@ Root startup injects the shared environment. Run `make config` from the reposito
 
 数据接入和解析规则是独立菜单。接入向导依次选择来源、填写连接、验证样本和确认。步骤与主表单同宽，在宽屏旁置实时摘要，窄屏随步骤纵向排列。详情用分隔线组织连接、来源和接收诊断，短配置复用 `SheetPanel`。查看规则可从该详情直接进入。
 
-规则工作区按内容宽度安排配置和样本结果。先看命中分支及事件类型，再对照源字段、提取值、标准字段和归一化值。字段 Combobox 读取对应契约版本，数字编码放在字段详情或输出预览。内置规则使用四步只读向导，可复制为自定义规则。临时样本保留在表单会话内。列表和表单的模板对应关系见 [页面线框](../../../docs/plans/ingest-mixed-event-parsing/plan.md#页面线框)。
+规则工作区按内容宽度安排配置和样本结果。新建时在基础配置选定事件类型，在字段映射中选择源字段和默认值，最后核对归一化结果。字段 Combobox 读取对应契约版本，数字编码放在字段详情或输出预览。内置规则使用四步只读向导，可复制为自定义规则。临时样本保留在表单会话内。列表和表单的模板对应关系见 [页面线框](../../../docs/plans/ingest-mixed-event-parsing/plan.md#页面线框)。
 
 规则描述、正则表达式、日志样本输入和只读展示共用三行文本框，长内容在框内滚动。基础配置用浏览器检查 JSON 样本，并通过 Ingest 提取接口验证各解析类型。格式问题显示在对应样本下方。
 

@@ -22,7 +22,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { zChangePasswordBody } from "@/spx/api/iam/schemas";
 
 import { useAction } from "../components/data";
@@ -197,22 +196,10 @@ export function ProfilePage() {
             </div>
           </TabsContent>
           <TabsContent value="security" className="p-4">
-            {principal.configured ? (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button variant="ghost" size="sm" className="text-muted-foreground">
-                    <LockKeyhole data-icon="inline-start" />
-                    {t("configurationManaged")}
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>{t("configurationPasswordHelp")}</TooltipContent>
-              </Tooltip>
-            ) : (
-              <Button size="sm" onClick={(event) => setDialog({ type: "password", opener: event.currentTarget })}>
-                <LockKeyhole data-icon="inline-start" />
-                {t("changePassword")}
-              </Button>
-            )}
+            <Button size="sm" onClick={(event) => setDialog({ type: "password", opener: event.currentTarget })}>
+              <LockKeyhole data-icon="inline-start" />
+              {t("changePassword")}
+            </Button>
           </TabsContent>
         </Tabs>
       </Card>
@@ -220,7 +207,7 @@ export function ProfilePage() {
       {dialog?.type === "timezone" && (
         <ProfileTimeZoneDialog returnFocus={dialog.opener} onClose={() => setDialog(undefined)} />
       )}
-      {dialog?.type === "password" && !principal.configured && (
+      {dialog?.type === "password" && (
         <FormDialog
           title={t("changePassword")}
           layout="product"

@@ -13,8 +13,9 @@ import (
 	"github.com/pressly/goose/v3/database"
 	"github.com/pressly/goose/v3/lock"
 
-	"github.com/EayonLee/SecPlexus/src/apps/ingest/migrations/postgresql"
+	migrations "github.com/EayonLee/SecPlexus/src/apps/ingest/migrations/postgresql"
 	"github.com/EayonLee/SecPlexus/src/packages/go/logging"
+	"github.com/EayonLee/SecPlexus/src/packages/go/postgresql"
 )
 
 // Open 建立连接池；调用方负责关闭。
@@ -23,14 +24,19 @@ func Open(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 		return nil, errors.New("database URL is required")
 	}
 
-	pool, err := pgxpool.New(ctx, dsn)
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		return nil, errors.New("invalid database configuration")
+	}
+	cfg.ConnConfig.Tracer = postgresql.QueryTracer{}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, errors.New("invalid database configuration")
 	}
 
 	if err = pool.Ping(ctx); err != nil {
 		pool.Close()
-
+		logging.From(ctx).Error("PostgreSQL connection failed", "event", "dependency.failed", "dependency", "postgresql", "error", logging.Error(err))
 		return nil, errors.New("database unavailable")
 	}
 
@@ -48,7 +54,7 @@ func VerifySchema(ctx context.Context, pool *pgxpool.Pool) error {
 	if _, err := ledger.GetMigration(ctx, db, 0); err != nil {
 		return errors.New("run the matching migration to initialize the Ingest schema before serving")
 	}
-	provider, err := goose.NewProvider("", db, postgresql.Files, goose.WithStore(ledger), goose.WithDisableGlobalRegistry(true))
+	provider, err := goose.NewProvider("", db, migrations.Files, goose.WithStore(ledger), goose.WithDisableGlobalRegistry(true))
 	if err != nil {
 		return err
 	}
@@ -101,7 +107,7 @@ func Migrate(ctx context.Context, dsn string) (err error) {
 	if err != nil {
 		return err
 	}
-	provider, err := goose.NewProvider("", db, postgresql.Files, goose.WithStore(store),
+	provider, err := goose.NewProvider("", db, migrations.Files, goose.WithStore(store),
 		goose.WithSessionLocker(locker), goose.WithDisableGlobalRegistry(true))
 	if err != nil {
 		return err

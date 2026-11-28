@@ -150,41 +150,6 @@ func (s *Store) syncPermissions(ctx context.Context) error {
 	})
 }
 
-// InitializeAdministrator 仅在首次部署创建管理员。重复执行不会改名、改密或撤销会话。
-func (s *Store) InitializeAdministrator(ctx context.Context, username, password string) error {
-	return s.Transaction(ctx, func(tx *sql.Tx) error {
-		if err := LockManagement(ctx, tx, ManagementLock); err != nil {
-			return err
-		}
-		if _, err := configuredAdministrator(ctx, tx); !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		return applyAdministrator(ctx, tx, username, password)
-	})
-}
-
-// SyncAdministrator 按部署配置显式维护托管管理员，不接管已有的普通账号。
-func (s *Store) SyncAdministrator(ctx context.Context, username, password string) error {
-	return s.Transaction(ctx, func(tx *sql.Tx) error {
-		if err := LockManagement(ctx, tx, ManagementLock); err != nil {
-			return err
-		}
-		return applyAdministrator(ctx, tx, username, password)
-	})
-}
-
-func applyAdministrator(ctx context.Context, tx *sql.Tx, username, password string) error {
-	var roleID uuid.UUID
-	if err := tx.QueryRowContext(ctx, `SELECT id FROM iam.roles WHERE builtin`).Scan(&roleID); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return errors.New("administrator role is missing; run IAM migrate first")
-		}
-		return err
-	}
-	_, err := syncAdministrator(ctx, tx, username, password, roleID)
-	return err
-}
-
 // syncCatalog 以代码中的权限目录为准逐键 upsert：缺失插入、元数据更新、移除的键标记 retired。
 func syncCatalog(ctx context.Context, tx *sql.Tx) error {
 	for _, p := range authorization.Catalog() {

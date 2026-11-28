@@ -3,6 +3,9 @@ package redis
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"net"
+	"strings"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -28,8 +31,35 @@ func Open(ctx context.Context, cfg Config) (*redis.Client, error) {
 	if err := client.Ping(ctx).Err(); err != nil {
 		_ = client.Close()
 
-		return nil, errors.New("could not connect to Redis")
+		reason := "connection_failed"
+		var reply redis.Error
+		var timeout net.Error
+		switch {
+		case errors.As(err, &reply):
+			code, _, _ := strings.Cut(reply.Error(), " ")
+			if code == "NOAUTH" || code == "WRONGPASS" || code == "NOPERM" {
+				reason = "authentication_rejected"
+			}
+		case errors.As(err, &timeout) && timeout.Timeout():
+			reason = "timeout"
+		case errors.Is(err, context.Canceled):
+			reason = "canceled"
+		}
+		return nil, &pingError{reason, err}
 	}
 
 	return client, nil
+}
+
+// pingError 保留驱动错误链，命令行只显示允许公开的阶段和原因。
+type pingError struct {
+	reason string
+	cause  error
+}
+
+func (e *pingError) Error() string { return "Redis ping: " + e.reason }
+func (e *pingError) Unwrap() error { return e.cause }
+
+func (e *pingError) DiagnosticFields() []slog.Attr {
+	return []slog.Attr{slog.String("phase", "ping"), slog.String("failure", e.reason)}
 }

@@ -9,13 +9,14 @@ import (
 	"slices"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/authentication"
 	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/authorization"
 	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/config"
 	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/repository"
 	"github.com/EayonLee/SecPlexus/src/packages/go/iamclient"
 	"github.com/EayonLee/SecPlexus/src/packages/go/logging"
-	"github.com/google/uuid"
 )
 
 // Service 协调 IAM 用例、会话校验和数据存储。
@@ -32,11 +33,18 @@ func (s *Service) Authorize(ctx context.Context, action string) (decision iamcli
 	started := time.Now()
 	// 被拒主体与被拒分支必须可诊断：只有 action 的拒绝日志无法回答"谁缺什么"。
 	var subject string
-	var deniedBy error
+
 	defer func() {
 		if err != nil || !decision.Allowed {
-			logging.From(ctx).Warn("Permission check denied", "event", "iam.authorization_rejected",
-				"user_id", subject, "reason", denialReason(deniedBy),
+			reason := denialReason(err)
+			level, event := slog.LevelWarn, "iam.authorization_rejected"
+			if reason == "evaluation_failed" {
+				level, event = slog.LevelError, "iam.authorization_failed"
+			} else if reason == "canceled" {
+				level, event = slog.LevelDebug, "iam.authorization_canceled"
+			}
+			logging.From(ctx).Log(ctx, level, "Permission check stopped", "event", event,
+				"user_id", subject, "reason", reason,
 				"duration_ms", time.Since(started).Milliseconds(), "error", logging.Error(err))
 		} else {
 			logging.From(ctx).Debug(
@@ -51,16 +59,12 @@ func (s *Service) Authorize(ctx context.Context, action string) (decision iamcli
 	err = s.Store.Transaction(ctx, func(tx *sql.Tx) error {
 		p, err := s.resolve(ctx, tx)
 		if err != nil {
-			deniedBy = err
-
 			return err
 		}
 
 		subject = p.UserID
 
 		if err := s.authorizeTx(ctx, tx, p, action); err != nil {
-			deniedBy = err
-
 			return err
 		}
 
@@ -135,15 +139,25 @@ func (s *Service) Manage(ctx context.Context, action, requestID, targetType stri
 	// 诊断只记录稳定动作和资源标识，不记录请求参数或审计扩展值。
 	ctx = logging.With(ctx, "operation", action, "target_type", targetType, "target_id", targetID)
 	started := time.Now()
+	committed := false
 	phase := "begin"
 	var actorID uuid.UUID
 	defer func() {
-		level, outcome := slog.LevelInfo, "committed"
+		level, outcome := slog.LevelError, "interrupted"
+		if committed {
+			level, outcome = slog.LevelInfo, "committed"
+		}
 		if err != nil {
 			outcome, level = "failed", slog.LevelWarn
+			if phase == "commit" {
+				outcome = "commit_unconfirmed"
+			}
 			// 只有基础设施和数据库故障升级为 error；业务拒绝保持 warn，避免审计噪声。
-			if repository.IsDatabaseError(err) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, sql.ErrConnDone) {
+			if repository.IsDatabaseError(err) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, sql.ErrConnDone) {
 				level = slog.LevelError
+			}
+			if errors.Is(err, context.Canceled) {
+				level = slog.LevelDebug
 			}
 		}
 		logging.From(ctx).Log(
@@ -227,6 +241,7 @@ func (s *Service) Manage(ctx context.Context, action, requestID, targetType stri
 		phase = "commit"
 		return nil
 	})
+	committed = err == nil
 	return err
 }
 
@@ -237,6 +252,8 @@ func denialReason(err error) string {
 		return "unknown"
 	case errors.Is(err, repository.ErrUnauthenticated):
 		return "unauthenticated"
+	case errors.Is(err, authorization.ErrRecentAuthRequired):
+		return "recent_auth_required"
 	case errors.Is(err, authorization.ErrDenied):
 		return "permission_denied"
 	case errors.Is(err, context.Canceled):
