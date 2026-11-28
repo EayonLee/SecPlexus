@@ -5726,7 +5726,7 @@
               "value": 1,
               "name": {
                 "en": "Rule",
-                "zh-CN": "Rule"
+                "zh-CN": "规则匹配"
               },
               "description": {
                 "en": "A Rule in security analytics refers to predefined criteria or conditions set to monitor, alert, or enforce policies, playing a crucial role in access control, threat detection, and regulatory compliance across security systems."
@@ -5736,7 +5736,7 @@
               "value": 2,
               "name": {
                 "en": "Behavioral",
-                "zh-CN": "Behavioral"
+                "zh-CN": "行为分析"
               },
               "description": {
                 "en": "Behavioral analytics focus on monitoring and analyzing user or system actions to identify deviations from established patterns, aiding in the detection of insider threats, fraud, and advanced persistent threats (APTs)."
@@ -5746,7 +5746,7 @@
               "value": 3,
               "name": {
                 "en": "Statistical",
-                "zh-CN": "Statistical"
+                "zh-CN": "统计分析"
               },
               "description": {
                 "en": "Statistical analytics pertains to analyzing data patterns and anomalies using statistical models to predict, detect, and respond to potential threats, enhancing overall security posture through informed decision-making."
@@ -5756,7 +5756,7 @@
               "value": 4,
               "name": {
                 "en": "Learning (ML/DL)",
-                "zh-CN": "Learning (ML/DL)"
+                "zh-CN": "机器学习与深度学习"
               },
               "description": {
                 "en": "Learning (ML/DL) encompasses techniques that can \"learn\" from known data to create analytics that generalize to new data. There may be a statistical component to these techniques, but it is not a requirement."
@@ -5766,7 +5766,7 @@
               "value": 5,
               "name": {
                 "en": "Fingerprinting",
-                "zh-CN": "Fingerprinting"
+                "zh-CN": "指纹识别"
               },
               "description": {
                 "en": "Fingerprinting is the technique of collecting detailed system data, including software versions and configurations, to enhance threat detection, data loss prevention (DLP), and endpoint detection and response (EDR) capabilities."
@@ -5776,7 +5776,7 @@
               "value": 6,
               "name": {
                 "en": "Tagging",
-                "zh-CN": "Tagging"
+                "zh-CN": "标签标记"
               },
               "description": {
                 "en": "Tagging refers to the practice of assigning labels or identifiers to data, users, assets, or activities to monitor, control access, and facilitate incident response across various security domains such as DLP and EDR."
@@ -5786,7 +5786,7 @@
               "value": 7,
               "name": {
                 "en": "Keyword Match",
-                "zh-CN": "Keyword Match"
+                "zh-CN": "关键词匹配"
               },
               "description": {
                 "en": "Keyword Match involves scanning content for specific terms to identify sensitive information, potential threats, or policy violations, aiding in DLP and compliance monitoring."
@@ -5796,7 +5796,7 @@
               "value": 8,
               "name": {
                 "en": "Regular Expressions",
-                "zh-CN": "Regular Expressions"
+                "zh-CN": "正则表达式"
               },
               "description": {
                 "en": "Regular Expressions are used to define complex search patterns for identifying, validating, and extracting specific data sets or threats within digital content, enhancing DLP, EDR, and threat detection mechanisms."
@@ -5806,7 +5806,7 @@
               "value": 9,
               "name": {
                 "en": "Exact Data Match",
-                "zh-CN": "Exact Data Match"
+                "zh-CN": "精确数据匹配"
               },
               "description": {
                 "en": "Exact Data Match is a precise comparison technique used to detect the unauthorized use or exposure of specific, sensitive information, crucial for enforcing DLP policies and protecting against data breaches."
@@ -5816,7 +5816,7 @@
               "value": 10,
               "name": {
                 "en": "Partial Data Match",
-                "zh-CN": "Partial Data Match"
+                "zh-CN": "部分数据匹配"
               },
               "description": {
                 "en": "Partial Data Match involves identifying instances where segments of sensitive information or patterns match, facilitating nuanced DLP and threat detection without requiring complete data conformity."
@@ -5826,7 +5826,7 @@
               "value": 11,
               "name": {
                 "en": "Indexed Data Match",
-                "zh-CN": "Indexed Data Match"
+                "zh-CN": "索引数据匹配"
               },
               "description": {
                 "en": "Indexed Data Match refers to comparing content against a pre-compiled index of sensitive information to efficiently detect and prevent unauthorized access or breaches, streamlining DLP and compliance efforts."
@@ -8239,7 +8239,7 @@
               "value": 3,
               "name": {
                 "en": "Digest",
-                "zh-CN": "Digest"
+                "zh-CN": "摘要认证"
               }
             },
             {
@@ -15562,7 +15562,7 @@
               "value": 1,
               "name": {
                 "en": "Inverse Query",
-                "zh-CN": "Inverse Query"
+                "zh-CN": "反向查询（IQUERY）"
               },
               "description": {
                 "en": "Inverse query, obsolete"
@@ -15572,7 +15572,7 @@
               "value": 2,
               "name": {
                 "en": "Status",
-                "zh-CN": "Status"
+                "zh-CN": "状态查询（STATUS）"
               },
               "description": {
                 "en": "Server status request"
@@ -15582,7 +15582,7 @@
               "value": 3,
               "name": {
                 "en": "Reserved",
-                "zh-CN": "Reserved"
+                "zh-CN": "保留"
               },
               "description": {
                 "en": "Reserved, not used"
@@ -15592,7 +15592,7 @@
               "value": 4,
               "name": {
                 "en": "Notify",
-                "zh-CN": "Notify"
+                "zh-CN": "变更通知（NOTIFY）"
               },
               "description": {
                 "en": "Zone change notification"
@@ -15895,7 +15895,7 @@
               "value": 24,
               "name": {
                 "en": "Unassigned",
-                "zh-CN": "Unassigned"
+                "zh-CN": "未分配"
               },
               "description": {
                 "en": "The codes deemed to be unassigned by the RFC (unassigned codes: 12-15, 24-3840, 4096-65534)."
@@ -15905,7 +15905,7 @@
               "value": 25,
               "name": {
                 "en": "Reserved",
-                "zh-CN": "Reserved"
+                "zh-CN": "保留"
               },
               "description": {
                 "en": "The codes deemed to be reserved by the RFC (codes: 3841-4095, 65535)."
@@ -17600,5 +17600,5 @@
       ]
     }
   ],
-  "catalog_revision": "40c970896c2ca8f01589a2352af2ed5a3085a4623c5ba0a42a36b5e614f9d58b"
+  "catalog_revision": "c8ba30b942a81b5bb2c4e8f545dc1f6529f8ceea99b73ddc09438bcc160dc1e8"
 }
