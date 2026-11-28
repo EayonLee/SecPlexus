@@ -35,10 +35,19 @@ def selected_constraints(schema, definition, paths, *, entry=True):
     def walk(node, prefix, when):
         scoped = {p.removeprefix(prefix) for p in paths if p.startswith(prefix)}
         roots = {p.split(".")[0] for p in scoped}
+        if prefix:
+            required = {name for name, attr in node["attributes"].items()
+                        if attr.get("requirement") == "required" and not attr.get("profiles")}
+            # The normalizer fills Unknown for direction when a connection has no observed direction.
+            if prefix == "connection_info.":
+                required.discard("direction_id")
+            if missing := required - roots:
+                raise ValueError(f"{definition['caption']} {prefix} lacks required members {sorted(missing)}")
+
         def group(mode, names):
             targets = sorted(prefix + name for name in names if name in roots)
             if not targets:
-                raise ValueError(f"No supported alternative for {prefix}{names}")
+                raise ValueError(f"{definition['caption']} has no supported alternative for {prefix}{names}")
             groups.append({"mode": mode, "paths": targets, **({"when": when} if when else {})})
         for mode, names in node.get("constraints", {}).items():
             group(mode, names)
@@ -56,7 +65,7 @@ def selected_constraints(schema, definition, paths, *, entry=True):
                 child = schema["objects"][rule["object_type"]]
                 before = len(groups)
                 walk(child, path + ".", when if required else path)
-                if required and len(groups) == before:
+                if required and not any(check.get("when", "") == when for check in groups[before:]):
                     group("at_least_one", [name])
     walk(definition, "", "")
     return groups
