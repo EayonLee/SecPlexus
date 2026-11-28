@@ -18,6 +18,7 @@ import { Textarea } from "@/components/ui/textarea";
 import type { ExtractionValueType, extractMapping } from "@/spx/api/ingest/mappings";
 import { SearchField } from "@/spx/components/search-field";
 import { SheetPanel } from "@/spx/components/sheet-panel";
+import { ValueTypeBadge } from "@/spx/components/value-type-badge";
 
 import { type FieldProcessor, fieldOperations } from "./mixed-rule-model";
 
@@ -147,11 +148,7 @@ export function ExtractionFields({
                   <TableCell className="max-w-56 whitespace-normal break-all text-xs">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <span>{hidden ? t("hidden") : value === null ? t("nullValue") : renderValue(value)}</span>
-                      {kind && (
-                        <Badge variant="secondary" className="value-type-badge" data-value-type={kind}>
-                          {kind}
-                        </Badge>
-                      )}
+                      {kind && <ValueTypeBadge kind={kind} />}
                     </div>
                   </TableCell>
                   {!readonly && (
@@ -553,15 +550,13 @@ function SupplementSheet({
                     }}
                   >
                     <SelectTrigger id={`supplement-kind-${index}`} className="w-full">
-                      <SelectValue>
-                        {values[index]?.kind && values[index].kind !== "auto" ? values[index].kind : t("autoValueType")}
-                      </SelectValue>
+                      <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectGroup>
                         {valueTypes.map((kind) => (
-                          <SelectItem key={kind} value={kind}>
-                            {kind === "auto" ? t("autoValueType") : kind}
+                          <SelectItem key={kind} value={kind} textValue={kind === "auto" ? t("autoValueType") : kind}>
+                            {kind === "auto" ? t("autoValueType") : <ValueTypeBadge kind={kind} />}
                           </SelectItem>
                         ))}
                       </SelectGroup>

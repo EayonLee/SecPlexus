@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldTitle } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -66,6 +66,7 @@ import {
   RuleMappingRows,
   sharedMapping,
 } from "./rule-mapping-rows";
+import { compileMappingField, mappingSampleIssues } from "./rule-verification";
 import { useRuleRequest } from "./use-rule-request";
 
 const maxRuleSamples = 20;
@@ -164,9 +165,10 @@ export function MixedRuleEditor({
   const [showRevisions, setShowRevisions] = useState(false);
   const [sampleIndex, setSampleIndex] = useState(0);
   const [selected, setSelected] = useState(0);
-  const [fieldError, setFieldError] = useState(false);
+  const [unlocatedMappingError, setUnlocatedMappingError] = useState(false);
   const [submittedRowIDs, setSubmittedRowIDs] = useState<Set<string>>();
   const [typeError, setTypeError] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [routingError, setRoutingError] = useState(false);
   const [mappingScope, setMappingScope] = useState("branch");
   const [dismissedMappings, setDismissedMappings] = useState(new Map<string, string[]>());
@@ -180,14 +182,13 @@ export function MixedRuleEditor({
   const mixed = eventType === "mixed";
   const showRouting =
     mixed || Boolean(originalBranches.length === 1 && originalBranches[0].match?.length && eventType === initialType);
-  const [confirm, setConfirm] = useState(false);
   const [discard, setDiscard] = useState(false);
   const [resumeReview, setResumeReview] = useState(false);
   const focusOnBasics = useRef<RuleTextField | null>(null);
   const focusSample = useRef<number | null>(null);
   const stage = useRef<HTMLElement>(null);
   const hasChanges = form.formState.isDirty;
-  const metadataOnly = !readOnly && !copyRequested && !!mapping?.verification && !!base && hasChanges &&
+  const metadataOnly = !readOnly && !copyRequested && !!mapping?.verification && !!base && hasChanges && !samples.some(({ value }) => value.trim()) &&
     Object.keys(form.formState.dirtyFields).every((key) => key === "name" || key === "description");
   const branch = branches[selected];
   const branchClass = branch?.class_uid ?? 0;
@@ -241,7 +242,7 @@ export function MixedRuleEditor({
     selectedDefinition?.recommended_mapping_paths ?? [],
   );
   const mappingScopeKey = mappingScope === "shared" ? "shared" : `branch:${branch?.id ?? "base"}:${branchClass}`;
-  const classes = (catalog.data?.classes ?? []).map((item) => ({
+  const classes = (catalog.data?.classes ?? []).filter((item) => !item.deprecated || (readOnly && branchTypes.includes(item.class_uid))).map((item) => ({
     uid: item.class_uid,
     name: item.name[locale],
   }));
@@ -252,6 +253,7 @@ export function MixedRuleEditor({
   function extractionKey(currentProcessors: typeof processors) {
     return JSON.stringify([
       data.mode,
+      data.encoding?.trim() ?? "",
       data.pattern,
       data.separator,
       data.fieldSeparator,
@@ -265,7 +267,6 @@ export function MixedRuleEditor({
   const extractionFingerprint = extractionKey(processors);
   const validationFingerprint = JSON.stringify([
     extractionFingerprint,
-    data.encoding,
     data.vendor,
     data.product,
     data.description,
@@ -374,7 +375,7 @@ export function MixedRuleEditor({
         ? { kv: { delimiter: fields.keyValueSeparator, entry: fields.fieldSeparator, quote: fields.quote } }
         : {}),
     };
-    return { parse, processors: fields.processors };
+    return { parse, processors: fields.processors, encoding: fields.encoding.trim() || undefined };
   }
 
   function definition(): MixedDefinition | undefined {
@@ -411,7 +412,6 @@ export function MixedRuleEditor({
     }
     return {
       ...extractionSettings(),
-      encoding: formValues.encoding.trim() || undefined,
       contract_version: "v1",
       catalog_revision: version.catalog_revision,
       description: formValues.description,
@@ -436,10 +436,8 @@ export function MixedRuleEditor({
       (error) => {
         applySampleError(error);
         if (error instanceof APIError && error.fieldErrors.some((item) => item.code === "stale_catalog")) {
-          setConfirm(false);
           go(2);
         } else if (applyRuleFieldErrors(error)) {
-          setConfirm(false);
           setResumeReview(true);
         }
       },
@@ -486,7 +484,7 @@ export function MixedRuleEditor({
 
   function go(next: number, mappingPath?: string) {
     setStep(next);
-    setFieldError(false);
+    setUnlocatedMappingError(false);
     if (focusOnBasics.current) return;
     requestAnimationFrame(() => {
       const field = mappingPath
@@ -591,14 +589,24 @@ export function MixedRuleEditor({
     if (next !== undefined) setSampleIndex(0);
     const key = extractionKey(settings.processors);
     const result = await extraction.run(key, (signal) => extractMapping(settings, inputSamples, signal), applySampleError);
-    if (next === undefined || !result?.compiled) return;
+    if (!result?.compiled) {
+      if (result?.compile_issue?.path === "encoding") {
+        setAdvancedOpen(true);
+        go(1);
+        requestAnimationFrame(() => form.setFocus("encoding"));
+      }
+      return;
+    }
+    const processorFailure = result.previews?.find((item) => item.issues?.length);
+    if (processorFailure) setSampleIndex(processorFailure.index);
+    if (next === undefined || (next === 2 && processorFailure)) return;
     const mismatch = result.previews?.find((item) => item.reason);
     if (mismatch) {
       const sample = submittedSamples[mismatch.index];
       if (sample) form.setFocus(`samples.${sample.index}.value`);
       return;
     }
-    if (result.previews?.some((item) => item.fields)) go(next);
+    if (result.previews?.length === inputSamples.length && result.previews.every((item) => item.fields)) go(next);
   }
 
   async function runValidation() {
@@ -614,18 +622,20 @@ export function MixedRuleEditor({
             missingMappingGroups([...rows, ...entry.fields], detail.constraints).length > 0)
         );
       });
-      if (failedBranch >= 0) {
+      if (!sharedMapping(rows, eventType === "0" ? (baseClass?.fields ?? []) : commonFields)) {
+        setMappingScope("shared");
+      } else if (failedBranch >= 0) {
         setSelected(failedBranch);
         setMappingScope("branch");
       }
-      setFieldError(true);
       requestAnimationFrame(() => {
         const invalid = stage.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
         invalid?.focus();
+        setUnlocatedMappingError(!invalid);
       });
       return;
     }
-    setFieldError(false);
+    setUnlocatedMappingError(false);
     const result = await validation.run(
       validationFingerprint,
       (signal) => validateMapping(value, inputSamples, {
@@ -638,13 +648,38 @@ export function MixedRuleEditor({
         applySampleError(error);
       },
     );
-    if (result?.compiled && result.previews?.length) go(3);
+    if (!result?.compiled) {
+      const field = compileMappingField(result?.compile_issue, branches, fields);
+      if (field) selectMappingIssue(field);
+      return;
+    }
+    if (result.verified) {
+      go(3);
+      return;
+    }
+    const issues = mappingSampleIssues(result.previews ?? [], rows, branches);
+    const first = issues.find((issue) => issue.target);
+    if (first) {
+      setSampleIndex(first.index);
+      selectMappingIssue(first);
+    } else if (issues.some((issue) => issue.code === "no_matching_branch") ||
+      (mixed && result.required_branches.some((id) => !result.previews?.some((item) => item.branch_id === id)))) {
+      setSampleIndex(issues[0]?.index ?? 0);
+      go(1);
+    }
+  }
+
+  function selectMappingIssue(issue: { branchID?: string; target?: string }) {
+    const index = branches.findIndex((entry) => entry.id === issue.branchID);
+    setMappingScope(index < 0 ? "shared" : "branch");
+    if (index >= 0) setSelected(index);
+    go(2, issue.target);
   }
 
   function commitBranches(next: BranchValue[]) {
     form.setValue("branches", next, { shouldDirty: true });
     setRoutingError(false);
-    setFieldError(false);
+    setUnlocatedMappingError(false);
   }
 
   function move(delta: number) {
@@ -658,13 +693,12 @@ export function MixedRuleEditor({
 
   function commitRows(next: MappingRow[]) {
     form.setValue("mappings", next, { shouldDirty: true });
-    setFieldError(false);
+    setUnlocatedMappingError(false);
   }
 
   function persist() {
-    if (readOnly) return;
+    if (readOnly || !result?.verified) return;
     if (!checkRuleMetadata()) {
-      setConfirm(false);
       setResumeReview(true);
       return;
     }
@@ -676,6 +710,7 @@ export function MixedRuleEditor({
     <FieldGroup className="gap-3">
       {submittedSamples.map(({ index, value }, position) => {
         const id = `preview-sample-${index}`;
+        const processorIssues = step === 1 ? extracted?.previews?.find((item) => item.index === position)?.issues : undefined;
         const label = submittedSamples.length === 1 ? mt("samples") : mt("sampleNumber", { number: index + 1 });
         return (
           <Field key={id} className="gap-1.5">
@@ -685,12 +720,18 @@ export function MixedRuleEditor({
               aria-label={label}
               variant="three-lines"
               className="bg-muted/40 font-mono data-active:border-primary"
+              aria-describedby={processorIssues?.length ? `${id}-processing-errors` : undefined}
               data-active={(submittedSamples.length > 1 && position === sampleIndex) || undefined}
               readOnly
               spellCheck={false}
               value={value}
               onFocus={() => setSampleIndex(position)}
             />
+            {!!processorIssues?.length && (
+              <FieldError id={`${id}-processing-errors`}>
+                {processorIssues.map((issue) => <p key={`${issue.path}:${issue.code}`}>{issue.path} · {t("issue", { code: issue.code })}</p>)}
+              </FieldError>
+            )}
           </Field>
         );
       })}
@@ -698,7 +739,11 @@ export function MixedRuleEditor({
   );
   const visibleSamples = inputSamples;
   const busy = extraction.isPending || validation.isPending;
-  const canOpenMapping = readOnly || Boolean(extracted?.previews?.some((item) => item.fields));
+  const routingIncomplete = result?.previews?.some((item) => item.issues?.some((issue) => issue.code === "no_matching_branch")) ||
+    result?.required_branches.some((id) => !result.previews?.some((item) => item.branch_id === id));
+  const canOpenMapping = readOnly || (!routingIncomplete && inputSamples.length > 0 && (!extracted ||
+    (extracted.compiled && extracted.previews?.length === inputSamples.length &&
+      extracted.previews.every((item) => item.fields && !item.reason && !item.issues?.length))));
   const canPreview =
     readOnly ||
     (!!catalog.data && !!allFields.data && details.every((query) => query.isSuccess) && inputSamples.length > 0);
@@ -716,6 +761,7 @@ export function MixedRuleEditor({
       }
       void extract(1);
     } else if (next === 2) {
+      if (!canOpenMapping) return;
       if (
         mixed &&
         (!branches.length ||
@@ -731,21 +777,21 @@ export function MixedRuleEditor({
         setRoutingError(true);
         return;
       }
-      go(2);
+      if (extracted) go(2);
+      else void extract(2);
     } else if (next === 3) {
       void runValidation();
     }
   }
 
-  const valid = result?.compiled && !!result.previews?.length && !result.failures?.length;
-  const badSamples =
-    result?.previews?.filter((item) => item.status !== "ok" || (eventType !== "0" && item.event.class_uid === 0))
-      .length ?? 0;
-  const uncoveredBranches = mixed
-    ? branches.filter((entry) => result?.required_branches?.includes(entry.id) &&
-        !result.previews?.some((item) => item.branch_id === entry.id && item.status === "ok"))
-    : [];
-  const hasValidSample = result?.previews?.some((item) => item.status === "ok");
+  const valid = result?.verified === true;
+  const sampleIssues = mappingSampleIssues(result?.previews ?? [], rows, branches).map((issue) => ({
+    ...issue, number: (submittedSamples[issue.index]?.index ?? issue.index) + 1,
+  }));
+  const uncoveredBranches = branches.filter((entry) => result?.required_branches.includes(entry.id) &&
+    !result.previews?.some((item) => item.branch_id === entry.id));
+  const compileField = compileMappingField(result?.compile_issue, branches, fields);
+  const visibleScope = mappingScope === "shared" ? undefined : branch?.id;
   const reviewRows = [
     ...new Map(
       [...rows, ...(matched?.fields ?? [])].filter((row) => row.target).map((row) => [row.target, row]),
@@ -754,12 +800,14 @@ export function MixedRuleEditor({
   const reviewClass = matched?.class_uid ?? current?.event.class_uid;
   const reviewFields = typeof reviewClass === "number" ? classDetails(reviewClass)?.fields : undefined;
   const staleCatalog =
+    (catalog.data &&
+      (catalog.data.contract_version !== "v1" ||
+        details.some(({ data }) => data && data.catalog_revision !== catalog.data.catalog_revision))) ||
     result?.compile_issue?.code === "stale_catalog" ||
     (save.error instanceof APIError && save.error.fieldErrors.some((item) => item.code === "stale_catalog"));
   let error: string | undefined;
   if (staleCatalog) error = wizard("staleCatalog");
   else if (loadError) error = mt("schemaUnavailable");
-  else if (fieldError) error = wizard("invalidMappings");
   else if (save.error instanceof APIError && save.error.fieldErrors.some(({ code }) => code === "insufficient_coverage"))
     error = wizard("insufficientCoverage");
   else if (step <= 1) {
@@ -774,7 +822,7 @@ export function MixedRuleEditor({
   } else if (validation.isError && !ruleFieldProblems(validation.error).length)
     error = shared("operationFailed");
   else if (result?.compile_error) error = result.compile_error;
-  else if (result?.compile_issue)
+  else if (result?.compile_issue && !compileField)
     error = wizard(
       result.compile_issue.code === "incompatible_shared_field" ? "incompatibleShared" : "requiredMapping",
       {
@@ -827,17 +875,18 @@ export function MixedRuleEditor({
     </Select>
   );
 
-  const unmappedIssues = current?.issues?.filter(({ path }) => !reviewRows.some((row) => row.target === path)) ?? [];
-  const editReviewedMapping = (path?: string) => {
-    if (matched && path && matched.fields.some((row) => row.target === path)) {
-      setSelected(branches.indexOf(matched));
-      setMappingScope("branch");
-    } else if (path && rows.some((row) => row.target === path)) {
-      setMappingScope("shared");
-    }
-    go(2, path);
-  };
-
+  const ruleProblems = [
+    ...sampleIssues.filter((issue) => !issue.target).map(({ code, path, number }) => {
+      const label = fields.find((field) => field.path === path)?.name[locale];
+      return wizard("sampleProblem", { number, problem: label ? `${label} · ${t("issue", { code })}` : t("issue", { code }) });
+    }),
+    ...(result?.failures ?? []).map(({ index }) => wizard("sampleProblem", {
+      number: (submittedSamples[index]?.index ?? index) + 1, problem: wizard("previewFailed"),
+    })),
+  ];
+  if (uncoveredBranches.length) ruleProblems.push(wizard("uncoveredBranches", {
+    names: format.list(uncoveredBranches.map((entry) => entry.name)),
+  }));
   return (
     <section className="@container flex min-h-[min(70dvh,42rem)] min-w-0 flex-col gap-5">
       <PageHeader
@@ -877,26 +926,6 @@ export function MixedRuleEditor({
         onNavigate={busy || save.isPending ? undefined : navigate}
         reachable={readOnly ? 3 : step + Number(nextAvailable)}
       />
-      {error && (
-        <Alert variant="destructive">
-          <AlertDescription className="flex flex-wrap items-center gap-2">
-            {error}
-            {(loadError || staleCatalog) && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  save.reset();
-                  validation.reset();
-                  void queryClient.invalidateQueries({ queryKey: ["ingest", "event-schema"] });
-                }}
-              >
-                {shared("retry")}
-              </Button>
-            )}
-          </AlertDescription>
-        </Alert>
-      )}
       <Card className="min-w-0 gap-0 overflow-visible py-0">
         <section
           ref={stage}
@@ -905,173 +934,198 @@ export function MixedRuleEditor({
           data-readonly={readOnly || undefined}
           className="min-w-0 p-4 focus:outline-none sm:p-6 data-readonly:[&_[data-slot=input-group]:has(:disabled)]:opacity-100 data-readonly:[&_[data-slot=input-group-control]:disabled]:opacity-100 data-readonly:[&_[data-slot=select-trigger]:disabled]:opacity-100"
         >
+          {(step === 1 || step === 2) && ruleProblems.length > 0 && (
+            <Alert variant="destructive" className="mb-4">
+              <AlertDescription>{ruleProblems.map((problem) => <p key={problem}>{problem}</p>)}</AlertDescription>
+            </Alert>
+          )}
+          {error && (
+            <Alert variant="destructive" className="mb-4">
+              <AlertDescription className="flex flex-wrap items-center gap-2">
+                {error}
+                {(loadError || staleCatalog) && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      save.reset();
+                      validation.reset();
+                      void queryClient.invalidateQueries({ queryKey: ["ingest", "event-schema"] });
+                    }}
+                  >
+                    {shared("retry")}
+                  </Button>
+                )}
+              </AlertDescription>
+            </Alert>
+          )}
           {step === 0 && (
             <div className="grid min-w-0 items-start gap-6 @min-[52rem]:grid-cols-[minmax(18rem,0.82fr)_minmax(0,1.18fr)]">
-              <IngestSection title={wizard("ruleInfo")}>
-                <FieldGroup>
-                  <FormInput
-                    label={mt("name")}
-                    required
-                    readOnly={readOnly}
-                    registration={ruleRegistration("name")}
-                    error={form.formState.errors.name}
-                    errorText={ruleErrorText("name")}
-                  />
-                  <SourceIdentityFields
-                    required
-                    readOnly={readOnly}
-                    vendor={ruleRegistration("vendor")}
-                    product={ruleRegistration("product")}
-                    errors={form.formState.errors}
-                    errorText={{ vendor: ruleErrorText("vendor"), product: ruleErrorText("product") }}
-                  />
-                  <FormInput
-                    label={mt("description")}
-                    required
-                    readOnly={readOnly}
-                    type="textarea"
-                    textareaVariant="three-lines"
-                    registration={ruleRegistration("description")}
-                    error={form.formState.errors.description}
-                    errorText={ruleErrorText("description")}
-                  />
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Field data-invalid={typeError}>
-                      <FieldLabel htmlFor="mixed-rule-event-type" required>
-                        {wizard("eventType")}
-                      </FieldLabel>
-                      <RuleEventTypePicker
-                        items={catalog.data?.classes ?? []}
-                        value={eventType}
-                        invalid={typeError}
-                        readOnly={readOnly}
-                        onChange={(value) => {
-                          if (value === eventType) return;
-                          if (branches.some((entry) => entry.fields.length || entry.conditions.length))
-                            setPendingType(value);
-                          else selectType(value);
-                        }}
-                      />
-                      {typeError && (
-                        <FieldError id="event-type-error">
-                          {wizard(mixed ? "chooseSeveralTypes" : "chooseEventType")}
-                        </FieldError>
-                      )}
-                    </Field>
-                    <Field>
-                      <FieldLabel htmlFor="mixed-rule-parser-type" required>
-                        {mt("parserType")}
-                      </FieldLabel>
-                      <Select
-                        value={data.mode}
-                        disabled={readOnly}
-                        onValueChange={(value) => {
-                          const mode = parserModes.find((item) => item === value);
-                          if (mode && mode !== data.mode) {
-                            form.setValue("mode", mode, { shouldDirty: true });
-                            form.clearErrors("samples");
-                          }
-                        }}
-                      >
-                        <SelectTrigger id="mixed-rule-parser-type" aria-required="true" className="w-full">
-                          <SelectValue>{data.mode ? mt(data.mode) : undefined}</SelectValue>
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectGroup>
-                            {parserModes.map((mode) => (
-                              <SelectItem key={mode} value={mode}>
-                                {mt(mode)}
-                              </SelectItem>
-                            ))}
-                          </SelectGroup>
-                        </SelectContent>
-                      </Select>
-                    </Field>
-                  </div>
-                  {mixed && (
-                    <fieldset className="grid gap-2 rounded-md border p-3 sm:grid-cols-2">
-                      <legend className="px-1 text-sm font-medium">{wizard("allowedTypes")}</legend>
-                      {classes
-                        .filter((item) => item.uid > 0)
-                        .map((item) => (
-                          <label
-                            key={item.uid}
-                            htmlFor={`allowed-event-${item.uid}`}
-                            className="flex items-center gap-2 text-sm"
-                          >
-                            <Checkbox
-                              id={`allowed-event-${item.uid}`}
-                              checked={branchTypes.includes(item.uid)}
-                              disabled={readOnly || branches.some((entry) => entry.class_uid === item.uid)}
-                              onCheckedChange={(checked) => {
-                                form.setValue(
-                                  "allowedClasses",
-                                  checked ? [...branchTypes, item.uid] : branchTypes.filter((uid) => uid !== item.uid),
-                                  { shouldDirty: true },
-                                );
-                                setTypeError(false);
-                              }}
-                            />
-                            {item.name}
-                          </label>
-                        ))}
-                    </fieldset>
-                  )}
-                  {data.mode === "regex" && (
-                    <Field>
-                      <FieldLabel htmlFor="mixed-parse-pattern">{mt("regex")}</FieldLabel>
-                      <Textarea
-                        id="mixed-parse-pattern"
-                        variant="three-lines"
-                        placeholder="(?P<message>.+)"
-                        className="font-mono"
-                        spellCheck={false}
-                        readOnly={readOnly}
-                        {...form.register("pattern")}
-                      />
-                    </Field>
-                  )}
-                  {data.mode === "delimiter" && (
-                    <Field>
-                      <FieldLabel htmlFor="mixed-parse-separator">{mt("separator")}</FieldLabel>
-                      <Input
-                        id="mixed-parse-separator"
-                        placeholder={mt("separatorPlaceholder")}
-                        readOnly={readOnly}
-                        {...form.register("separator")}
-                      />
-                    </Field>
-                  )}
-                  {data.mode === "kv" && (
-                    <div className="grid gap-3 sm:grid-cols-3">
-                      {(["fieldSeparator", "keyValueSeparator", "quote"] as const).map((field) => (
-                        <Field key={field}>
-                          <FieldLabel htmlFor={`mixed-${field}`}>{mt(field)}</FieldLabel>
-                          <Input
-                            id={`mixed-${field}`}
-                            placeholder={mt(`${field}Placeholder`)}
-                            readOnly={readOnly}
-                            {...form.register(field)}
+              <FieldGroup className="min-w-0">
+                <FormInput
+                  label={mt("name")}
+                  required
+                  readOnly={readOnly}
+                  registration={ruleRegistration("name")}
+                  error={form.formState.errors.name}
+                  errorText={ruleErrorText("name")}
+                />
+                <SourceIdentityFields
+                  required
+                  readOnly={readOnly}
+                  vendor={ruleRegistration("vendor")}
+                  product={ruleRegistration("product")}
+                  errors={form.formState.errors}
+                  errorText={{ vendor: ruleErrorText("vendor"), product: ruleErrorText("product") }}
+                />
+                <FormInput
+                  label={mt("description")}
+                  required
+                  readOnly={readOnly}
+                  type="textarea"
+                  textareaVariant="three-lines"
+                  registration={ruleRegistration("description")}
+                  error={form.formState.errors.description}
+                  errorText={ruleErrorText("description")}
+                />
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field data-invalid={typeError}>
+                    <FieldLabel htmlFor="mixed-rule-event-type" required>
+                      {wizard("eventType")}
+                    </FieldLabel>
+                    <RuleEventTypePicker
+                      items={(catalog.data?.classes ?? []).filter((item) => !item.deprecated || (readOnly && String(item.class_uid) === eventType))}
+                      value={eventType}
+                      invalid={typeError}
+                      readOnly={readOnly}
+                      onChange={(value) => {
+                        if (value === eventType) return;
+                        if (branches.some((entry) => entry.fields.length || entry.conditions.length))
+                          setPendingType(value);
+                        else selectType(value);
+                      }}
+                    />
+                    {typeError && (
+                      <FieldError id="event-type-error">
+                        {wizard(mixed ? "chooseSeveralTypes" : "chooseEventType")}
+                      </FieldError>
+                    )}
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="mixed-rule-parser-type" required>
+                      {mt("parserType")}
+                    </FieldLabel>
+                    <Select
+                      value={data.mode}
+                      disabled={readOnly}
+                      onValueChange={(value) => {
+                        const mode = parserModes.find((item) => item === value);
+                        if (mode && mode !== data.mode) {
+                          form.setValue("mode", mode, { shouldDirty: true });
+                          form.clearErrors("samples");
+                        }
+                      }}
+                    >
+                      <SelectTrigger id="mixed-rule-parser-type" aria-required="true" className="w-full">
+                        <SelectValue>{data.mode ? mt(data.mode) : undefined}</SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectGroup>
+                          {parserModes.map((mode) => (
+                            <SelectItem key={mode} value={mode}>
+                              {mt(mode)}
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                </div>
+                {mixed && (
+                  <fieldset className="grid gap-2 rounded-md border p-3 sm:grid-cols-2">
+                    <legend className="px-1 text-sm font-medium">{wizard("allowedTypes")}</legend>
+                    {classes
+                      .filter((item) => item.uid > 0)
+                      .map((item) => (
+                        <label
+                          key={item.uid}
+                          htmlFor={`allowed-event-${item.uid}`}
+                          className="flex items-center gap-2 text-sm"
+                        >
+                          <Checkbox
+                            id={`allowed-event-${item.uid}`}
+                            checked={branchTypes.includes(item.uid)}
+                            disabled={readOnly || branches.some((entry) => entry.class_uid === item.uid)}
+                            onCheckedChange={(checked) => {
+                              form.setValue(
+                                "allowedClasses",
+                                checked ? [...branchTypes, item.uid] : branchTypes.filter((uid) => uid !== item.uid),
+                                { shouldDirty: true },
+                              );
+                              setTypeError(false);
+                            }}
                           />
-                        </Field>
+                          {item.name}
+                        </label>
                       ))}
+                  </fieldset>
+                )}
+                {data.mode === "regex" && (
+                  <Field>
+                    <FieldLabel htmlFor="mixed-parse-pattern">{mt("regex")}</FieldLabel>
+                    <Textarea
+                      id="mixed-parse-pattern"
+                      variant="three-lines"
+                      placeholder="(?P<message>.+)"
+                      className="font-mono"
+                      spellCheck={false}
+                      readOnly={readOnly}
+                      {...form.register("pattern")}
+                    />
+                  </Field>
+                )}
+                {data.mode === "delimiter" && (
+                  <Field>
+                    <FieldLabel htmlFor="mixed-parse-separator">{mt("separator")}</FieldLabel>
+                    <Input
+                      id="mixed-parse-separator"
+                      placeholder={mt("separatorPlaceholder")}
+                      readOnly={readOnly}
+                      {...form.register("separator")}
+                    />
+                  </Field>
+                )}
+                {data.mode === "kv" && (
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    {(["fieldSeparator", "keyValueSeparator", "quote"] as const).map((field) => (
+                      <Field key={field}>
+                        <FieldLabel htmlFor={`mixed-${field}`}>{mt(field)}</FieldLabel>
+                        <Input
+                          id={`mixed-${field}`}
+                          placeholder={mt(`${field}Placeholder`)}
+                          readOnly={readOnly}
+                          {...form.register(field)}
+                        />
+                      </Field>
+                    ))}
+                  </div>
+                )}
+              </FieldGroup>
+              <section aria-labelledby="mixed-rule-samples-label" className="flex min-w-0 flex-col gap-4">
+                <Field>
+                  {readOnly ? (
+                    <FieldTitle id="mixed-rule-samples-label">{wizard("verificationSummary")}</FieldTitle>
+                  ) : (
+                    <div className="flex items-center justify-between gap-3">
+                      <FieldLabel id="mixed-rule-samples-label" htmlFor="mixed-rule-sample-0" required>
+                        {mt("samples")}
+                      </FieldLabel>
+                      <output className="text-muted-foreground text-xs tabular-nums">
+                        {wizard("sampleCount", { count: sampleCount, total: maxRuleSamples })}
+                      </output>
                     </div>
                   )}
-                </FieldGroup>
-              </IngestSection>
-              <IngestSection
-                title={readOnly ? wizard("verificationSummary") : mt("samples")}
-                required={!readOnly}
-                action={
-                  !readOnly && (
-                    <output className="text-muted-foreground text-sm tabular-nums">
-                      {wizard("sampleCount", { count: sampleCount, total: maxRuleSamples })}
-                    </output>
-                  )
-                }
-              >
-                {readOnly ? sampleVerification : (
-                  <>
+                  {readOnly ? sampleVerification : (
                     <FieldGroup className="gap-3">
                       {sampleFields.fields.map((field, index) => {
                         const fieldError = form.formState.errors.samples?.[index]?.value;
@@ -1095,11 +1149,8 @@ export function MixedRuleEditor({
                           >
                             <div className="grid min-w-0 flex-1 gap-1.5">
                               <Textarea
-                                aria-label={
-                                  sampleFields.fields.length === 1
-                                    ? mt("samples")
-                                    : mt("sampleNumber", { number: index + 1 })
-                                }
+                                id={`mixed-rule-sample-${index}`}
+                                aria-label={sampleCount > 1 ? mt("sampleNumber", { number: index + 1 }) : undefined}
                                 aria-required={sampleFields.fields.length === 1}
                                 variant="three-lines"
                                 aria-invalid={!!message}
@@ -1147,20 +1198,22 @@ export function MixedRuleEditor({
                         );
                       })}
                     </FieldGroup>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="self-start"
-                      disabled={sampleCount >= maxRuleSamples}
-                      onClick={() => sampleFields.append({ value: "" })}
-                    >
-                      <PlusIcon data-icon="inline-start" />
-                      {wizard("addSample")}
-                    </Button>
-                  </>
+                  )}
+                </Field>
+                {!readOnly && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="self-start"
+                    disabled={sampleCount >= maxRuleSamples}
+                    onClick={() => sampleFields.append({ value: "" })}
+                  >
+                    <PlusIcon data-icon="inline-start" />
+                    {wizard("addSample")}
+                  </Button>
                 )}
-              </IngestSection>
+              </section>
             </div>
           )}
           {step === 1 && (
@@ -1183,18 +1236,13 @@ export function MixedRuleEditor({
                   }
                 >
                   {extractionItem?.reason && (
-                    <Alert>
+                    <Alert variant="warning">
                       <AlertDescription>{t("issue", { code: extractionItem.reason })}</AlertDescription>
                     </Alert>
                   )}
                   {extractionItem?.truncated && (
                     <p className="text-sm text-muted-foreground">{wizard("previewLimit")}</p>
                   )}
-                  {extractionItem?.issues?.map((issue) => (
-                    <p key={`${issue.path}:${issue.code}`} className="text-sm text-destructive">
-                      {issue.path} · {t("issue", { code: issue.code })}
-                    </p>
-                  ))}
                   {extraction.isPending ? (
                     <Skeleton className="h-40 w-full" />
                   ) : (
@@ -1322,7 +1370,7 @@ export function MixedRuleEditor({
               </div>
               <IngestSection title={readOnly ? wizard("verificationSummary") : mt("samples")}>
                 {sampleSidebar}
-                <Collapsible>
+                <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
                   <CollapsibleTrigger asChild>
                     <Button type="button" variant="ghost" size="sm" className="group/encoding -ml-2">
                       <ChevronDownIcon className="group-aria-expanded/encoding:rotate-180" data-icon="inline-start" />
@@ -1336,9 +1384,11 @@ export function MixedRuleEditor({
                         id="mixed-rule-encoding"
                         placeholder="UTF-8"
                         readOnly={readOnly}
-                        aria-describedby="mixed-rule-encoding-help"
+                        aria-invalid={extracted?.compile_issue?.path === "encoding"}
+                        aria-describedby={extracted?.compile_issue?.path === "encoding" ? "mixed-rule-encoding-error" : "mixed-rule-encoding-help"}
                         {...form.register("encoding")}
                       />
+                      {extracted?.compile_issue?.path === "encoding" && <FieldError id="mixed-rule-encoding-error">{wizard("unsupportedEncoding")}</FieldError>}
                       <FieldDescription id="mixed-rule-encoding-help">{wizard("encodingHint")}</FieldDescription>
                     </Field>
                   </CollapsibleContent>
@@ -1386,6 +1436,11 @@ export function MixedRuleEditor({
                     )
                   }
                 >
+                  {unlocatedMappingError && !error && (
+                    <Alert variant="destructive">
+                      <AlertDescription>{wizard("unresolvedMapping")}</AlertDescription>
+                    </Alert>
+                  )}
                   {!selectedDefinition ? (
                     <Skeleton className="h-28 w-full" />
                   ) : (
@@ -1402,6 +1457,8 @@ export function MixedRuleEditor({
                         )
                       }
                       missing={submittedRowIDs ? missingMappingGroups(scopedConfiguredRows, scopedConstraints) : []}
+                      compileField={compileField?.branchID === visibleScope ? compileField : undefined}
+                      sampleIssues={sampleIssues.filter((issue) => issue.branchID === visibleScope)}
                       sources={sourceOptions}
                       sourceTypes={sourceTypes}
                       submittedRowIDs={submittedRowIDs}
@@ -1412,7 +1469,6 @@ export function MixedRuleEditor({
                           commitBranches(
                             branches.map((entry, index) => (index === selected ? { ...entry, fields: next } : entry)),
                           );
-                        setFieldError(false);
                       }}
                     />
                   )}
@@ -1442,36 +1498,6 @@ export function MixedRuleEditor({
                         </span>
                       )}
                     </div>
-                    {!!uncoveredBranches.length && (
-                      <p className="text-sm text-muted-foreground">
-                        {wizard("uncoveredBranches", {
-                          names: uncoveredBranches.map((entry) => entry.name).join(", "),
-                        })}
-                      </p>
-                    )}
-                    {unmappedIssues.length > 0 && (
-                      <Alert variant="destructive">
-                        <AlertDescription>
-                          {unmappedIssues.map((issue, index) => (
-                            <div key={`${issue.code}:${index}`}>
-                              {t("issue", { code: issue.code })}
-                              {issue.path &&
-                                ` · ${reviewFields?.find((field) => field.path === issue.path)?.name[locale] ?? issue.path}`}
-                            </div>
-                          ))}
-                          {!readOnly && (
-                            <Button
-                              variant="link"
-                              size="sm"
-                              className="h-auto px-0"
-                              onClick={() => editReviewedMapping(unmappedIssues[0]?.path)}
-                            >
-                              {wizard("editMapping")}
-                            </Button>
-                          )}
-                        </AlertDescription>
-                      </Alert>
-                    )}
                     <Tabs defaultValue="fields" className="min-w-0">
                       <TabsList variant="line" className="w-full justify-start border-b">
                         <TabsTrigger value="fields" className="flex-none">
@@ -1499,7 +1525,6 @@ export function MixedRuleEditor({
                                   const label = field?.enum?.find((entry) => String(entry.value) === value)?.name[
                                     locale
                                   ];
-                                  const issues = current.issues?.filter(({ path }) => path === row.target) ?? [];
                                   return (
                                     <TableRow key={row.target} className="align-top">
                                       <TableCell className="whitespace-normal break-words font-medium">
@@ -1524,21 +1549,6 @@ export function MixedRuleEditor({
                                             <Badge variant="outline">{wizard("defaultValue")}</Badge>
                                           )}
                                         </div>
-                                        {issues.map((issue) => (
-                                          <div key={issue.code} className="mt-1 text-xs text-destructive">
-                                            {t("issue", { code: issue.code })}
-                                          </div>
-                                        ))}
-                                        {!!issues.length && !readOnly && (
-                                          <Button
-                                            size="sm"
-                                            variant="link"
-                                            className="h-auto px-0 text-xs"
-                                            onClick={() => editReviewedMapping(row.target)}
-                                          >
-                                            {wizard("editMapping")}
-                                          </Button>
-                                        )}
                                       </TableCell>
                                     </TableRow>
                                   );
@@ -1628,23 +1638,9 @@ export function MixedRuleEditor({
             </Button>
           )}
           {step === 3 && !readOnly && (
-            <>
-              {!valid && (
-                <Button size="sm" variant="outline" disabled={busy} onClick={runValidation}>
-                  {wizard("validateOutput")}
-                </Button>
-              )}
-              <Button
-                size="sm"
-                disabled={!valid || !hasValidSample || uncoveredBranches.length > 0 || save.isPending}
-                onClick={() => {
-                  if (badSamples) setConfirm(true);
-                  else persist();
-                }}
-              >
-                {mapping && !copyRequested ? mt("save") : mt("create")}
-              </Button>
-            </>
+            <Button size="sm" disabled={!valid || save.isPending} onClick={persist}>
+              {mapping && !copyRequested ? mt("save") : mt("create")}
+            </Button>
           )}
         </div>
       </Card>
@@ -1657,17 +1653,6 @@ export function MixedRuleEditor({
           error={false}
           onCancel={() => setPendingType(undefined)}
           onConfirm={() => selectType(pendingType)}
-        />
-      )}
-      {confirm && (
-        <IngestConfirm
-          title={wizard("confirmSave")}
-          description={wizard("sampleImpact", { count: badSamples })}
-          action={mt("save")}
-          pending={save.isPending}
-          error={save.isError}
-          onCancel={() => setConfirm(false)}
-          onConfirm={persist}
         />
       )}
       {showRevisions && mapping && (

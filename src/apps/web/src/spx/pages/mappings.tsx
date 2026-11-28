@@ -8,6 +8,7 @@ import { notFound, useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { MoreHorizontalIcon } from "lucide-react";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
+import { toast } from "sonner";
 
 import { permissions } from "@/auth/permissions.gen";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -128,6 +129,7 @@ export function MappingsPage({ id }: { id?: string }) {
         const detailKey = [...mappingKey, "detail", saved.id];
         await client.cancelQueries({ queryKey: detailKey, exact: true });
         client.setQueryData(detailKey, saved);
+        toast.success(t("savedRule", { name: saved.name }));
         if (saved.id === id) router.push(mappingHref());
         else router.push("/ingest/parsing-rules?" + new URLSearchParams({ q: saved.name }).toString());
         void client.invalidateQueries({ queryKey: mappingKey });

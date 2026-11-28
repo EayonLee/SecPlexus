@@ -10,6 +10,8 @@ import (
 	"golang.org/x/text/encoding/korean"
 	"golang.org/x/text/encoding/simplifiedchinese"
 	"golang.org/x/text/encoding/traditionalchinese"
+
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/validation"
 )
 
 // encodings 是支持的来源字符集。键是配置里写的名字，值是解码器。
@@ -37,7 +39,7 @@ func resolveEncoding(name string) (encoding.Encoding, error) {
 
 	decoded, ok := encodings[normalized]
 	if !ok {
-		return nil, fmt.Errorf("%w: unsupported source encoding %q", ErrInvalidRule, name)
+		return nil, fmt.Errorf("%w: %w", ErrInvalidRule, &validation.Issue{Field: "encoding", Code: "unsupported_encoding"})
 	}
 
 	return decoded, nil

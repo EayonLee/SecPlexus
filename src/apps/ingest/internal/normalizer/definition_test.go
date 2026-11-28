@@ -136,6 +136,13 @@ func TestV1BuiltInClassesEnforceRequiredContext(t *testing.T) {
 		class int
 		body  string
 	}{
+		{4002, `{"http_request.http_method":"GET"}`},
+		{4002, `{"http_request.http_method":"CUSTOM","http_response.code":204}`},
+		{4002, `{"http_response.code":204}`},
+		{4003, `{"src_endpoint.ip":"192.0.2.1","answers":[{"rdata":"example.net","type":"CNAME","ttl":0},{"rdata":"192.0.2.9","type":"A","ttl":30}]}`},
+		{2002, `{"finding_info.uid":"finding-03","vulnerabilities":[{"advisory":{"uid":"vendor-1"},"affected_packages":[{"name":"pkg","version":"1.0"}]},{"cwe":{"uid":"CWE-79"}}]}`},
+		{6003, `{"api.operation":"List","actor.app_uid":"svc","src_endpoint.ip":"192.0.2.1"}`},
+		{1001, `{"device.type_id":1,"device.ip":"192.0.2.1","actor.process.pid":12,"file.name":"a","file.type_id":1}`},
 		{4002, `{"http_request.url.path":"/health","activity_id":3}`},
 		{4003, `{"query.hostname":"example.net","src_endpoint.ip":"192.0.2.10"}`},
 		{1007, `{"device.hostname":"example-host","device.type_id":1,"actor.user.name":"svc","process.pid":47}`},
@@ -174,6 +181,14 @@ func TestV1BuiltInClassesEnforceRequiredContext(t *testing.T) {
 			good, err := engine.Apply([]byte(tc.body), time.Unix(0, 0))
 			if err != nil || fmt.Sprint(good.Fields["class_uid"]) != fmt.Sprint(tc.class) || len(good.Issues) != 0 {
 				t.Fatalf("valid sample: %+v %v", good, err)
+			}
+			if method := constants["http_request.http_method"]; method != nil {
+				if method == "GET" && fmt.Sprint(good.Fields["activity_id"]) != "3" {
+					t.Fatalf("method classification: %v", good.Fields)
+				}
+				if method == "CUSTOM" && (fmt.Sprint(good.Fields["activity_id"]) != "99" || good.Fields["activity_name"] != "CUSTOM") {
+					t.Fatalf("extension method: %v", good.Fields)
+				}
 			}
 			if strings.Contains(fmt.Sprint(good.Fields), "never forwarded") {
 				t.Fatalf("unlisted object attribute was retained: %v", good.Fields)

@@ -5,7 +5,6 @@ import { useEffect, useRef } from "react";
 import { InfoIcon } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Combobox,
@@ -20,6 +19,7 @@ import {
 } from "@/components/ui/combobox";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { CatalogField } from "@/spx/api/ingest/event-schema";
+import { ValueTypeBadge } from "@/spx/components/value-type-badge";
 
 import { mappingFieldType } from "./rule-catalog";
 
@@ -139,9 +139,7 @@ export function RuleFieldPicker({
                         <span className="grid w-full min-w-0 grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto] items-center gap-2">
                           <span className="truncate">{field.name[locale]}</span>
                           <code className="text-muted-foreground truncate text-xs">{field.path}</code>
-                          <Badge variant="secondary" className="value-type-badge" data-value-type={type.kind}>
-                            {type.label}
-                          </Badge>
+                          <ValueTypeBadge kind={type.kind} label={type.label} />
                         </span>
                       </ComboboxItem>
                     );
@@ -161,9 +159,10 @@ export function RuleFieldPicker({
           </PopoverTrigger>
           <PopoverContent align="end" className="flex max-h-80 flex-col gap-2 overflow-auto text-sm">
             <strong>{selected.name[locale]}</strong>
-            <code className="break-all text-xs">
-              {selected.path} · {selected.logical_type}
-            </code>
+            <div className="flex flex-wrap items-center gap-2">
+              <code className="break-all text-xs">{selected.path}</code>
+              <ValueTypeBadge kind={mappingFieldType(selected).kind} label={selected.logical_type} />
+            </div>
             <p className="text-muted-foreground">{selected.description[locale]}</p>
             <p className="text-muted-foreground">{mt(selected.array ? "fieldArray" : "fieldScalar")}</p>
             <ul className="grid gap-2">

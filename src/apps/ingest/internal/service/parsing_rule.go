@@ -4,6 +4,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -88,27 +89,40 @@ func verifyRuleWrite(ctx context.Context, params repository.CreateMappingParams,
 	if err != nil {
 		return nil, err
 	}
-	if len(samples) > 0 || len(required) > 0 {
-		if err := validation.CheckSamples(samples); err != nil {
-			return nil, err
-		}
+	if len(samples) == 0 && len(required) == 0 {
+		return current.Verification, nil
+	}
+	if err := validation.CheckSamples(samples); err != nil {
+		return nil, err
+	}
+	verified, err := VerifyRuleSamples(ctx, input.Entry{Mapping: engine, Vendor: vendor, Product: product}, samples, required, nil)
+	if err != nil {
+		return nil, err
 	}
 	if len(required) == 0 {
 		return current.Verification, nil
 	}
+	verified.Digest, err = normalizer.ExecutionDigest(definition, vendor, product)
+	return &verified, err
+}
 
-	digest, err := normalizer.ExecutionDigest(definition, vendor, product)
-	if err != nil {
-		return nil, err
-	}
-	source := input.Entry{Mapping: engine, Vendor: vendor, Product: product}
-	verified := validation.RuleVerification{Digest: digest, VerifiedAt: time.Now().UTC(), SampleCount: len(samples)}
-	for _, sample := range samples {
+// VerifyRuleSamples 使用实际解析链路逐条验证，预览和保存共用样本通过及分支覆盖条件。
+// 预览调用方可接收每条样本的诊断。保存只保留验证摘要。
+func VerifyRuleSamples(ctx context.Context, source input.Entry, samples, required []string, observe func(int, pipeline.Event, map[string]any, error)) (validation.RuleVerification, error) {
+	verified := validation.RuleVerification{VerifiedAt: time.Now().UTC(), SampleCount: len(samples)}
+	var firstInvalid *validation.Issue
+	for index, sample := range samples {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return verified, err
 		}
-		event, _, err := pipeline.PreviewSource(source, sample, verified.VerifiedAt)
+		event, fields, err := pipeline.PreviewSource(source, sample, verified.VerifiedAt)
+		if observe != nil {
+			observe(index, event, fields, err)
+		}
 		if err != nil || event.Outcome.Status != pipeline.StatusOK {
+			if firstInvalid == nil {
+				firstInvalid = &validation.Issue{Field: validation.Field(fmt.Sprintf("samples.%d", index)), Code: "sample_not_verified"}
+			}
 			continue
 		}
 		verified.Passed++
@@ -116,13 +130,19 @@ func verifyRuleWrite(ctx context.Context, params repository.CreateMappingParams,
 			verified.CoveredBranches = append(verified.CoveredBranches, event.BranchID)
 		}
 	}
+	if !source.Mapping.Classifies() {
+		return verified, &validation.Issue{Field: "class_uid", Code: "required"}
+	}
+	if firstInvalid != nil {
+		return verified, firstInvalid
+	}
 	for _, branch := range required {
 		if !slices.Contains(verified.CoveredBranches, branch) {
-			return nil, &validation.Issue{Field: "samples", Code: "insufficient_coverage"}
+			return verified, &validation.Issue{Field: "samples", Code: "insufficient_coverage"}
 		}
 	}
 	slices.Sort(verified.CoveredBranches)
-	return &verified, nil
+	return verified, nil
 }
 
 // RuleBranchesToVerify 确定当前来源条件下需要重新试算的分支。

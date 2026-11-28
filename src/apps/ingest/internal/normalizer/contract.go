@@ -56,10 +56,25 @@ func (e *Compiled) bindContract() error {
 	e.usesCatalog = true
 	e.classUID = class.UID
 	e.constraints = class.Constraints
+	e.profileRoots = class.ProfileRoots
+	if method := fields["http_request.http_method"]; method != nil {
+		e.httpMethods = make(map[string]int)
+		normalize := strings.NewReplacer("-", "", " ", "")
+		codes := make(map[string]int, len(fields["activity_id"].Enum))
+		for _, activity := range fields["activity_id"].Enum {
+			codes[strings.ToUpper(normalize.Replace(activity.Name.En))] = activity.Value
+		}
+		for _, name := range method.StringEnum {
+			if code, ok := codes[normalize.Replace(name)]; ok {
+				e.httpMethods[name] = code
+			}
+		}
+	}
 	return nil
 }
 
-func incompleteClass(fields map[string]any, constraints []events.Constraint) string {
+func missingClassFields(fields map[string]any, constraints []events.Constraint) []string {
+	var missing []string
 	for _, check := range constraints {
 		if check.When != "" && !hasEventValue(eventValue(fields, check.When)) {
 			continue
@@ -71,18 +86,18 @@ func incompleteClass(fields map[string]any, constraints []events.Constraint) str
 			}
 		}
 		if count == 0 || (check.Mode == "just_one" && count != 1) {
-			return strings.Join(check.Paths, "|")
+			missing = append(missing, strings.Join(check.Paths, "|"))
 		}
 	}
 	for _, pair := range [][2]string{{"severity_id", "severity"}, {"activity_id", "activity_name"}, {"status_id", "status"}} {
 		if code, _ := integralValue(fields[pair[0]]); code == 99 {
 			text, _ := fields[pair[1]].(string)
 			if strings.TrimSpace(text) == "" {
-				return pair[1]
+				missing = append(missing, pair[1])
 			}
 		}
 	}
-	return ""
+	return missing
 }
 
 func eventValue(fields map[string]any, path string) any {
@@ -141,6 +156,9 @@ func convertField(field events.Field, value any) (any, bool) {
 		if !ok {
 			return nil, false
 		}
+		if len(field.StringEnum) != 0 && !slices.Contains(field.StringEnum, raw) {
+			return nil, false
+		}
 		if field.LogicalType == "ip_t" {
 			addr, err := netip.ParseAddr(raw)
 			if err != nil || addr.Zone() != "" {
@@ -154,19 +172,26 @@ func convertField(field events.Field, value any) (any, bool) {
 		return boolean, ok
 	case "object":
 		object, ok := value.(map[string]any)
-		if !ok || len(field.ObjectFields) == 0 {
+		if !ok || len(field.Members) == 0 {
 			return nil, false
 		}
-		checked := make(map[string]any, len(field.ObjectFields))
-		for _, path := range field.ObjectFields {
-			if item, ok := eventValue(object, path).(string); ok && strings.TrimSpace(item) != "" && len(item) <= 4096 {
-				writePath(checked, strings.Split(path, "."), item)
+		checked := make(map[string]any, len(field.Members))
+		for name, member := range field.Members {
+			raw, present := object[name]
+			if !present {
+				continue
 			}
-		}
-		for _, path := range field.RequiredOutput {
-			if !hasEventValue(eventValue(checked, path)) {
+			converted, valid := convertField(member, raw)
+			if !valid || !hasEventValue(converted) {
 				return nil, false
 			}
+			if value, ok := converted.(string); ok && len(value) > 4096 {
+				return nil, false
+			}
+			checked[name] = converted
+		}
+		if len(checked) == 0 || len(missingClassFields(checked, field.MemberConstraints)) != 0 {
+			return nil, false
 		}
 		return checked, true
 	case "integer":

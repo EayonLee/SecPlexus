@@ -68,6 +68,7 @@ export type ExtractionValueType = z.infer<typeof zExtractionValueType>;
 const zExtractionResult = z.object({
   compiled: z.boolean(),
   compile_error: z.string().optional(),
+  compile_issue: zSampleResult.shape.compile_issue,
   previews: z
     .array(
       z.object({
@@ -83,7 +84,7 @@ const zExtractionResult = z.object({
 });
 
 export function extractMapping(
-  settings: { parse: unknown; processors?: unknown },
+  settings: { parse: unknown; processors?: unknown; encoding?: string },
   samples: string[],
   signal: AbortSignal,
 ) {

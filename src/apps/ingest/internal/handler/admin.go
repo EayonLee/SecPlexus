@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -240,8 +239,9 @@ type samplePreview struct {
 	PartitionKey    string             `json:"partition_key"`
 }
 
-// sampleResponse 是样本验证结果：总数、命中数与失败明细。',
+// sampleResponse 区分规则编译成功、分支命中和整批样本通过验证。
 type sampleResponse struct {
+	Verified         bool              `json:"verified"`
 	CompileIssue     *normalizer.Issue `json:"compile_issue,omitempty"`
 	Compiled         bool              `json:"compiled"`
 	Total            int               `json:"total"`
@@ -252,10 +252,17 @@ type sampleResponse struct {
 	RequiredBranches []string          `json:"required_branches"`
 }
 
-// ValidateMapping 用真实样本试跑规则，返回命中率与失败原因。',
-//
-// 存在的意义：规则编译通过不代表能解析真实报文。让用户在保存前看到',
-// "这条样本解析不出来"，比保存后发现整条接入点都是 parse.outcome=error 好得多。',
+func sampleCompileError(err error, count int) sampleResponse {
+	response := sampleResponse{Total: count, CompileErr: err.Error(), RequiredBranches: []string{}}
+	var issue *validation.Issue
+	if errors.As(err, &issue) {
+		response.CompileErr = ""
+		response.CompileIssue = &normalizer.Issue{Path: string(issue.Field), Code: issue.Code}
+	}
+	return response
+}
+
+// ValidateMapping 返回每条样本的诊断，以及整批样本和待验证分支的验收结果。
 func (a *Admin) ValidateMapping(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, validation.MaxSampleRequestBytes)
 	var request sampleRequest
@@ -288,13 +295,7 @@ func (a *Admin) ValidateMapping(c *gin.Context) {
 
 	engine, err := normalizer.CompileDraft(request.Definition)
 	if err != nil {
-		response := sampleResponse{Total: len(request.Samples), CompileErr: err.Error(), RequiredBranches: []string{}}
-		var issue *validation.Issue
-		if errors.As(err, &issue) {
-			response.CompileErr = ""
-			response.CompileIssue = &normalizer.Issue{Path: string(issue.Field), Code: issue.Code}
-		}
-		result.Success(c.Writer, response)
+		result.Success(c.Writer, sampleCompileError(err, len(request.Samples)))
 
 		return
 	}
@@ -318,25 +319,14 @@ func (a *Admin) ValidateMapping(c *gin.Context) {
 		return
 	}
 	source := input.Entry{Mapping: engine, Vendor: request.Vendor, Product: request.Product}
-	preview := previewSamples(ctx, source, request.Samples)
-	preview.RequiredBranches = append(preview.RequiredBranches, required...)
-	result.Success(c.Writer, preview)
-}
-
-func previewSamples(ctx context.Context, source input.Entry, samples []string) sampleResponse {
-	response := sampleResponse{Compiled: true, Total: len(samples), RequiredBranches: []string{}}
-	received := time.Now().UTC()
-	for index, sample := range samples {
-		if ctx.Err() != nil {
-			break
-		}
-		preview, fields, applyErr := pipeline.PreviewSource(source, sample, received)
+	response := sampleResponse{Compiled: true, Total: len(request.Samples), RequiredBranches: append([]string{}, required...)}
+	_, err = service.VerifyRuleSamples(ctx, source, request.Samples, required, func(index int, preview pipeline.Event, fields map[string]any, applyErr error) {
 		if applyErr != nil {
 			response.Failures = append(response.Failures, sampleFailure{
 				Index: index, Reason: "Could not construct event preview",
 			})
 
-			continue
+			return
 		}
 
 		if preview.BranchID != "" || (!source.Mapping.Classifies() && preview.Outcome.Status != pipeline.StatusError) {
@@ -346,9 +336,14 @@ func previewSamples(ctx context.Context, source input.Entry, samples []string) s
 		item.AppliedDefaults = preview.AppliedDefaults
 		item.BranchID, item.CandidateClass, item.Status, item.Issues = preview.BranchID, preview.CandidateClass, preview.Outcome.Status, preview.Issues
 		response.Previews = append(response.Previews, item)
+	})
+	var issue *validation.Issue
+	if err != nil && !errors.As(err, &issue) {
+		writeMappingError(c, err)
+		return
 	}
-
-	return response
+	response.Verified = err == nil
+	result.Success(c.Writer, response)
 }
 
 // toModel 把仓储类型转成 HTTP 形状。

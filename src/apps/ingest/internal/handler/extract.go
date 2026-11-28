@@ -29,7 +29,7 @@ func (a *Admin) ExtractMapping(c *gin.Context) {
 	}
 	engine, err := normalizer.CompileExtraction(request.Extraction)
 	if err != nil {
-		result.Success(c.Writer, sampleResponse{Total: len(request.Samples), CompileErr: err.Error()})
+		result.Success(c.Writer, sampleCompileError(err, len(request.Samples)))
 		return
 	}
 	result.Success(c.Writer, extractSamples(c.Request.Context(), engine, request.Samples))

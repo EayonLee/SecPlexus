@@ -16,8 +16,8 @@ func TestNetworkActivityInheritsBaseFieldsAndClassEnums(t *testing.T) {
 	if !ok || class.Name.ZhCN != "网络活动" || catalog.OCSFVersion != "1.10.0" {
 		t.Fatalf("网络活动目录版本错误: %+v", class)
 	}
-	if class.Category.ZhCN != "网络类" || class.Category.En == class.Name.En {
-		t.Fatalf("network category and event names must be distinct: %+v", class.Category)
+	if class.Category.ZhCN != "网络活动" || class.Category.En != "Network Activity" {
+		t.Fatalf("network category must match OCSF: %+v", class.Category)
 	}
 	fields := make(map[string]events.Field)
 	for _, field := range class.Fields {

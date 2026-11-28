@@ -1,12 +1,12 @@
 "use client";
 
+import type { SampleIssue } from "./rule-verification";
 import { useState } from "react";
 
 import { PlusIcon, Trash2Icon } from "lucide-react";
-import { useLocale, useTranslations } from "next-intl";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { z } from "zod";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Combobox,
@@ -21,6 +21,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { CatalogField, EventClassDetails, EventField } from "@/spx/api/ingest/event-schema";
 import type { ExtractionValueType } from "@/spx/api/ingest/mappings";
+import { ValueTypeBadge } from "@/spx/components/value-type-badge";
 
 import type { MixedDefinition } from "./mixed-rule-model";
 import { mappingFieldType } from "./rule-catalog";
@@ -165,6 +166,7 @@ function typedValue(field: EventField, input: string): unknown {
   switch (field.json_type) {
     case "string":
       schema = field.logical_type === "ip_t" ? z.union([z.ipv4(), z.ipv6()]) : z.string();
+      if (field.string_enum) schema = z.enum(field.string_enum);
       if (!field.array) return schema.safeParse(input).data;
       break;
     case "boolean":
@@ -206,6 +208,16 @@ export function missingMappingGroups(rows: MappingRow[], constraints: EventClass
   });
 }
 
+export function mappingGroupFeedback(visibleTargets: string[], missing: EventClassDetails["constraints"]) {
+  const byTarget = new Map<string, { mode: "at_least_one" | "just_one"; targets: string[] }[]>();
+  for (const { mapping_paths, mode } of missing) {
+    const targets = visibleTargets.filter((target) => mapping_paths.includes(target));
+    const first = targets[0];
+    if (first) byTarget.set(first, [...(byTarget.get(first) ?? []), { mode, targets }]);
+  }
+  return byTarget;
+}
+
 export function mappingPresets(
   fields: EventField[],
   rows: MappingRow[],
@@ -227,18 +239,19 @@ export function mappingPresets(
       )
       .map((field) => field.path),
   );
+  const alternatives = new Set<string>();
   for (const group of constraints) {
-    if (group.when && !rows.some((row) => row.target === group.when || row.target.startsWith(`${group.when}.`)))
-      continue;
-    for (const path of group.paths) {
-      const candidates = group.mapping_paths.filter(
-        (target) => assignable.has(target) && (target === path || target.startsWith(`${path}.`)),
-      );
-      const visible = recommendations.find((target) => candidates.includes(target)) ?? candidates[0];
-      if (visible) core.add(visible);
+    if (group.when && !rows.some((row) => row.target === group.when || row.target.startsWith(`${group.when}.`))) continue;
+    const candidates = group.mapping_paths.filter((path) => assignable.has(path));
+    if (candidates.length === 1) {
+      core.add(candidates[0]);
+    } else {
+      const selected = rows.find((row) => candidates.includes(row.target));
+      const preferred = selected?.target ?? recommendations.find((target) => candidates.includes(target)) ?? candidates[0];
+      if (preferred) alternatives.add(preferred);
     }
   }
-  return { core, recommended: recommendations.filter((path) => assignable.has(path) && !core.has(path)) };
+  return { core, recommended: [...new Set([...alternatives, ...recommendations])].filter((path) => assignable.has(path) && !core.has(path)) };
 }
 
 export function RuleMappingRows({
@@ -249,6 +262,8 @@ export function RuleMappingRows({
   dismissed = [],
   onDismiss,
   missing = [],
+  sampleIssues = [],
+  compileField,
   sources,
   sourceTypes,
   readOnly,
@@ -262,6 +277,8 @@ export function RuleMappingRows({
   dismissed?: string[];
   onDismiss: (target: string) => void;
   missing?: EventClassDetails["constraints"];
+  compileField?: { target: string; code: string };
+  sampleIssues?: (SampleIssue & { number: number })[];
   sources: string[];
   sourceTypes: ReadonlyMap<string, ExtractionValueType>;
   readOnly: boolean;
@@ -272,9 +289,19 @@ export function RuleMappingRows({
   const mt = useTranslations("Mappings");
   const common = useTranslations("Ingest");
   const locale = useLocale();
-  const [adding, setAdding] = useState(false);
+  const format = useFormatter();
+  const mixed = useTranslations("MixedRule");
+  const pending = rows.find((row) => !row.target);
+  const pendingError = pending && submittedRowIDs?.has(pending.id) ? "mapping-target-error" : undefined;
   const duplicateTargets = duplicateMappingTargets(rows);
   const presetPaths = [...presets.core, ...presets.recommended.filter((path) => !dismissed.includes(path))];
+  for (const group of missing) {
+    if (!group.mapping_paths.some((path) => presetPaths.includes(path) || rows.some((row) => row.target === path))) {
+      const actionable = group.mapping_paths.find((path) => fields.some((field) => field.path === path && field.owner === "mapping"));
+      if (actionable) presetPaths.push(actionable);
+    }
+  }
+  if (compileField && !presetPaths.includes(compileField.target)) presetPaths.push(compileField.target);
   const displayed = [
     ...presetPaths.flatMap((target) =>
       fields.some((field) => field.path === target)
@@ -289,17 +316,18 @@ export function RuleMappingRows({
           ]
         : [],
     ),
-    ...rows.filter((row) => !presetPaths.includes(row.target)),
+    ...rows.filter((row) => row.target && !presetPaths.includes(row.target)),
   ];
   const available = fields.filter(
     (field) =>
       !displayed.some((row) => row.target === field.path) &&
       !displayed.some((row) => row.target.startsWith(field.path + ".") || field.path.startsWith(row.target + ".")),
   );
+  const groupFeedback = mappingGroupFeedback(displayed.map((row) => row.target), missing);
   const columns = "@min-[40rem]/mappings:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)_minmax(7rem,.63fr)_3.5rem]";
   return (
     <div className="@container/mappings flex min-w-0 flex-col gap-3">
-      {(displayed.length > 0 || adding) && (
+      {(displayed.length > 0 || pending) && (
         <div className="divide-y rounded-md border">
           <div
             className={`text-muted-foreground hidden gap-3 px-3 py-2 text-xs font-medium @min-[40rem]/mappings:grid ${columns}`}
@@ -332,13 +360,24 @@ export function RuleMappingRows({
                   item.id !== row.id && item.source.trim() === source && !["time", "severity_id"].includes(item.target),
               );
             const badDefault = !!field && hasDefault && typedValue(field, row.fallback ?? "") === undefined;
-            const badMapping = duplicateTargets.has(row.target) || (checked && configured && !source && !hasDefault);
-            const badSource =
-              !readOnly &&
-              (collision || badMapping || missing.some((group) => group.mapping_paths.includes(row.target)));
-            const failedGroup = missing.find((group) => group.mapping_paths.includes(row.target));
+            const groups = groupFeedback.get(row.target) ?? [];
+            const runtimeIssues = sampleIssues.filter((issue) => issue.target === row.target);
+            let sourceMessage: string | undefined;
+            if (compileField?.target === row.target) {
+              const label = field?.name[locale] ?? row.target;
+              sourceMessage = t(compileField.code === "incompatible_shared_field" ? "incompatibleShared" : "requiredMapping", { field: label });
+            } else if (checked && !field) sourceMessage = t("unavailableTarget");
+            else if (duplicateTargets.has(row.target)) sourceMessage = t("duplicateTarget");
+            else if (collision) sourceMessage = t("duplicateSource");
+            else if (checked && configured && !source && !hasDefault) sourceMessage = t("sourceOrDefault");
+            const badSource = !readOnly && (!!sourceMessage || groups.length > 0 || runtimeIssues.length > 0);
             const sourceError = badSource ? `mapping-source-error-${index}` : undefined;
             const defaultError = badDefault ? `mapping-default-error-${index}` : undefined;
+            const invalidConversion =
+              checked && field && source && !badDefault &&
+              (row.target === "time" || (field.enum && row.conversion.trim())) &&
+              !sharedMapping([row], [field]);
+            const conversionError = invalidConversion ? `mapping-conversion-error-${index}` : undefined;
             const change = (patch: Partial<MappingRow>) => {
               const next = { ...row, ...patch };
               const emptyPreset = presetPaths.includes(row.target) && !next.source.trim() && !next.fallback;
@@ -362,13 +401,7 @@ export function RuleMappingRows({
                     {row.target}
                   </code>
                   {targetType && (
-                    <Badge
-                      variant="secondary"
-                      className="value-type-badge justify-self-end"
-                      data-value-type={targetType.kind}
-                    >
-                      {targetType.label}
-                    </Badge>
+                    <ValueTypeBadge kind={targetType.kind} label={targetType.label} className="justify-self-end" />
                   )}
                 </div>
                 <Field className="min-w-0 gap-1.5" data-invalid={badSource} title={row.source || undefined}>
@@ -393,52 +426,45 @@ export function RuleMappingRows({
                       showClear={!readOnly}
                     >
                       {sourceType && (
-                        <Badge
-                          variant="secondary"
-                          className="value-type-badge pointer-events-none ml-1 shrink-0"
-                          data-value-type={sourceType}
-                        >
-                          {sourceType}
-                        </Badge>
+                        <ValueTypeBadge kind={sourceType} className="pointer-events-none ml-1" />
                       )}
                     </ComboboxInput>
                     <ComboboxContent>
                       <ComboboxEmpty>{mt("noFields")}</ComboboxEmpty>
                       <ComboboxList>
-                        {(source: string) => (
-                          <ComboboxItem
-                            key={source}
-                            value={source}
-                            aria-label={sourceTypes.has(source) ? `${source} ${sourceTypes.get(source)}` : source}
-                          >
-                            <span className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
-                              <code className="truncate">{source}</code>
-                              {sourceTypes.get(source) && (
-                                <Badge
-                                  variant="secondary"
-                                  className="value-type-badge"
-                                  data-value-type={sourceTypes.get(source)}
-                                >
-                                  {sourceTypes.get(source)}
-                                </Badge>
-                              )}
-                            </span>
-                          </ComboboxItem>
-                        )}
+                        {(source: string) => {
+                          const kind = sourceTypes.get(source);
+                          return (
+                            <ComboboxItem key={source} value={source} aria-label={kind ? `${source} ${kind}` : source}>
+                              <span className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
+                                <code className="truncate">{source}</code>
+                                {kind && <ValueTypeBadge kind={kind} />}
+                              </span>
+                            </ComboboxItem>
+                          );
+                        }}
                       </ComboboxList>
                     </ComboboxContent>
                   </Combobox>
                   {sourceError && (
                     <FieldError id={sourceError}>
-                      {t(
-                        collision
-                          ? "duplicateSource"
-                          : badMapping
-                            ? "sourceOrDefault"
-                            : failedGroup
-                              ? "requiredGroup"
-                              : "chooseSource",
-                      )}
+                      {sourceMessage}
+                      {runtimeIssues.map(({ index: sample, number, code }) => {
+                        let problem = mixed("issue", { code });
+                        if (code === "invalid_value" && field?.integer_range) problem = t("integerRange", field.integer_range);
+                        else if (code === "invalid_value" && targetType) problem = t("invalidMappedType", { type: targetType.label });
+                        return <p key={`${sample}:${code}`}>{t("sampleProblem", { number, problem })}</p>;
+                      })}
+                      {groups.map(({ mode, targets }) => (
+                        <p key={targets.join("|") + mode}>
+                          {t(mode === "just_one" ? "mapExactlyOne" : "mapOneOf", {
+                            fields: format.list(
+                              targets.map((path) => fields.find((item) => item.path === path)?.name[locale] ?? path),
+                              { type: "disjunction" },
+                            ),
+                          })}
+                        </p>
+                      ))}
                     </FieldError>
                   )}
                   {!sourceError && typeMismatch && !readOnly && (
@@ -450,18 +476,25 @@ export function RuleMappingRows({
                     source &&
                     (!readOnly || row.conversion || row.location) &&
                     (row.target === "time" || field.enum) && (
-                      <details open={row.target === "time" && !row.conversion}>
+                      <details open={!!conversionError || (row.target === "time" && !row.conversion)}>
                         <summary className="cursor-pointer text-xs text-muted-foreground">
                           {t(row.target === "time" ? "timeFormat" : "convertValues")}
                         </summary>
                         <div className="mt-2 grid gap-2">
                           <Input
                             aria-label={t(row.target === "time" ? "timeFormat" : "convertValues")}
+                            aria-invalid={!!conversionError}
+                            aria-describedby={conversionError}
                             value={row.conversion}
                             readOnly={readOnly}
                             placeholder={row.target === "time" ? "unix_auto" : "info=1, high=4"}
                             onChange={(event) => change({ conversion: event.target.value })}
                           />
+                          {conversionError && (
+                            <FieldError id={conversionError}>
+                              {t(row.target === "time" ? "enterTimeFormat" : "checkValueMap")}
+                            </FieldError>
+                          )}
                           {row.target === "time" && (
                             <Input
                               aria-label={t("timeZone")}
@@ -505,7 +538,7 @@ export function RuleMappingRows({
               </div>
             );
           })}
-          {adding && (
+          {pending && (
             <fieldset
               className={`grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,.72fr)_auto] items-start gap-3 px-3 py-2.5 ${columns}`}
               aria-label={t("addMapping")}
@@ -517,16 +550,17 @@ export function RuleMappingRows({
                   label={t("chooseField")}
                   classes={classes}
                   focusOnMount
+                  errorID={pendingError}
                   onChange={(target) => {
                     if (!target) return;
-                    onChange([...rows, { ...newMappingRow(), target }]);
-                    setAdding(false);
+                    onChange(rows.map((row) => row.id === pending.id ? { ...row, target } : row));
                   }}
                 />
+                {pendingError && <FieldError id={pendingError}>{t("selectStandardField")}</FieldError>}
               </div>
               <Input aria-label={mt("sourceField")} disabled />
               <Input aria-label={t("defaultValue")} disabled />
-              <Button size="sm" variant="ghost" className="justify-self-start px-1" onClick={() => setAdding(false)}>
+              <Button size="sm" variant="ghost" className="justify-self-start px-1" onClick={() => onChange(rows.filter((row) => row.id !== pending.id))}>
                 <Trash2Icon data-icon="inline-start" />
                 {common("delete")}
               </Button>
@@ -539,8 +573,8 @@ export function RuleMappingRows({
           <Button
             variant="outline"
             size="sm"
-            disabled={adding || available.length === 0}
-            onClick={() => setAdding(true)}
+            disabled={!!pending || available.length === 0}
+            onClick={() => onChange([...rows, newMappingRow()])}
           >
             <PlusIcon data-icon="inline-start" />
             {t("addMapping")}
@@ -573,6 +607,7 @@ function MappingDefault({
     ? (field?.enum
         ?.filter((item) => field.path !== "severity_id" || item.value !== 99)
         .map((item) => ({ value: String(item.value), label: item.name[locale] })) ??
+      field?.string_enum?.map((value) => ({ value, label: value })) ??
       (field?.json_type === "boolean"
         ? [
             { value: "true", label: "true" },

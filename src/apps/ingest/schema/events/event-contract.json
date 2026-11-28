@@ -10,7 +10,7 @@
     "system": {"zh-CN": "系统活动"},
     "findings": {"zh-CN": "安全发现"},
     "iam": {"zh-CN": "身份与访问管理"},
-    "network": {"en": "Network Events", "zh-CN": "网络类"},
+    "network": {"zh-CN": "网络活动"},
     "discovery": {"zh-CN": "发现"},
     "application": {"zh-CN": "应用活动"},
     "remediation": {"zh-CN": "修复"},
@@ -24,7 +24,7 @@
       "fields": {
         "activity_id": {
           "name": "活动类型 ID",
-          "description": "表示基础事件的活动类型。使用其他编码时可附上来源活动名称。",
+          "description": "基础事件的活动编码。使用“其他”时填写来源活动名称。",
           "condition": {
             "en": "Provide activity_name when the code is 99.",
             "zh-CN": "当编码为 99 时，提供 activity_name。"
@@ -64,8 +64,7 @@
           }
         }
       },
-      "class": "base_event",
-      "constraints": []
+      "class": "base_event"
     },
     {
       "name": "认证活动",
@@ -76,6 +75,10 @@
       },
       "recommended_mapping_paths": ["user.name", "user.uid", "service.name", "dst_endpoint.hostname", "dst_endpoint.ip", "src_endpoint.ip", "logon_type_id"],
       "fields": {
+        "user.account.name": {},
+        "user.account.uid": {},
+        "service.uid": {},
+        "session.uid": {},
         "logon_type_id": {},
         "auth_protocol_id": {},
         "is_mfa": {},
@@ -271,28 +274,16 @@
           }
         }
       },
-      "class": "authentication",
-      "constraints": [
-        {
-          "paths": [
-            "user"
-          ],
-          "mode": "at_least_one"
-        },
-        {
-          "paths": [
-            "service",
-            "dst_endpoint"
-          ],
-          "mode": "at_least_one"
-        }
-      ]
+      "class": "authentication"
     },
     {
       "name": "网络活动",
       "description": "描述网络连接的建立、关闭、监听及流量观测。",
-      "recommended_mapping_paths": ["src_endpoint.ip", "dst_endpoint.ip", "src_endpoint.hostname", "dst_endpoint.hostname", "src_endpoint.port", "dst_endpoint.port", "connection_info.protocol_name"],
+      "recommended_mapping_paths": ["src_endpoint.ip", "dst_endpoint.ip", "src_endpoint.hostname", "dst_endpoint.hostname", "src_endpoint.port", "dst_endpoint.port", "connection_info.protocol_name", "traffic.bytes_in", "traffic.bytes_out"],
       "fields": {
+        "traffic.bytes_in": {"unit": "bytes"},
+        "traffic.bytes_out": {"unit": "bytes"},
+        "connection_info.uid": {},
         "connection_info.direction_id": {},
         "activity_id": {
           "name": "活动类型 ID",
@@ -395,20 +386,20 @@
           "owner": "platform"
         },
         "cumulative_traffic.bytes_in": {
-          "name": "累计入站字节数",
-          "description": "累计接收的字节数。"
+          "name": "累计目的到源字节数",
+          "description": "连接开始以来从目的端点发往源端点的网络层字节数。"
         },
         "cumulative_traffic.bytes_out": {
-          "name": "累计出站字节数",
-          "description": "累计发送的字节数。"
+          "name": "累计源到目的字节数",
+          "description": "连接开始以来从源端点发往目的端点的网络层字节数。"
         },
         "cumulative_traffic.packets_in": {
-          "name": "累计入站包数",
-          "description": "累计接收的网络包数。"
+          "name": "累计目的到源包数",
+          "description": "连接开始以来从目的端点发往源端点的网络包数。"
         },
         "cumulative_traffic.packets_out": {
-          "name": "累计出站包数",
-          "description": "累计发送的网络包数。"
+          "name": "累计源到目的包数",
+          "description": "连接开始以来从源端点发往目的端点的网络包数。"
         },
         "action_id": {
           "name": "安全控制动作",
@@ -524,28 +515,23 @@
           }
         }
       },
-      "class": "network_activity",
-      "constraints": [
-        {
-          "paths": [
-            "src_endpoint",
-            "dst_endpoint"
-          ],
-          "mode": "at_least_one"
-        }
-      ]
+      "class": "network_activity"
     },
     {
       "name": "HTTP 活动",
       "description": "记录 HTTP 请求和响应",
-      "recommended_mapping_paths": ["http_request.url.path", "http_response.code", "http_request.url.hostname", "src_endpoint.ip", "http_request.user_agent"],
+      "recommended_mapping_paths": ["http_request.url.path", "http_response.code", "http_request.url.hostname", "src_endpoint.ip", "http_request.user_agent", "http_request.http_method"],
       "fields": {
+        "http_request.http_method": {},
+        "http_request.body_length": {"unit": "bytes"},
+        "http_response.body_length": {"unit": "bytes"},
+        "connection_info.uid": {},
         "http_request.url.url_string": {},
         "http_request.user_agent": {},
         "http_request.version": {},
         "activity_id": {
           "name": "HTTP 方法",
-          "description": "事件中发生的 HTTP 操作",
+          "description": "与 HTTP 方法对应的活动编码。",
           "preferred_enum_values": [3, 6, 7, 9, 2, 4, 5, 1, 8]
         },
         "src_endpoint.ip": {},
@@ -554,27 +540,6 @@
         "http_request.url.hostname": {},
         "http_response.code": {}
       },
-      "constraints": [
-        {
-          "paths": [
-            "http_request",
-            "http_response"
-          ],
-          "mode": "at_least_one"
-        },
-        {
-          "paths": [
-            "http_response.code"
-          ],
-          "mode": "at_least_one",
-          "when": "http_response"
-        },
-        {
-          "paths": ["http_request.url.path", "http_request.url.url_string"],
-          "mode": "at_least_one",
-          "when": "http_request.url"
-        }
-      ],
       "enum_labels": {
         "activity_id": {
           "0": {
@@ -838,13 +803,15 @@
     {
       "name": "DNS 活动",
       "description": "记录 DNS 查询和响应",
-      "recommended_mapping_paths": ["src_endpoint.ip", "dst_endpoint.ip", "query.hostname", "query.type", "rcode_id"],
+      "recommended_mapping_paths": ["src_endpoint.ip", "dst_endpoint.ip", "query.hostname", "query.type", "rcode_id", "answers"],
       "fields": {
+        "answers": {"object_fields": ["rdata", "type", "ttl"]},
+        "connection_info.uid": {},
         "rcode_id": {},
         "opcode_id": {},
         "activity_id": {
           "name": "活动类型 ID",
-          "description": "表示基础事件的活动类型。使用其他编码时可附上来源活动名称。",
+          "description": "区分 DNS 查询、响应和流量观测。",
           "condition": {
             "en": "Provide activity_name when the code is 99.",
             "zh-CN": "当编码为 99 时，提供 activity_name。"
@@ -856,36 +823,25 @@
         "query.type": {},
         "rcode": {}
       },
-      "constraints": [
-        {
-          "paths": [
-            "src_endpoint",
-            "dst_endpoint"
-          ],
-          "mode": "at_least_one"
-        },
-        {
-          "paths": [
-            "query.hostname"
-          ],
-          "mode": "at_least_one",
-          "when": "query"
-        }
-      ],
       "enum_labels": {},
       "class": "dns_activity"
     },
     {
       "name": "进程活动",
       "description": "记录进程启动、结束和其他操作",
-      "recommended_mapping_paths": ["process.name", "process.cmd_line"],
+      "recommended_mapping_paths": ["process.name", "process.cmd_line", "process.uid", "process.parent_process.uid"],
       "fields": {
+        "actor.process.pid": {},
+        "actor.process.uid": {},
+        "device.ip": {},
+        "process.parent_process.uid": {},
+        "process.file.hashes": {"object_fields": ["algorithm_id", "value"]},
         "process.cpid": {},
         "process.cmd_line": {},
         "process.parent_process.pid": {},
         "activity_id": {
           "name": "活动类型 ID",
-          "description": "表示基础事件的活动类型。使用其他编码时可附上来源活动名称。",
+          "description": "标识进程启动、终止、打开或注入等操作。",
           "condition": {
             "en": "Provide activity_name when the code is 99.",
             "zh-CN": "当编码为 99 时，提供 activity_name。"
@@ -903,57 +859,21 @@
         "process.file.name": {},
         "process.file.type_id": {}
       },
-      "constraints": [
-        {
-          "paths": [
-            "device.hostname",
-            "device.uid"
-          ],
-          "mode": "at_least_one"
-        },
-        {
-          "paths": [
-            "device.type_id"
-          ],
-          "mode": "at_least_one"
-        },
-        {
-          "paths": [
-            "actor.user.name",
-            "actor.user.uid"
-          ],
-          "mode": "at_least_one"
-        },
-        {
-          "paths": [
-            "process.pid",
-            "process.uid",
-            "process.cpid"
-          ],
-          "mode": "at_least_one"
-        },
-        {
-          "paths": ["process.file.name"],
-          "mode": "at_least_one",
-          "when": "process.file"
-        },
-        {
-          "paths": ["process.file.type_id"],
-          "mode": "at_least_one",
-          "when": "process.file"
-        }
-      ],
       "enum_labels": {},
       "class": "process_activity"
     },
     {
       "name": "文件系统活动",
       "description": "记录文件创建、读取和修改等操作",
-      "recommended_mapping_paths": ["file.path", "file.size"],
+      "recommended_mapping_paths": ["file.path", "actor.user.name", "actor.process.uid", "device.hostname"],
       "fields": {
+        "actor.process.pid": {},
+        "actor.process.uid": {},
+        "device.ip": {},
+        "file.hashes": {"object_fields": ["algorithm_id", "value"]},
         "activity_id": {
           "name": "活动类型 ID",
-          "description": "表示基础事件的活动类型。使用其他编码时可附上来源活动名称。",
+          "description": "标识文件创建、读取、修改、删除等文件系统操作。",
           "condition": {
             "en": "Provide activity_name when the code is 99.",
             "zh-CN": "当编码为 99 时，提供 activity_name。"
@@ -971,40 +891,6 @@
           "unit": "B"
         }
       },
-      "constraints": [
-        {
-          "paths": [
-            "device.hostname",
-            "device.uid"
-          ],
-          "mode": "at_least_one"
-        },
-        {
-          "paths": [
-            "device.type_id"
-          ],
-          "mode": "at_least_one"
-        },
-        {
-          "paths": [
-            "actor.user.name",
-            "actor.user.uid"
-          ],
-          "mode": "at_least_one"
-        },
-        {
-          "paths": [
-            "file.name"
-          ],
-          "mode": "at_least_one"
-        },
-        {
-          "paths": [
-            "file.type_id"
-          ],
-          "mode": "at_least_one"
-        }
-      ],
       "enum_labels": {},
       "class": "file_activity"
     },
@@ -1016,7 +902,7 @@
         "src_endpoint.ip": {},
         "activity_id": {
           "name": "活动类型 ID",
-          "description": "表示基础事件的活动类型。使用其他编码时可附上来源活动名称。",
+          "description": "标识账号创建、启用、改密等账号变更操作。",
           "condition": {
             "en": "Provide activity_name when the code is 99.",
             "zh-CN": "当编码为 99 时，提供 activity_name。"
@@ -1027,15 +913,6 @@
         "actor.user.name": {},
         "actor.user.uid": {}
       },
-      "constraints": [
-        {
-          "paths": [
-            "user.name",
-            "user.uid"
-          ],
-          "mode": "at_least_one"
-        }
-      ],
       "enum_labels": {},
       "class": "account_change"
     },
@@ -1044,6 +921,11 @@
       "description": "记录创建、更新、启用、禁用等用户管理操作",
       "recommended_mapping_paths": ["actor.user.name", "src_endpoint.ip"],
       "fields": {
+        "user.account.name": {},
+        "user.account.uid": {},
+        "privileges": {},
+        "updated_user.name": {},
+        "updated_user.uid": {},
         "src_endpoint.ip": {},
         "activity_id": {
           "name": "活动类型 ID",
@@ -1058,15 +940,6 @@
         "actor.user.name": {},
         "actor.user.uid": {}
       },
-      "constraints": [
-        {
-          "paths": [
-            "user.name",
-            "user.uid"
-          ],
-          "mode": "at_least_one"
-        }
-      ],
       "enum_labels": {
         "activity_id": {
           "7": {
@@ -1109,13 +982,20 @@
     {
       "name": "API 活动",
       "description": "记录 API 操作及调用结果",
-      "recommended_mapping_paths": ["api.service.name", "cloud.provider", "status_code"],
+      "recommended_mapping_paths": ["api.service.name", "cloud.provider", "status_code", "api.request.uid"],
       "fields": {
+        "actor.app_name": {},
+        "actor.app_uid": {},
+        "actor.invoked_by": {},
+        "api.request.uid": {},
+        "resources": {"object_fields": ["name", "uid", "type"]},
+        "cloud.account.uid": {},
+        "cloud.region": {},
         "src_endpoint.hostname": {},
         "dst_endpoint.ip": {},
         "activity_id": {
           "name": "活动类型 ID",
-          "description": "表示基础事件的活动类型。使用其他编码时可附上来源活动名称。",
+          "description": "标识 API 的创建、读取、更新、删除或列举操作。",
           "condition": {
             "en": "Provide activity_name when the code is 99.",
             "zh-CN": "当编码为 99 时，提供 activity_name。"
@@ -1129,48 +1009,23 @@
         "src_endpoint.ip": {},
         "cloud.provider": {}
       },
-      "constraints": [
-        {
-          "paths": [
-            "api.operation"
-          ],
-          "mode": "at_least_one"
-        },
-        {
-          "paths": [
-            "actor.user.name",
-            "actor.user.uid"
-          ],
-          "mode": "at_least_one"
-        },
-        {
-          "paths": [
-            "src_endpoint.ip",
-            "src_endpoint.hostname"
-          ],
-          "mode": "at_least_one"
-        },
-        {
-          "paths": [
-            "cloud.provider"
-          ],
-          "mode": "at_least_one",
-          "when": "cloud"
-        }
-      ],
       "enum_labels": {},
       "class": "api_activity"
     },
     {
       "name": "检测发现",
       "description": "记录安全产品的检测结果",
-      "recommended_mapping_paths": ["finding_info.title", "confidence_id", "is_alert"],
+      "recommended_mapping_paths": ["finding_info.title", "resources", "confidence_id"],
       "fields": {
+        "resources": {"object_fields": ["name", "uid", "type"]},
+        "finding_info.analytic.type_id": {},
+        "finding_info.analytic.name": {},
+        "finding_info.analytic.uid": {},
         "confidence_id": {},
         "is_alert": {},
         "activity_id": {
           "name": "活动类型 ID",
-          "description": "表示基础事件的活动类型。使用其他编码时可附上来源活动名称。",
+          "description": "标识检测发现的创建、更新或关闭。",
           "condition": {
             "en": "Provide activity_name when the code is 99.",
             "zh-CN": "当编码为 99 时，提供 activity_name。"
@@ -1188,26 +1043,19 @@
         "finding_info.title": {},
         "finding_info.desc": {}
       },
-      "constraints": [
-        {
-          "paths": [
-            "finding_info.uid"
-          ],
-          "mode": "at_least_one"
-        }
-      ],
       "enum_labels": {},
       "class": "detection_finding"
     },
     {
       "name": "漏洞发现",
       "description": "记录来源产品发现的漏洞",
-      "recommended_mapping_paths": ["finding_info.title", "confidence_id"],
+      "recommended_mapping_paths": ["finding_info.title", "resources"],
       "fields": {
+        "resources": {"object_fields": ["name", "uid", "type"]},
         "confidence_id": {},
         "activity_id": {
           "name": "活动类型 ID",
-          "description": "表示基础事件的活动类型。使用其他编码时可附上来源活动名称。",
+          "description": "标识漏洞发现的创建、更新或关闭。",
           "condition": {
             "en": "Provide activity_name when the code is 99.",
             "zh-CN": "当编码为 99 时，提供 activity_name。"
@@ -1225,30 +1073,9 @@
         "finding_info.title": {},
         "finding_info.desc": {},
         "vulnerabilities": {
-          "object_fields": [
-            "cve.uid",
-            "title",
-            "severity"
-          ],
-          "required_output": [
-            "cve.uid"
-          ]
+          "object_fields": ["cve.uid", "advisory.uid", "cwe.uid", "affected_packages.name", "affected_packages.version", "title", "severity"]
         }
       },
-      "constraints": [
-        {
-          "paths": [
-            "finding_info.uid"
-          ],
-          "mode": "at_least_one"
-        },
-        {
-          "paths": [
-            "vulnerabilities"
-          ],
-          "mode": "at_least_one"
-        }
-      ],
       "enum_labels": {},
       "class": "vulnerability_finding"
     }
@@ -1404,6 +1231,8 @@
     }
   },
   "fields": {
+    "metadata.original_event_uid": {"name": "来源事件 ID", "description": "来源系统为单条事件分配的唯一标识。"},
+    "metadata.event_code": {"name": "来源事件代码", "description": "来源产品定义的事件代码，例如 Windows 4624。"},
     "activity_name": {
       "name": "活动名称",
       "description": "活动无法映射至标准编码时保留来源标签。",
@@ -1418,7 +1247,7 @@
       "owner": "derived"
     },
     "class_uid": {
-      "name": "事件类别 ID",
+      "name": "事件类 ID",
       "description": "由解析规则所选的 OCSF 事件类确定。",
       "owner": "derived"
     },
@@ -1431,6 +1260,7 @@
       "description": "描述事件来源产品、规范版本和处理信息。",
       "owner": "platform"
     },
+    "metadata.profiles": {"name": "OCSF Profile 列表", "description": "本条事件实际使用的 OCSF Profile。", "owner": "platform"},
     "metadata.labels": {
       "name": "元数据标签",
       "description": "可用于分类和查找事件的标签列表。"
@@ -1518,6 +1348,36 @@
     }
   },
   "field_labels": {
+    "actor.process.pid": {"name": "发起进程 PID", "description": "操作系统分配给发起进程的编号。"},
+    "actor.process.uid": {"name": "发起进程唯一标识", "description": "来源产品分配的进程标识，可跨同一进程的多条活动关联。"},
+    "device.ip": {"name": "设备 IP", "description": "产生活动的设备地址。"},
+    "file.hashes": {"name": "文件哈希", "description": "每项包含哈希算法和文件摘要。"},
+    "process.file.hashes": {"name": "映像文件哈希", "description": "可执行文件的哈希算法及摘要。"},
+    "process.parent_process.uid": {"name": "父进程唯一标识", "description": "来源产品为父进程分配的标识。"},
+    "actor.app_name": {"name": "调用应用名称", "description": "发起操作的应用名称。"},
+    "actor.app_uid": {"name": "调用应用标识", "description": "来源系统中发起操作的应用标识。"},
+    "actor.invoked_by": {"name": "调用服务", "description": "代表用户或其他服务发起操作的服务名称。"},
+    "api.request.uid": {"name": "API 请求 ID", "description": "服务端用于回查本次请求的标识。"},
+    "resources": {"name": "受影响资源", "description": "保留每个目标资源的名称或标识及其类型。"},
+    "cloud.account.uid": {"name": "云账号标识", "description": "事件所属的云账号标识。"},
+    "cloud.region": {"name": "云区域", "description": "云提供商为事件发生区域分配的名称。"},
+    "user.account.name": {"name": "账号名称", "description": "身份所属账号的名称。"},
+    "user.account.uid": {"name": "账号标识", "description": "身份所属账号的唯一标识。"},
+    "service.uid": {"name": "服务标识", "description": "接受认证的服务标识。"},
+    "session.uid": {"name": "会话标识", "description": "来源系统用于关联同一会话的标识。"},
+    "privileges": {"name": "权限列表", "description": "本次用户管理活动涉及的权限。"},
+    "updated_user.name": {"name": "变更后用户名", "description": "用户管理操作完成后的用户名。"},
+    "updated_user.uid": {"name": "变更后用户标识", "description": "用户管理操作完成后的用户标识。"},
+    "traffic.bytes_in": {"name": "目的到源字节数", "description": "本次观测期间从目的端点传输到源端点的网络层字节数。"},
+    "traffic.bytes_out": {"name": "源到目的字节数", "description": "本次观测期间从源端点传输到目的端点的网络层字节数。"},
+    "connection_info.uid": {"name": "连接标识", "description": "来源系统用于关联同一网络连接的标识。"},
+    "answers": {"name": "DNS 应答记录", "description": "保留每条应答的数据、记录类型及可用的生存时间。"},
+    "http_request.http_method": {"name": "请求方法原文", "description": "来源请求中的 HTTP 方法标记，例如 GET。"},
+    "http_request.body_length": {"name": "请求正文长度", "description": "实际请求正文的字节数。"},
+    "http_response.body_length": {"name": "响应正文长度", "description": "实际响应正文的字节数。"},
+    "finding_info.analytic.type_id": {"name": "检测规则类型", "description": "产生这项发现的分析规则类型。"},
+    "finding_info.analytic.name": {"name": "检测规则名称", "description": "产生这项发现的分析规则名称。"},
+    "finding_info.analytic.uid": {"name": "检测规则标识", "description": "来源系统为分析规则分配的标识。"},
     "src_endpoint.hostname": {
       "name": "源主机名",
       "description": "发起操作的网络端点主机名。"
@@ -1633,7 +1493,7 @@
       "description": "查询请求的资源记录类型"
     },
     "rcode": {
-      "name": "DNS 返回码",
+      "name": "DNS 响应码名称",
       "description": "DNS 服务返回的结果码"
     },
     "device.hostname": {
@@ -1669,7 +1529,7 @@
       "description": "操作系统分配的进程号"
     },
     "process.uid": {
-      "name": "进程 ID",
+      "name": "进程唯一标识",
       "description": "来源系统中的进程唯一编号"
     },
     "process.name": {
@@ -1730,6 +1590,40 @@
     }
   },
   "enum_terms": {
+    "Inbound": "入站",
+    "Outbound": "出站",
+    "Lateral": "横向",
+    "Local": "本地",
+    "Interactive": "交互式登录",
+    "Remote Interactive": "远程交互式登录",
+    "Cached Interactive": "缓存交互式登录",
+    "Cached Remote Interactive": "缓存远程交互式登录",
+    "Cached Unlock": "缓存解锁",
+    "Batch": "批处理登录",
+    "Network": "网络登录",
+    "Network Cleartext": "网络明文登录",
+    "New Credentials": "新凭据登录",
+    "OS Service": "系统服务登录",
+    "Basic Authentication": "基本认证",
+    "System": "系统",
+    "DSO Message": "DNS 有状态操作消息",
+    "Behavioral": "行为分析",
+    "Statistical": "统计分析",
+    "Learning (ML/DL)": "机器学习与深度学习",
+    "Rule": "规则匹配",
+    "Fingerprinting": "指纹识别",
+    "Tagging": "标签标记",
+    "Keyword Match": "关键词匹配",
+    "Regular Expressions": "正则表达式",
+    "Exact Data Match": "精确数据匹配",
+    "Partial Data Match": "部分数据匹配",
+    "Indexed Data Match": "索引数据匹配",
+    "Reserved": "保留",
+    "Unassigned": "未分配",
+    "Digest": "摘要认证",
+    "Inverse Query": "反向查询（IQUERY）",
+    "Status": "状态查询（STATUS）",
+    "Notify": "变更通知（NOTIFY）",
     "Unknown": "未知",
     "Other": "其他",
     "Query": "查询",
