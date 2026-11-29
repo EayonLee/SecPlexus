@@ -63,7 +63,7 @@ func (d *parseDiagnostics) observe(ctx context.Context, source input.Entry, outc
 			level = slog.LevelError
 		}
 		logging.From(ctx).Log(ctx, level, "Event parsing degraded",
-			"event", "parse.degraded", "input_id", key.inputID, "parsing_rule_id", key.ruleID, "rule_version", key.version,
+			"event", "parse.degraded", "input_id", key.inputID, "parsing_rule_id", key.ruleID, "parsing_rule_version", key.version,
 			"reason", outcome.Reason, "phase", outcome.Stage, "disposition", "forward_for_publication")
 	}
 }
@@ -87,7 +87,7 @@ func (d *parseDiagnostics) report(ctx context.Context) {
 	d.active.Store(len(d.series) > 0)
 	d.mu.Unlock()
 	for key, state := range reported {
-		log := logging.From(ctx).With("input_id", key.inputID, "parsing_rule_id", key.ruleID, "rule_version", key.version, "failures_by_reason", state.counts)
+		log := logging.From(ctx).With("input_id", key.inputID, "parsing_rule_id", key.ruleID, "parsing_rule_version", key.version, "failures_by_reason", state.counts)
 		if state.last == StatusOK {
 			log.Info("Event parsing recovered", "event", "parse.recovered")
 		} else {

@@ -42,14 +42,14 @@ type mappingFields struct {
 }
 
 type branch struct {
-	id         string
-	conditions map[string]map[string]bool
-	mapping    *Compiled
+	id          string
+	conditions  map[string]map[string]bool
+	parsingRule *CompiledParsingRule
 }
 
-func compileBranches(spec mappingSpec) (*Compiled, error) {
+func compileBranches(spec parsingRuleSpec) (*CompiledParsingRule, error) {
 	if spec.ContractVersion != events.CurrentVersion || len(spec.Branches) > maxBranches {
-		return nil, fmt.Errorf("%w: rule requires the current event contract and at most %d branches", ErrInvalidRule, maxBranches)
+		return nil, fmt.Errorf("%w: rule requires the current event contract and at most %d branches", ErrInvalidParsingRule, maxBranches)
 	}
 	root, err := CompileExtraction(spec.Extraction)
 	if err != nil {
@@ -71,43 +71,43 @@ func compileBranches(spec mappingSpec) (*Compiled, error) {
 	sharedTargets := make(map[string]bool, len(spec.Shared.FieldMap))
 	for source, target := range spec.Shared.FieldMap {
 		if isSensitiveKey(source) || !known[target] {
-			return nil, fmt.Errorf("%w: invalid shared mapping for %q", ErrInvalidRule, target)
+			return nil, fmt.Errorf("%w: invalid shared field mapping for %q", ErrInvalidParsingRule, target)
 		}
 		if sharedTargets[target] {
-			return nil, fmt.Errorf("%w: multiple shared mappings for %q", ErrInvalidRule, target)
+			return nil, fmt.Errorf("%w: multiple shared mappings for %q", ErrInvalidParsingRule, target)
 		}
 		sharedTargets[target] = true
 	}
 	for target := range spec.Shared.Constants {
 		if !known[target] {
-			return nil, fmt.Errorf("%w: invalid shared constant for %q", ErrInvalidRule, target)
+			return nil, fmt.Errorf("%w: invalid shared constant for %q", ErrInvalidParsingRule, target)
 		}
 	}
 	for target := range spec.Shared.ValueMap {
 		if !sharedTargets[target] {
-			return nil, fmt.Errorf("%w: missing shared mapping for %q", ErrInvalidRule, target)
+			return nil, fmt.Errorf("%w: missing shared field mapping for %q", ErrInvalidParsingRule, target)
 		}
 	}
 	for target := range spec.Shared.Defaults {
 		if !sharedTargets[target] {
-			return nil, fmt.Errorf("%w: missing shared mapping for %q", ErrInvalidRule, target)
+			return nil, fmt.Errorf("%w: missing shared field mapping for %q", ErrInvalidParsingRule, target)
 		}
 	}
 	if len(spec.Shared.FieldMap)+len(spec.Shared.Constants) > maxBranchFields ||
 		isSensitiveKey(spec.Shared.Time.Field) || isSensitiveKey(spec.Shared.Severity.Field) {
-		return nil, fmt.Errorf("%w: invalid shared fields", ErrInvalidRule)
+		return nil, fmt.Errorf("%w: invalid shared fields", ErrInvalidParsingRule)
 	}
 	ids := make(map[string]bool, len(spec.Branches))
 	for _, item := range spec.Branches {
 		if !branchID.MatchString(item.ID) || ids[item.ID] || strings.TrimSpace(item.Name) == "" || len(item.Name) > 160 || item.Class <= 0 || len(item.Match) > 12 || len(item.FieldMap) > maxBranchFields || len(item.Constants) > maxBranchFields {
-			return nil, fmt.Errorf("%w: invalid branch identity, class or condition count", ErrInvalidRule)
+			return nil, fmt.Errorf("%w: invalid branch identity, class or condition count", ErrInvalidParsingRule)
 		}
 		ids[item.ID] = true
 		checks := make(map[string]map[string]bool, len(item.Match))
 		for _, match := range item.Match {
 			if match.Field == "" || len(match.Field) > 128 || checks[match.Field] != nil ||
 				(match.Equals == nil) == (len(match.In) == 0) || len(match.In) > 32 {
-				return nil, fmt.Errorf("%w: invalid match in branch %s", ErrInvalidRule, item.ID)
+				return nil, fmt.Errorf("%w: invalid match in branch %s", ErrInvalidParsingRule, item.ID)
 			}
 			values := match.In
 			if match.Equals != nil {
@@ -116,7 +116,7 @@ func compileBranches(spec mappingSpec) (*Compiled, error) {
 			set := make(map[string]bool, len(values))
 			for _, value := range values {
 				if len(value) > 256 || set[value] {
-					return nil, fmt.Errorf("%w: invalid match value in branch %s", ErrInvalidRule, item.ID)
+					return nil, fmt.Errorf("%w: invalid match value in branch %s", ErrInvalidParsingRule, item.ID)
 				}
 				set[value] = true
 			}
@@ -124,41 +124,41 @@ func compileBranches(spec mappingSpec) (*Compiled, error) {
 		}
 		for _, previous := range root.branches {
 			if covers(previous.conditions, checks) {
-				return nil, fmt.Errorf("%w: branch %s is shadowed by %s", ErrInvalidRule, item.ID, previous.id)
+				return nil, fmt.Errorf("%w: branch %s is shadowed by %s", ErrInvalidParsingRule, item.ID, previous.id)
 			}
 		}
 		if coveredByEarlierBranches(root.branches, checks) {
-			return nil, fmt.Errorf("%w: branch %s is shadowed by earlier branches", ErrInvalidRule, item.ID)
+			return nil, fmt.Errorf("%w: branch %s is shadowed by earlier branches", ErrInvalidParsingRule, item.ID)
 		}
 		if isSensitiveKey(item.Time.Field) || isSensitiveKey(item.Severity.Field) {
-			return nil, fmt.Errorf("%w: sensitive conversion field in branch %s", ErrInvalidRule, item.ID)
+			return nil, fmt.Errorf("%w: sensitive conversion field in branch %s", ErrInvalidParsingRule, item.ID)
 		}
 		for source := range item.FieldMap {
 			if isSensitiveKey(source) {
-				return nil, fmt.Errorf("%w: sensitive mapping source in branch %s", ErrInvalidRule, item.ID)
+				return nil, fmt.Errorf("%w: sensitive field mapping source in branch %s", ErrInvalidParsingRule, item.ID)
 			}
 		}
-		mapping, err := compileBranch(spec, item, catalog)
+		parsingRule, err := compileBranch(spec, item, catalog)
 		if err != nil {
 			return nil, err
 		}
-		root.branches = append(root.branches, branch{item.ID, checks, mapping})
+		root.branches = append(root.branches, branch{item.ID, checks, parsingRule})
 	}
 	base := branchSpec{ID: "base", Name: "Base Event"}
 	if len(root.branches) > 0 {
-		first := root.branches[0].mapping
+		first := root.branches[0].parsingRule
 		if !slices.ContainsFunc(root.branches[1:], func(branch branch) bool {
-			other := branch.mapping.mapping.Time
-			return first.mapping.Time.Field != other.Field || first.mapping.Time.Location != other.Location || !slices.Equal(first.mapping.Time.Formats, other.Formats)
+			other := branch.parsingRule.definition.Time
+			return first.definition.Time.Field != other.Field || first.definition.Time.Location != other.Location || !slices.Equal(first.definition.Time.Formats, other.Formats)
 		}) {
-			base.Time = first.mapping.Time
+			base.Time = first.definition.Time
 		}
 		if !slices.ContainsFunc(root.branches[1:], func(branch branch) bool {
-			return first.mapping.Severity.Field != branch.mapping.mapping.Severity.Field ||
-				!reflect.DeepEqual(first.mapping.Severity.Default, branch.mapping.mapping.Severity.Default) ||
-				!maps.Equal(first.severityValues, branch.mapping.severityValues)
+			return first.definition.Severity.Field != branch.parsingRule.definition.Severity.Field ||
+				!reflect.DeepEqual(first.definition.Severity.Default, branch.parsingRule.definition.Severity.Default) ||
+				!maps.Equal(first.severityValues, branch.parsingRule.severityValues)
 		}) {
-			base.Severity = first.mapping.Severity
+			base.Severity = first.definition.Severity
 		}
 	}
 	root.fallback, err = compileBranch(spec, base, catalog)
@@ -168,10 +168,10 @@ func compileBranches(spec mappingSpec) (*Compiled, error) {
 	return root, nil
 }
 
-func compileBranch(spec mappingSpec, item branchSpec, catalog *events.Catalog) (*Compiled, error) {
+func compileBranch(spec parsingRuleSpec, item branchSpec, catalog *events.Catalog) (*CompiledParsingRule, error) {
 	class, exists := catalog.Class(item.Class)
 	if !exists {
-		return nil, fmt.Errorf("%w: unknown event class %d", ErrInvalidRule, item.Class)
+		return nil, fmt.Errorf("%w: unknown event class %d", ErrInvalidParsingRule, item.Class)
 	}
 	fields := make(map[string]string, len(item.FieldMap)+len(spec.Shared.FieldMap))
 	constants := make(map[string]any, len(item.Constants)+len(spec.Shared.Constants)+1)
@@ -198,19 +198,19 @@ func compileBranch(spec mappingSpec, item branchSpec, catalog *events.Catalog) (
 	}
 	for source, target := range item.FieldMap {
 		if shared, present := fields[source]; present && shared != target {
-			return nil, fmt.Errorf("%w: shared and local mappings reuse %q", ErrInvalidRule, source)
+			return nil, fmt.Errorf("%w: shared and local mappings reuse %q", ErrInvalidParsingRule, source)
 		}
 		fields[source] = target
 	}
 	for target, value := range item.Constants {
 		if _, exists := constants[target]; exists || target == "class_uid" {
-			return nil, fmt.Errorf("%w: duplicate or platform-owned constant %q", ErrInvalidRule, target)
+			return nil, fmt.Errorf("%w: duplicate or platform-owned constant %q", ErrInvalidParsingRule, target)
 		}
 		constants[target] = value
 	}
 	for _, target := range fields {
 		if _, exists := constants[target]; exists {
-			return nil, fmt.Errorf("%w: multiple values for %q", ErrInvalidRule, target)
+			return nil, fmt.Errorf("%w: multiple values for %q", ErrInvalidParsingRule, target)
 		}
 	}
 	maps.Copy(values, item.ValueMap)
@@ -220,7 +220,7 @@ func compileBranch(spec mappingSpec, item branchSpec, catalog *events.Catalog) (
 	}
 	for target, value := range item.Defaults {
 		if _, ok := defaults[target]; ok || !localTargets[target] {
-			return nil, fmt.Errorf("%w: invalid local default for %q", ErrInvalidRule, target)
+			return nil, fmt.Errorf("%w: invalid local default for %q", ErrInvalidParsingRule, target)
 		}
 		defaults[target] = value
 	}
@@ -232,20 +232,20 @@ func compileBranch(spec mappingSpec, item branchSpec, catalog *events.Catalog) (
 	if severity.Field == "" && severity.Default == nil {
 		severity = spec.Shared.Severity
 	}
-	mapping, err := Compile(Mapping{
+	parsingRule, err := Compile(ParsingRule{
 		ID: item.ID, Name: item.Name, Parse: spec.Parse, ContractVersion: spec.ContractVersion,
 		FieldMap: fields, Constants: constants, Time: timeSpec, Severity: severity,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("branch %s: %w", item.ID, err)
 	}
-	mapping.ignored = ignored
+	parsingRule.ignored = ignored
 	for target, value := range defaults {
-		index := slices.IndexFunc(mapping.projections, func(plan projection) bool { return plan.field.Path == target })
+		index := slices.IndexFunc(parsingRule.projections, func(plan projection) bool { return plan.field.Path == target })
 		if index < 0 {
-			return nil, fmt.Errorf("%w: missing mapping for default %q", ErrInvalidRule, target)
+			return nil, fmt.Errorf("%w: missing field mapping for default %q", ErrInvalidParsingRule, target)
 		}
-		plan := &mapping.projections[index]
+		plan := &parsingRule.projections[index]
 		field := *plan.field
 		converted, valid := convertField(field, value)
 		if valid && field.JSONType == "integer" {
@@ -259,30 +259,30 @@ func compileBranch(spec mappingSpec, item branchSpec, catalog *events.Catalog) (
 			}
 		}
 		if !valid {
-			return nil, fmt.Errorf("%w: default violates %s", ErrInvalidRule, target)
+			return nil, fmt.Errorf("%w: default violates %s", ErrInvalidParsingRule, target)
 		}
 		plan.fallback = converted
 	}
 	for target, table := range values {
-		index := slices.IndexFunc(mapping.projections, func(projection projection) bool {
+		index := slices.IndexFunc(parsingRule.projections, func(projection projection) bool {
 			return projection.field != nil && projection.field.Path == target
 		})
 		if index < 0 || len(table) == 0 || len(table) > 64 {
-			return nil, fmt.Errorf("%w: invalid value map for %s", ErrInvalidRule, target)
+			return nil, fmt.Errorf("%w: invalid value map for %s", ErrInvalidParsingRule, target)
 		}
-		plan := &mapping.projections[index]
+		plan := &parsingRule.projections[index]
 		for _, value := range table {
 			if _, ok := convertField(*plan.field, value); !ok {
-				return nil, fmt.Errorf("%w: value map violates %s", ErrInvalidRule, target)
+				return nil, fmt.Errorf("%w: value map violates %s", ErrInvalidParsingRule, target)
 			}
 		}
 		plan.values = table
 	}
-	return mapping, nil
+	return parsingRule, nil
 }
 
 // Classifies 指示规则是否配置了按记录判定事件类别。
-func (e *Compiled) Classifies() bool {
+func (e *CompiledParsingRule) Classifies() bool {
 	return len(e.branches) != 0
 }
 
@@ -352,7 +352,7 @@ type Issue struct {
 	Code string `json:"code"`
 }
 
-func (e *Compiled) applyRule(original, fields map[string]any, received time.Time) (Result, error) {
+func (e *CompiledParsingRule) applyParsingRule(original, fields map[string]any, received time.Time) (Result, error) {
 	for _, branch := range e.branches {
 		matched := true
 		for field, allowed := range branch.conditions {
@@ -363,7 +363,7 @@ func (e *Compiled) applyRule(original, fields map[string]any, received time.Time
 			}
 		}
 		if matched {
-			event, err := branch.mapping.applyFields(fields, received)
+			event, err := branch.parsingRule.applyFields(fields, received)
 			event.BranchID = branch.id
 			return event, err
 		}

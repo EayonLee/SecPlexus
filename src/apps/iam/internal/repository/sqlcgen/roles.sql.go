@@ -7,7 +7,9 @@ package sqlcgen
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -79,6 +81,78 @@ func (q *Queries) DeleteUserRoles(ctx context.Context, userID uuid.UUID) error {
 	return err
 }
 
+const ensureBaselineRole = `-- name: EnsureBaselineRole :exec
+INSERT INTO iam.roles(id,name,description) VALUES(gen_random_uuid(),$1,$2) ON CONFLICT(name_normalized) DO NOTHING
+`
+
+type EnsureBaselineRoleParams struct {
+	Name        string
+	Description string
+}
+
+func (q *Queries) EnsureBaselineRole(ctx context.Context, arg EnsureBaselineRoleParams) error {
+	_, err := q.db.ExecContext(ctx, ensureBaselineRole, arg.Name, arg.Description)
+	return err
+}
+
+const getRoleSummary = `-- name: GetRoleSummary :one
+SELECT r.id, r.name, r.description, r.builtin, r.updated_at,
+       (SELECT count(*) FROM iam.user_roles ur WHERE ur.role_id = r.id) AS user_count
+FROM iam.roles r
+WHERE r.id = $1::uuid
+`
+
+type GetRoleSummaryRow struct {
+	ID          uuid.UUID
+	Name        string
+	Description string
+	Builtin     bool
+	UpdatedAt   time.Time
+	UserCount   int64
+}
+
+func (q *Queries) GetRoleSummary(ctx context.Context, id uuid.UUID) (GetRoleSummaryRow, error) {
+	row := q.db.QueryRowContext(ctx, getRoleSummary, id)
+	var i GetRoleSummaryRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Description,
+		&i.Builtin,
+		&i.UpdatedAt,
+		&i.UserCount,
+	)
+	return i, err
+}
+
+const grantBaselinePermissions = `-- name: GrantBaselinePermissions :exec
+INSERT INTO iam.role_permissions(role_id,permission_key)
+		SELECT r.id, p.permission_key
+		  FROM iam.roles r
+		  JOIN iam.permissions p ON p.permission_key IN (SELECT jsonb_array_elements_text($1::jsonb)) AND p.status='active'
+		 WHERE r.name_normalized = $2::text
+		ON CONFLICT DO NOTHING
+`
+
+type GrantBaselinePermissionsParams struct {
+	Keys     json.RawMessage
+	RoleName string
+}
+
+func (q *Queries) GrantBaselinePermissions(ctx context.Context, arg GrantBaselinePermissionsParams) error {
+	_, err := q.db.ExecContext(ctx, grantBaselinePermissions, arg.Keys, arg.RoleName)
+	return err
+}
+
+const grantBuiltinPermissions = `-- name: GrantBuiltinPermissions :exec
+INSERT INTO iam.role_permissions(role_id,permission_key) SELECT $1,permission_key FROM iam.permissions WHERE status='active' ON CONFLICT DO NOTHING
+`
+
+func (q *Queries) GrantBuiltinPermissions(ctx context.Context, roleID uuid.UUID) error {
+	_, err := q.db.ExecContext(ctx, grantBuiltinPermissions, roleID)
+	return err
+}
+
 const grantRolePermissions = `-- name: GrantRolePermissions :exec
 INSERT INTO iam.role_permissions(role_id, permission_key)
 SELECT $1::uuid, value
@@ -93,6 +167,20 @@ type GrantRolePermissionsParams struct {
 
 func (q *Queries) GrantRolePermissions(ctx context.Context, arg GrantRolePermissionsParams) error {
 	_, err := q.db.ExecContext(ctx, grantRolePermissions, arg.RoleID, arg.Permissions)
+	return err
+}
+
+const insertBuiltinRole = `-- name: InsertBuiltinRole :exec
+INSERT INTO iam.roles(id,name,description,builtin) VALUES($1,$2,'',true)
+`
+
+type InsertBuiltinRoleParams struct {
+	ID   uuid.UUID
+	Name string
+}
+
+func (q *Queries) InsertBuiltinRole(ctx context.Context, arg InsertBuiltinRoleParams) error {
+	_, err := q.db.ExecContext(ctx, insertBuiltinRole, arg.ID, arg.Name)
 	return err
 }
 
@@ -111,6 +199,123 @@ type InsertUserRolesParams struct {
 
 func (q *Queries) InsertUserRoles(ctx context.Context, arg InsertUserRolesParams) error {
 	_, err := q.db.ExecContext(ctx, insertUserRoles, arg.UserID, arg.CreatedBy, arg.RoleIds)
+	return err
+}
+
+const listBaselinePermissions = `-- name: ListBaselinePermissions :many
+SELECT rp.permission_key FROM iam.role_permissions rp JOIN iam.roles r ON r.id = rp.role_id
+WHERE r.name_normalized = $1::text AND rp.permission_key IS NOT NULL
+`
+
+func (q *Queries) ListBaselinePermissions(ctx context.Context, roleName string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listBaselinePermissions, roleName)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var permission_key string
+		if err := rows.Scan(&permission_key); err != nil {
+			return nil, err
+		}
+		items = append(items, permission_key)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRoles = `-- name: ListRoles :many
+SELECT r.id, r.name, r.description, r.builtin, r.updated_at,
+       (SELECT count(*) FROM iam.user_roles ur WHERE ur.role_id = r.id) AS user_count,
+       count(*) OVER() AS total
+FROM iam.roles r
+WHERE ($1::text = '' OR r.name ILIKE $1::text ESCAPE E'\\')
+AND ($2::boolean IS NULL OR r.builtin = $2::boolean)
+ORDER BY r.builtin DESC, r.name, r.id
+LIMIT $4::integer OFFSET $3::integer
+`
+
+type ListRolesParams struct {
+	Query      string
+	Builtin    sql.NullBool
+	PageOffset int32
+	PageLimit  int32
+}
+
+type ListRolesRow struct {
+	ID          uuid.UUID
+	Name        string
+	Description string
+	Builtin     bool
+	UpdatedAt   time.Time
+	UserCount   int64
+	Total       int64
+}
+
+func (q *Queries) ListRoles(ctx context.Context, arg ListRolesParams) ([]ListRolesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listRoles,
+		arg.Query,
+		arg.Builtin,
+		arg.PageOffset,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRolesRow{}
+	for rows.Next() {
+		var i ListRolesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Description,
+			&i.Builtin,
+			&i.UpdatedAt,
+			&i.UserCount,
+			&i.Total,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const readBuiltinRoleID = `-- name: ReadBuiltinRoleID :one
+SELECT id FROM iam.roles WHERE builtin
+`
+
+func (q *Queries) ReadBuiltinRoleID(ctx context.Context) (uuid.UUID, error) {
+	row := q.db.QueryRowContext(ctx, readBuiltinRoleID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const renameBuiltinRole = `-- name: RenameBuiltinRole :exec
+UPDATE iam.roles SET name=$2,description='',updated_at=now() WHERE id=$1 AND (name IS DISTINCT FROM $2 OR description IS DISTINCT FROM '')
+`
+
+type RenameBuiltinRoleParams struct {
+	ID   uuid.UUID
+	Name string
+}
+
+func (q *Queries) RenameBuiltinRole(ctx context.Context, arg RenameBuiltinRoleParams) error {
+	_, err := q.db.ExecContext(ctx, renameBuiltinRole, arg.ID, arg.Name)
 	return err
 }
 
@@ -160,6 +365,41 @@ func (q *Queries) RolePermissionKeys(ctx context.Context, roleID uuid.UUID) ([]s
 			return nil, err
 		}
 		items = append(items, permission_key)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const rolePermissionsByRoleIDs = `-- name: RolePermissionsByRoleIDs :many
+SELECT role_id, permission_key
+FROM iam.role_permissions
+WHERE role_id IN (SELECT value::uuid FROM jsonb_array_elements_text($1::jsonb))
+ORDER BY permission_key
+`
+
+type RolePermissionsByRoleIDsRow struct {
+	RoleID        uuid.UUID
+	PermissionKey string
+}
+
+func (q *Queries) RolePermissionsByRoleIDs(ctx context.Context, roleIds json.RawMessage) ([]RolePermissionsByRoleIDsRow, error) {
+	rows, err := q.db.QueryContext(ctx, rolePermissionsByRoleIDs, roleIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RolePermissionsByRoleIDsRow{}
+	for rows.Next() {
+		var i RolePermissionsByRoleIDsRow
+		if err := rows.Scan(&i.RoleID, &i.PermissionKey); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

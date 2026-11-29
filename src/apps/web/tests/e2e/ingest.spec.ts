@@ -4,7 +4,7 @@ import { z } from "zod";
 import en from "../../messages/en.json";
 import zh from "../../messages/zh-CN.json";
 import { execFileSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 
 const environment = z
   .object({
@@ -93,7 +93,7 @@ test("解析规则与数据接入可在页面上完成创建，并真实接收�
   const device = await request.newContext({ baseURL });
   await page.context().addCookies((await admin.storageState()).cookies);
   const suffix = randomBytes(4).toString("hex");
-  const mappingName = `e2e-mapping-${suffix}`;
+  const parsingRuleName = `e2e-parsing-rule-${suffix}`;
   const inputName = `e2e-input-${suffix}`;
   const sample = '{"src":"192.0.2.7","host":"  e2e-host  "}';
   const sheet = page.getByRole("main");
@@ -180,10 +180,10 @@ test("解析规则与数据接入可在页面上完成创建，并真实接收�
     await expect(sheet.getByRole("heading", { name: "规则分支" })).toHaveCount(0);
     await expect(sheet.getByRole("link", { name: "导入旧版规则" })).toHaveCount(0);
     await expect(sheet.getByText("报文分帧", { exact: true })).toHaveCount(0);
-    await sheet.getByLabel("名称", { exact: true }).fill(mappingName);
+    await sheet.getByLabel("名称", { exact: true }).fill(parsingRuleName);
     await sheet.getByLabel("数据源厂商", { exact: true }).fill("E2E Vendor");
     await sheet.getByLabel("数据源产品", { exact: true }).fill("E2E Edge");
-    await sheet.getByLabel("规则描述", { exact: true }).fill("Network sample mapping");
+    await sheet.getByLabel("规则描述", { exact: true }).fill("Network sample parsing rule");
     await sheet.getByRole("combobox", { name: "事件类型", exact: true }).click();
     await expect(page.getByRole("option", { name: "基础事件", exact: true })).toHaveCount(0);
     await expect(page.getByRole("option", { name: "多种事件类型", exact: true })).toHaveCount(0);
@@ -294,17 +294,17 @@ test("解析规则与数据接入可在页面上完成创建，并真实接收�
     await sheet.getByRole("button", { name: "下一步", exact: true }).click();
     await expect(sheet.getByText("解析成功", { exact: true })).toBeVisible();
     await sheet.getByRole("button", { name: "下一步", exact: true }).click();
-    await expect(sheet.getByRole("link", { name: mappingName, exact: true })).toBeVisible();
+    await expect(sheet.getByRole("link", { name: parsingRuleName, exact: true })).toBeVisible();
 
     await sheet.getByRole("searchbox").fill("E2E Edge");
     const savedRule = sheet
       .getByRole("row")
-      .filter({ has: page.getByRole("link", { name: mappingName, exact: true }) });
+      .filter({ has: page.getByRole("link", { name: parsingRuleName, exact: true }) });
     await expect(savedRule.getByRole("cell", { name: "E2E Vendor", exact: true })).toBeVisible();
     await expect(savedRule.getByRole("cell", { name: "E2E Edge", exact: true })).toBeVisible();
-    await savedRule.getByRole("link", { name: mappingName, exact: true }).click();
+    await savedRule.getByRole("link", { name: parsingRuleName, exact: true }).click();
     await expect(sheet.getByLabel("名称", { exact: true })).not.toBeEditable();
-    await expect(sheet.getByLabel("规则描述", { exact: true })).toHaveValue("Network sample mapping");
+    await expect(sheet.getByLabel("规则描述", { exact: true })).toHaveValue("Network sample parsing rule");
     await sheet.getByRole("list", { name: "解析规则", exact: true }).getByRole("button", { name: "提取字段" }).click();
     await expect(sheet.getByRole("region", { name: "提取字段", exact: true }).getByRole("table")).toBeVisible();
     await sheet.getByRole("list", { name: "解析规则", exact: true }).getByRole("button", { name: "字段映射" }).click();
@@ -324,18 +324,18 @@ test("解析规则与数据接入可在页面上完成创建，并真实接收�
     await sheet.getByRole("button", { name: "下一步", exact: true }).click();
     await expect(sheet.getByText("解析成功", { exact: true })).toBeVisible();
     await sheet.getByRole("button", { name: "下一步", exact: true }).click();
-    await expect(page.locator('[data-sonner-toast][data-type="success"]').filter({ hasText: mappingName })).toBeVisible();
+    await expect(page.locator('[data-sonner-toast][data-type="success"]').filter({ hasText: parsingRuleName })).toBeVisible();
     await expect(savedRule.getByText(description)).toBeVisible();
-    await savedRule.getByRole("link", { name: mappingName, exact: true }).click();
+    await savedRule.getByRole("link", { name: parsingRuleName, exact: true }).click();
     await expect(sheet.getByLabel("规则描述", { exact: true })).toHaveValue(description);
     await expect(sheet.locator("time[datetime]")).toBeVisible();
     await sheet.getByRole("button", { name: "返回列表", exact: true }).click();
     const summaryPage = await admin.get("/api/v1/ingest/parsing-rules", {
-      params: { limit: 1, q: ` ${mappingName.toUpperCase()} `, origin: "custom", parse_type: "json" },
+      params: { limit: 1, q: ` ${parsingRuleName.toUpperCase()} `, origin: "custom", parse_type: "json" },
     });
     expect(summaryPage.status()).toBe(200);
     const summary = (await summaryPage.json()).data.items[0];
-    expect(summary).toMatchObject({ name: mappingName, parse_type: "json", version: 2 });
+    expect(summary).toMatchObject({ name: parsingRuleName, parse_type: "json", version: 2 });
     expect(summary).not.toHaveProperty("definition");
     expect(summary).not.toHaveProperty("output_classes");
     const ruleDetail = await admin.get(`/api/v1/ingest/parsing-rules/${summary.id}`);
@@ -387,17 +387,17 @@ test("解析规则与数据接入可在页面上完成创建，并真实接收�
     await expect(page.getByRole("listbox")).toBeVisible();
     await picker.press("ControlOrMeta+A");
     await picker.pressSequentially("E2E Edge");
-    await expect(page.getByRole("option", { name: new RegExp(mappingName) })).toBeVisible();
+    await expect(page.getByRole("option", { name: new RegExp(parsingRuleName) })).toBeVisible();
     await picker.press("ArrowDown");
     await picker.press("Enter");
-    await expect(picker).toHaveValue(new RegExp(mappingName));
+    await expect(picker).toHaveValue(new RegExp(parsingRuleName));
     await picker.press("ControlOrMeta+A");
     await picker.pressSequentially("no-match-" + suffix);
     await expect(page.getByText("没有匹配的规则")).toBeVisible();
     await expect(page.getByRole("option")).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(picker).toBeFocused();
-    await expect(picker).toHaveValue(new RegExp(mappingName));
+    await expect(picker).toHaveValue(new RegExp(parsingRuleName));
     await sheet.getByRole("button", { name: "下一步" }).click();
     await sheet.getByRole("button", { name: "下一步" }).click();
     await expect(sheet.getByRole("button", { name: "下一步" })).toBeDisabled();
@@ -424,17 +424,18 @@ test("解析规则与数据接入可在页面上完成创建，并真实接收�
       .data.items.find((row) => row.name === inputName);
     if (!input) throw new Error("接入点未出现");
     for (const q of [inputName, "E2E Vendor", "Actual Edge"]) {
-      const filtered = await admin.get("/api/v1/ingest/inputs", { params: { q, rule: summary.id } });
+      const filtered = await admin.get("/api/v1/ingest/inputs", { params: { q, parsing_rule_id: summary.id } });
       expect((await filtered.json()).data).toMatchObject({ limit: 20, items: [{ id: input.id }] });
     }
     const singleInput = await admin.get(`/api/v1/ingest/inputs/${input.id}`);
     expect(singleInput.status()).toBe(200);
     expect((await singleInput.json()).data).toMatchObject({ id: input.id, parsing_rule_id: summary.id });
     const staleBinding = await admin.patch(`/api/v1/ingest/inputs/${input.id}`, {
-      data: { parsing_rule_id: summary.id, expected_rule_version: 2147483647 },
+      data: { parsing_rule_id: summary.id, expected_parsing_rule_version: 2147483647 },
       headers: { Origin: baseURL, "X-CSRF-Token": await csrf(admin) },
     });
     expect(staleBinding.status()).toBe(409);
+    expect((await staleBinding.json()).field_errors).toEqual([{ field: "expected_parsing_rule_version", code: "revision_conflict" }]);
     expect((await device.get(`/api/v1/ingest/inputs/${input.id}`)).status()).toBe(401);
 
     const push = async (value: string) =>
@@ -508,18 +509,18 @@ test("解析规则与数据接入可在页面上完成创建，并真实接收�
     await expect(page).toHaveURL(new RegExp(`${input.id}$`));
     await expect(page.getByTestId("received-count")).toHaveText(/[1-9]/, { timeout: 15000 });
     await group.getByRole("link", { name: "解析规则" }).click();
-    const row = page.getByRole("row").filter({ has: page.getByRole("link", { name: mappingName, exact: true }) });
-    const countsPath = `/api/v1/ingest/inputs/counts-by-rule?id=${summary.id}`;
+    const row = page.getByRole("row").filter({ has: page.getByRole("link", { name: parsingRuleName, exact: true }) });
+    const countsPath = `/api/v1/ingest/inputs/counts-by-parsing-rule?id=${summary.id}`;
     expect((await device.get(countsPath)).status()).toBe(401);
     const counts = await admin.get(countsPath);
     expect(counts.status()).toBe(200);
     expect((await counts.json()).data).toMatchObject({ [summary.id]: 1 });
-    await row.getByRole("link", { name: new RegExp(mappingName + " 的 1 个数据接入") }).click();
-    await expect(page).toHaveURL(/\/ingest\/inputs\?rule=/);
+    await row.getByRole("link", { name: new RegExp(parsingRuleName + " 的 1 个数据接入") }).click();
+    await expect(page).toHaveURL(/\/ingest\/inputs\?parsing_rule_id=/);
     await expect(page.getByRole("cell", { name: inputName, exact: true })).toBeVisible();
     const ruleTrigger = page.getByRole("combobox", { name: "解析规则", exact: true });
     const ruleFilter = page.getByRole("combobox", { name: "搜索解析规则", exact: true });
-    await expect(ruleTrigger).toContainText(mappingName);
+    await expect(ruleTrigger).toContainText(parsingRuleName);
     await ruleTrigger.click();
     await expect(ruleFilter).toHaveValue("");
     await ruleFilter.pressSequentially("E2E sample parser");
@@ -531,8 +532,8 @@ test("解析规则与数据接入可在页面上完成创建，并真实接收�
     await expect(page.getByRole("cell", { name: inputName, exact: true })).toHaveCount(0);
     await ruleTrigger.click();
     await expect(ruleFilter).toHaveValue("");
-    await ruleFilter.pressSequentially(mappingName);
-    await page.getByRole("option", { name: new RegExp(mappingName) }).click();
+    await ruleFilter.pressSequentially(parsingRuleName);
+    await page.getByRole("option", { name: new RegExp(parsingRuleName) }).click();
     await expect(page.getByRole("cell", { name: inputName, exact: true })).toBeVisible();
     const selectedInput = page.getByRole("checkbox", { name: `选择 ${inputName}`, exact: true });
     for (const [action, state] of [
@@ -573,8 +574,24 @@ test("解析规则与数据接入可在页面上完成创建，并真实接收�
     await page.getByRole("button", { name: "下一步", exact: true }).click();
     await expect(page.getByRole("definition").filter({ hasText: "Updated Vendor" })).toBeVisible();
     await expect(page.getByRole("definition").filter({ hasText: "Updated Product" })).toBeVisible();
+    const binding = page.getByRole("main");
+    const editRule = binding.getByRole("combobox", { name: "解析规则", exact: true });
+    await page.getByRole("button", { name: "编辑配置", exact: true }).click();
+    await editRule.press("ArrowDown");
+    await page.getByRole("option", { name: "未绑定规则", exact: true }).click();
+    await binding.getByRole("button", { name: "下一步", exact: true }).click();
+    await expect(editRule).toHaveCount(0);
+    expect((await (await admin.get(`/api/v1/ingest/inputs/${input.id}`)).json()).data.parsing_rule_id).toBeNull();
+    await page.getByRole("button", { name: "编辑配置", exact: true }).click();
+    await editRule.fill(parsingRuleName);
+    await page.getByRole("option", { name: new RegExp(parsingRuleName) }).click();
+    await binding.getByRole("textbox", { name: "日志样本", exact: true }).fill(sample);
+    await binding.getByRole("button", { name: "验证样本" }).click();
+    await binding.getByRole("button", { name: "下一步", exact: true }).click();
+    await expect(editRule).toHaveCount(0);
+    expect((await (await admin.get(`/api/v1/ingest/inputs/${input.id}`)).json()).data.parsing_rule_id).toBe(summary.id);
     await page.getByRole("button", { name: "返回列表", exact: true }).click();
-    await expect(page).toHaveURL(/\/ingest\/inputs\?rule=/);
+    await expect(page).toHaveURL(/\/ingest\/inputs\?parsing_rule_id=/);
     await actions.click();
     await page.getByRole("menuitem", { name: "轮换令牌" }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "轮换令牌" }).click();
@@ -594,11 +611,11 @@ test("解析规则与数据接入可在页面上完成创建，并真实接收�
 
     await page.goto("/ingest/parsing-rules");
     await expect(page).toHaveURL(/\/ingest\/parsing-rules$/);
-    await page.getByRole("button", { name: `${mappingName} 的操作` }).click();
+    await page.getByRole("button", { name: `${parsingRuleName} 的操作` }).click();
     await page.getByRole("menuitem", { name: "删除", exact: true }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "删除", exact: true }).click();
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
-    await expect(page.getByRole("cell", { name: mappingName, exact: true })).toHaveCount(0);
+    await expect(page.getByRole("cell", { name: parsingRuleName, exact: true })).toHaveCount(0);
   } finally {
     await device.dispose();
     await admin.dispose();
@@ -708,7 +725,7 @@ test("解析规则基础字段校验和重名恢复", async ({ page }) => {
   const definition = {
     contract_version: "v1",
     parse: { mode: "json" },
-    description: "Traffic mapping",
+    description: "Traffic parsing rule",
     branches: [{ id: "network", name: "Network", class_uid: 4001, field_map: { src: "src_endpoint.ip" } }],
   };
   try {
@@ -763,7 +780,7 @@ test("解析规则基础字段校验和重名恢复", async ({ page }) => {
     await expect(vendor).toHaveAccessibleDescription(/120/);
     await vendor.fill("Example");
     await main.getByLabel("数据源产品", { exact: true }).fill("Edge");
-    await main.getByLabel("规则描述", { exact: true }).fill("Traffic mapping");
+    await main.getByLabel("规则描述", { exact: true }).fill("Traffic parsing rule");
     await expect(vendor).toHaveAttribute("aria-invalid", "false");
 
     await main.getByRole("button", { name: "下一步", exact: true }).click();
@@ -785,6 +802,12 @@ test("解析规则基础字段校验和重名恢复", async ({ page }) => {
     const list = await admin.get(path, { params: { limit: 1, q: name } });
     expect(list.status()).toBe(200);
     const rule = (await list.json()).data.items[0];
+    const stalePreview = await admin.post(`${path}/validate`, {
+      headers,
+      data: { vendor: "Example", product: "Edge", definition, samples: [sample], parsing_rule_id: rule.id, expected_parsing_rule_version: rule.version + 1 },
+    });
+    expect(stalePreview.status()).toBe(409);
+    expect((await stalePreview.json()).field_errors).toEqual([{ field: "expected_parsing_rule_version", code: "revision_conflict" }]);
     const stale = await admin.patch(`${path}/${rule.id}`, {
       headers,
       data: { name, vendor: "Example", product: "Edge", definition, expected_version: rule.version + 1 },
@@ -811,7 +834,7 @@ test("分隔符样本有第二条记录时留在原步骤", async ({ page }) => 
     await main.getByLabel("名称", { exact: true }).fill("分隔符样本校验");
     await main.getByLabel("数据源厂商", { exact: true }).fill("Example");
     await main.getByLabel("数据源产品", { exact: true }).fill("Edge");
-    await main.getByLabel("规则描述", { exact: true }).fill("Traffic mapping");
+    await main.getByLabel("规则描述", { exact: true }).fill("Traffic parsing rule");
     await main.getByRole("combobox", { name: "事件类型", exact: true }).click();
     await page.getByRole("option", { name: "网络活动", exact: true }).click();
     await main.getByRole("combobox", { name: "解析类型", exact: true }).click();
@@ -873,7 +896,7 @@ test("认证活动按标准字段配置，样本缺失时使用枚举默认值",
     await main.getByRole("textbox", { name: "名称", exact: true }).fill(name);
     await main.getByLabel("数据源厂商", { exact: true }).fill("Test");
     await main.getByLabel("数据源产品", { exact: true }).fill("Edge");
-    await main.getByLabel("规则描述", { exact: true }).fill("Authentication mapping");
+    await main.getByLabel("规则描述", { exact: true }).fill("Authentication parsing rule");
     await main.getByRole("combobox", { name: "事件类型", exact: true }).fill("登录事件");
     await page.getByRole("option", { name: "认证活动", exact: true }).click();
     await main.getByRole("textbox", { name: "日志样本", exact: true }).fill('{"account":"alice%2Dlog","app":"sshd"}');
@@ -1316,9 +1339,9 @@ test("控制台共享入口在语言切换与导航后保留翻译和浮层", as
       await expect(filter).toBeFocused();
       await expect(main).not.toContainText(untranslated);
 
-      await page.getByRole("link", { name: messages.Navigation.mappings, exact: true }).click();
-      await expect(main.getByRole("heading", { name: messages.Navigation.mappings })).toBeVisible();
-      await expect(main.getByRole("combobox", { name: messages.Mappings.origin })).toContainText(
+      await page.getByRole("link", { name: messages.Navigation.parsingRules, exact: true }).click();
+      await expect(main.getByRole("heading", { name: messages.Navigation.parsingRules })).toBeVisible();
+      await expect(main.getByRole("combobox", { name: messages.ParsingRules.origin })).toContainText(
         messages.Common.allOptions,
       );
       await expect(main).not.toContainText(untranslated);
@@ -1517,6 +1540,85 @@ test("同一接入点归一化网络、认证和异常事件", async ({ page }) 
     }
   } finally {
     await device.dispose();
+    await admin.dispose();
+  }
+});
+
+test("解析规则四种写操作在 IAM 保留同一目标类型和规则 ID", async () => {
+  const admin = await login(environment.SPX_E2E_USERNAME, environment.SPX_E2E_PASSWORD);
+  const collection = "/api/v1/ingest/parsing-rules";
+  const body = {
+    name: `audit-rule-${randomBytes(4).toString("hex")}`,
+    vendor: "Example",
+    product: "Edge",
+    definition: {
+      contract_version: "v1",
+      parse: { mode: "json" },
+      description: "Network traffic",
+      branches: [{ id: "network", name: "Network", class_uid: 4001, field_map: { src: "src_endpoint.ip" } }],
+    },
+    samples: ['{"src":"192.0.2.18"}'],
+  };
+  try {
+    const headers = { Origin: baseURL, "X-CSRF-Token": await csrf(admin) };
+    const created = await admin.post(collection, { headers, data: body });
+    expect(created.status()).toBe(201);
+    const rule = z.object({ id: z.uuid(), version: z.int() }).parse((await created.json()).data);
+    const resource = `${collection}/${rule.id}`;
+    const updated = await admin.patch(resource, { headers, data: { ...body, name: `${body.name}-edited`, expected_version: rule.version } });
+    expect(updated.status()).toBe(200);
+    const restored = await admin.post(`${resource}/revisions/${rule.version}/restore`, {
+      headers, data: { expected_version: (await updated.json()).data.version },
+    });
+    expect(restored.status()).toBe(200);
+    const deleted = await admin.delete(resource, { headers });
+    expect(deleted.status()).toBe(204);
+    const requests = [created, updated, restored, deleted].map((response) => response.headers()["x-request-id"]);
+    expect(new Set(requests).size).toBe(4);
+    await expect.poll(async () => {
+      const response = await admin.get("/api/v1/iam/audit-events", { params: { outcome: "success", limit: 100 } });
+      expect(response.status()).toBe(200);
+      const entries = z.array(z.object({
+        request_id: z.string(), target_id: z.string().nullish(), target_type: z.string(), action: z.string(),
+      })).parse((await response.json()).data.items);
+      return entries.filter((entry) => entry.target_id === rule.id && entry.target_type === "parsing_rule"
+        && entry.action === "ingest.parsing_rule.write").map((entry) => entry.request_id).sort();
+    }).toEqual(requests.sort());
+  } finally {
+    await admin.dispose();
+  }
+});
+
+test("事件读取失败和拒绝均保留可检索的审计目标", async () => {
+  test.skip(!environment.SPX_E2E_VERIFY_EVENT_STORE, "需要事件存储读路径");
+  const admin = await login(environment.SPX_E2E_USERNAME, environment.SPX_E2E_PASSWORD);
+  const anonymous = await request.newContext({ baseURL });
+  const id = randomUUID();
+  const path = `/api/v1/ingest/events/${id}`;
+  const params = { from: new Date(Date.now() - 60_000).toISOString(), to: new Date().toISOString() };
+  let reader: APIRequestContext | undefined;
+  try {
+    const username = `event_reader_${randomBytes(6).toString("hex")}`;
+    const password = randomBytes(24).toString("hex");
+    const created = await admin.post("/api/v1/iam/users", {
+      data: { username, display_name: "事件权限测试", password },
+      headers: { Origin: baseURL, "X-CSRF-Token": await csrf(admin) },
+    });
+    expect(created.status()).toBe(201);
+    reader = await login(username, password);
+    for (const [client, status, outcome] of [[admin, 404, "failure"], [reader, 403, "denied"], [anonymous, 401, "denied"]] as const) {
+      const response = await client.get(path, { params });
+      expect(response.status()).toBe(status);
+      const requestID = z.string().min(1).parse((await response.json()).request_id);
+      const audits = await admin.get("/api/v1/iam/audit-events", { params: { outcome, limit: 100 } });
+      expect(audits.ok()).toBe(true);
+      expect((await audits.json()).data.items).toEqual(expect.arrayContaining([expect.objectContaining({
+        request_id: requestID, action: "ingest.events.read", target_type: "event", target_id: id, outcome,
+      })]));
+    }
+  } finally {
+    await reader?.dispose();
+    await anonymous.dispose();
     await admin.dispose();
   }
 });

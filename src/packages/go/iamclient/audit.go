@@ -85,15 +85,10 @@ func (c *Client) RecordAudit(ctx context.Context, event AuditEvent) error {
 	return nil
 }
 
-// ErrCatalogDrift 表示代码里的动作键不在 IAM 的权限目录里：配置错误，必须停在启动期。
-// 与"IAM 暂时不可达"区分开：后者是依赖故障，服务可以先起来并按请求返回 503。
-var ErrCatalogDrift = errors.New("IAM permission catalog drifted from the compiled action set")
+// ErrServicePermissions 表示 IAM 拒绝服务凭据，或该凭据缺少所需动作。启动时应报告配置错误。
+var ErrServicePermissions = errors.New("IAM service permissions are not configured")
 
-// ValidateActions 校验这些动作都还在 IAM 的权限目录里，并返回缺失的键。
-//
-// 用途是启动期漂移检测：业务代码里写的是生成常量，目录由 IAM 维护；
-// 两边不一致时，请求会在运行期被静默拒绝（403），比启动失败难查得多。
-// 因此这里宁可在启动时炸掉，也不要带着一个永远不通过的权限键上线。
+// ValidateActions 核对服务凭据和所需动作，保留 IAM 返回的状态以区别配置错误和暂时不可用。
 func (c *Client) ValidateActions(ctx context.Context, actions ...string) error {
 	if len(actions) == 0 {
 		return nil
@@ -114,6 +109,9 @@ func (c *Client) ValidateActions(ctx context.Context, actions ...string) error {
 	defer func() { _ = response.Body.Close() }()
 
 	if response.StatusCode != http.StatusOK {
+		if response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden {
+			return rpcFailure("upstream_rejected", response, fmt.Errorf("%w: permission catalog returned HTTP %d", ErrServicePermissions, response.StatusCode))
+		}
 		if response.StatusCode >= http.StatusInternalServerError {
 			return rpcFailure("upstream_unavailable", response, nil)
 		}
@@ -142,7 +140,7 @@ func (c *Client) ValidateActions(ctx context.Context, actions ...string) error {
 	}
 	if len(missing) > 0 {
 		slices.Sort(missing)
-		return rpcFailure("catalog_drift", response, fmt.Errorf("%w: missing actions %s", ErrCatalogDrift, strings.Join(missing, ", ")))
+		return rpcFailure("catalog_drift", response, fmt.Errorf("%w: missing actions %s", ErrServicePermissions, strings.Join(missing, ", ")))
 	}
 	return nil
 }

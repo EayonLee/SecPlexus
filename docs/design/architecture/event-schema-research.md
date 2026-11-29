@@ -16,9 +16,9 @@ SecPlexus 应发布一份基于指定 OCSF 版本的事件契约。平台维护�
 
 | 核查项 | 当时的行为及影响 |
 |---|---|
-| 字段路径与类型 | 规则校验路径结构和写入冲突，普通字段投影将源值直接写入目标路径。Kafka 分区已经依赖字符串路径 `src_endpoint.ip`。名称拼错时，分区逻辑会继续尝试其他实体键，即使样本预览中有输出，也可能失去按源 IP 分区的行为。[规则编译](../../../src/apps/ingest/internal/normalizer/rule.go) · [字段投影](../../../src/apps/ingest/internal/normalizer/apply.go) · [分区键选择](../../../src/apps/ingest/internal/pipeline/pipeline.go) |
+| 字段路径与类型 | 规则校验路径结构和写入冲突，普通字段投影将源值直接写入目标路径。Kafka 分区已经依赖字符串路径 `src_endpoint.ip`。名称拼错时，分区逻辑会继续尝试其他实体键，即使样本预览中有输出，也可能失去按源 IP 分区的行为。[规则编译](../../../src/apps/ingest/internal/normalizer/parsing_rule.go) · [字段投影](../../../src/apps/ingest/internal/normalizer/apply.go) · [分区键选择](../../../src/apps/ingest/internal/pipeline/pipeline.go) |
 | 类别语义 | Ingest 声明 OCSF 1.1.0，并用 `6003` 作为未解析事件的兜底。该版本中应用活动类别编号为 6，API Activity 在类内编号为 3，要求提供 actor 和 src_endpoint 等属性。把任意报文标为 API Activity 会影响下游按类别统计和路由。[本地兜底逻辑](../../../src/apps/ingest/internal/pipeline/pipeline.go) · [OCSF 类别](https://github.com/ocsf/ocsf-schema/blob/v1.1.0/categories.json) · [API Activity](https://github.com/ocsf/ocsf-schema/blob/v1.1.0/events/application/api.json) |
-| 枚举值域 | 本地严重度映射表接受 0–6，OCSF 1.1.0 字典另外定义了 99 表示 Other。平台可以声明支持的子集，但必须让接入端和业务端对特殊值有一致解释。活动编号还要按事件类别解释，例如 API Activity 的 1 表示 Create。[本地严重度校验](../../../src/apps/ingest/internal/normalizer/rule.go) · [OCSF 字典](https://github.com/ocsf/ocsf-schema/blob/v1.1.0/dictionary.json) · [类别专属活动值](https://github.com/ocsf/ocsf-schema/blob/v1.1.0/events/application/api.json) |
+| 枚举值域 | 本地严重度映射表接受 0–6，OCSF 1.1.0 字典另外定义了 99 表示 Other。平台可以声明支持的子集，但必须让接入端和业务端对特殊值有一致解释。活动编号还要按事件类别解释，例如 API Activity 的 1 表示 Create。[本地严重度校验](../../../src/apps/ingest/internal/normalizer/parsing_rule.go) · [OCSF 字典](https://github.com/ocsf/ocsf-schema/blob/v1.1.0/dictionary.json) · [类别专属活动值](https://github.com/ocsf/ocsf-schema/blob/v1.1.0/events/application/api.json) |
 
 ## 建议的契约边界
 

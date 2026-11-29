@@ -130,7 +130,7 @@ func (c *Consumer) Start(ctx context.Context) error {
 // 发布出带不存在 input_id 的幽灵事件，并且泄漏 goroutine。
 func (c *Consumer) sync(ctx context.Context) error {
 	desired := make(map[string]input.Entry)
-	for _, entry := range c.registry.KafkaSources() {
+	for _, entry := range c.registry.KafkaInputs() {
 		desired[entry.ID] = entry
 	}
 
@@ -304,7 +304,7 @@ func (c *Consumer) processBatch(ctx context.Context, entry input.Entry, records 
 				if boundary.Offset > record.Offset {
 					break
 				}
-				source = boundary.Source
+				source = boundary.Input
 			}
 			if state != nil && state.topicIDs[record.Topic] != uuid.Nil {
 				sourceID, eventID := kafkaIdentities(source, state.topicIDs[record.Topic], record)
@@ -385,9 +385,9 @@ func (c *Consumer) bind(ctx context.Context, entry input.Entry, records []*kgo.R
 		}
 		boundaries[partition] = resolved
 		for _, boundary := range resolved {
-			if boundary.Source.Revision != entry.Revision || boundary.Source.ParsingRuleVersion != entry.ParsingRuleVersion {
+			if boundary.Input.Revision != entry.Revision || boundary.Input.ParsingRuleVersion != entry.ParsingRuleVersion {
 				// 历史批次完成提交之前，运行节点不能宣告新规则已生效。
-				state.processing.Store(&boundary.Source)
+				state.processing.Store(&boundary.Input)
 				break
 			}
 		}

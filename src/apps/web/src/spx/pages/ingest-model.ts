@@ -1,7 +1,7 @@
-import type { ApiInput, ApiMapping } from "../api/ingest/schemas";
+import type { ApiInput, ApiParsingRule } from "../api/ingest/schemas";
 
-export function inputTrialKey(mapping: Pick<ApiMapping, "id" | "version"> | undefined, samples: string[]) {
-  return JSON.stringify([mapping?.id, mapping?.version, samples]);
+export function inputTrialKey(parsingRule: Pick<ApiParsingRule, "id" | "version"> | undefined, samples: string[]) {
+  return JSON.stringify([parsingRule?.id, parsingRule?.version, samples]);
 }
 
 export function inputEndpoint(input: Pick<ApiInput, "protocol" | "id" | "syslog_port" | "kafka_topic">) {

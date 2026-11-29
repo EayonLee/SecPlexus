@@ -32,7 +32,7 @@ IAM 回答的是「你有没有这个能力」，不是「这条数据归不归�
 
 ### 多角色，权限取并集
 
-用户可以持有多个角色，显式授权经 `user_roles` 和 `role_permissions` 取得。IAM 还会合并所有已登录用户共享的 `authenticated` 角色权限。默认基线允许读取 Console 上下文、数据接入和解析规则。移除个人角色后，基线赋予的访问能力仍有效。委派权限另按操作者可授予的权限检查。[基线定义](internal/repository/store.go) · [会话权限与委派](internal/service/service.go)
+用户可以持有多个角色，显式授权经 `user_roles` 和 `role_permissions` 取得。IAM 还会合并所有已登录用户共享的 `authenticated` 角色权限。默认基线允许读取 Console 上下文、数据接入和解析规则。移除个人角色后，基线赋予的访问能力仍有效。委派权限另按操作者可授予的权限检查。[基线定义](internal/repository/baseline_roles.go) · [会话权限与委派](internal/service/service.go)
 
 ### 权限目录在代码里
 
@@ -67,9 +67,9 @@ iam.audit.read       查看审计事件              normal   无需近期认证
 
 接收 `POST /authorize` 时，HTTP 处理器先核对服务凭证与权限白名单，再检查转发的原请求和 CSRF、加载会话。随后在数据库事务中复核逻辑会话、读取角色与基线权限，并按目标权限检查近期认证窗口。
 
-允许时返回 `allowed`、`decision_id` 和 `principal`。拒绝按错误协议返回。授权判定产生运行日志；IAM 管理写入另在业务事务中追加审计事实。[授权处理器](internal/handler/server.go) · [授权与管理事务](internal/service/service.go)
+允许时返回 `allowed`、`decision_id` 和 `principal`。拒绝按错误协议返回。授权判定产生运行日志；IAM 管理写入另在业务事务中追加审计事实。[服务授权处理器](internal/handler/service_authorization.go) · [授权与管理事务](internal/service/service.go)
 
-`GET /api/v1/iam/permission-catalog` 提供启动自检使用的权限键列表。Ingest 的服务凭证可读取此目录以核对引用的权限键。其管理 API 仍须携带原用户会话，由 IAM 进行权限判定。
+`GET /api/v1/iam/permission-catalog` 返回当前服务凭据获准执行的已登记动作，供 Console 和 Ingest 核对各自所需的权限。其管理 API 仍须携带原用户会话，由 IAM 进行权限判定。
 
 ### 内置数据来自数据库
 
@@ -259,7 +259,7 @@ Console 在启动时使用配置中的 IAM 地址和服务凭证创建客户端�
 service_clients:
   console:
     token: "${SPX_CONSOLE_IAM_TOKEN-}"
-    actions: [console.context.read, iam.permissions.read]
+    actions: [console.context.read, iam.permissions.read, iam.audit.write]
 ```
 
 `actions` 是白名单，不在列表里的 action 一律拒绝。token 用 SHA-256 摘要比对，常数时间比较，防时序攻击。
@@ -433,6 +433,8 @@ POST /audit-events           服务凭证 + iam.audit.write，提交审计事实
 GET  /permission-catalog     服务凭证 + iam.permissions.read，读取权限键目录
 ```
 
+IAM 迁移 00003 将既有解析规则审计记录的目标类型更新为 `parsing_rule`，保留记录 ID。表锁持续到事务提交，记录较多时应在维护窗口执行，并在恢复接入写入前同步升级 Ingest。
+
 服务审计的 `occurred_at` 可传 RFC 3339 发生时间。IAM 按 UTC 保存，省略时使用数据库时钟。同一个 `event_id` 重投只记录一次。
 
 `/me` 返回 `principal`（含 `user_id`、`session_id`、`username`、`display_name`、`configured`、`auth_epoch`）、`roles`、`permissions` 与时区偏好，并带本人联系邮箱与账号创建时间。
@@ -450,7 +452,7 @@ actor_type      -- user / system / deployment_operator
 actor_id        -- 操作者
 actor_name      -- 快照，防止用户改名后追溯困难
 action          -- 如 iam.roles.manage
-target_type     -- user / role / session / platform / input / mapping
+target_type     -- user / role / session / platform / input / parsing_rule
 target_id       -- 目标 ID
 outcome         -- success / denied / failure
 reason_code     -- 受控原因码
@@ -596,3 +598,5 @@ SCS 的 `LoadAndSave` 不能保证「会话写库失败时不发送成功响应�
 - 管理操作失败时，用响应的请求号关联 `http.completed`、`iam.management.completed` 和 `postgresql.failed`。例如 `phase=append_audit` 意味着审计写入阶段失败；提交未获确认时用审计事实核实结果。
 - 登录或二次认证失败先看 HTTP 状态。429 表示真正超过限额，503 可能来自 Redis；用相同请求号的失败原因和依赖就绪状态区分。
 - [日志与错误定位](../../../docs/development/observability.md) 用 request_id 串起跨服务排障
+
+服务审计写入校验目标类型与非空 UUID；标准事件使用 `event`，合法 ID 可关联到事件回查的审计事实。

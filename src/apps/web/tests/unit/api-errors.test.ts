@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vite
 import { http } from "../../src/spx/api/client";
 import { me } from "../../src/spx/api/iam/auth";
 import { listInputPage } from "../../src/spx/api/ingest/inputs";
-import { validateMapping } from "../../src/spx/api/ingest/mappings";
+import { validateParsingRule } from "../../src/spx/api/ingest/parsing-rules";
 import { useIdentity } from "../../src/spx/iam/session";
 import { createServer } from "node:http";
 
@@ -53,7 +53,7 @@ it("preserves actionable rule validation errors and the request ID", async () =>
   status = 400;
   const fields = [{ field: "name", code: "invalid_type" }];
   body = { code: "invalid_request", message: "Invalid request", data: null, request_id: id, field_errors: fields };
-  await expect(validateMapping({}, ["sample"])).rejects.toMatchObject({
+  await expect(validateParsingRule({}, ["sample"])).rejects.toMatchObject({
     status,
     code: "invalid_request",
     fieldErrors: fields,

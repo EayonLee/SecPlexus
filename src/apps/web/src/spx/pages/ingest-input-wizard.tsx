@@ -18,7 +18,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { APIError } from "@/spx/api/client";
 import { listEventClasses } from "@/spx/api/ingest/event-schema";
 import { createInput, listInputPage } from "@/spx/api/ingest/inputs";
-import type { ApiInput, ApiMappingSummary } from "@/spx/api/ingest/schemas";
+import type { ApiInput, ApiParsingRuleSummary } from "@/spx/api/ingest/schemas";
 import { zCreateInputBody } from "@/spx/api/ingest/schemas";
 
 import { IngestSection, SourceIdentityFields } from "../components/ingest-section";
@@ -27,11 +27,11 @@ import {
   channelIcons,
   DetailFields,
   protocols,
-  RulePicker,
+  ParsingRulePicker,
   SampleTrial,
-  unboundRule,
-  useMappingDetail,
-  useMappingTrial,
+  unboundParsingRule,
+  useParsingRuleDetail,
+  useParsingRuleTrial,
 } from "./ingest-input-controls";
 
 export function InputWizard({
@@ -44,16 +44,16 @@ export function InputWizard({
   onCreated: (input: ApiInput, token?: string) => void;
 }) {
   const t = useTranslations("Ingest");
-  const mixed = useTranslations("MixedRule");
+  const mixed = useTranslations("ParsingRuleEditor");
   const locale = useLocale();
 
   const [step, setStep] = useState(0);
-  const mt = useTranslations("Mappings");
+  const mt = useTranslations("ParsingRules");
   const channel = useSearchParams().get("via");
   const initialProtocol = protocols.find((value) => value === channel) ?? "http";
   const form = useForm({
     defaultValues: {
-      mappingID: unboundRule,
+      parsingRuleID: unboundParsingRule,
       name: "",
       vendor: "",
       product: "",
@@ -66,21 +66,21 @@ export function InputWizard({
     },
   });
   const values = useWatch({ control: form.control });
-  const { protocol = initialProtocol, mappingID = unboundRule } = values;
+  const { protocol = initialProtocol, parsingRuleID = unboundParsingRule } = values;
   const { errors, dirtyFields } = useFormState({ control: form.control });
   const [conflictField, setConflictField] = useState<"name" | "port" | "kafkaCredential">();
   useEffect(() => {
     if (conflictField) form.setFocus(conflictField);
   }, [conflictField, form]);
-  function chooseMapping(id: string, rule?: ApiMappingSummary) {
-    form.setValue("mappingID", id);
+  function chooseParsingRule(id: string, rule?: ApiParsingRuleSummary) {
+    form.setValue("parsingRuleID", id);
     for (const field of ["vendor", "product"] as const) {
       if (!dirtyFields[field]) form.setValue(field, rule?.[field] ?? "");
     }
   }
-  const selectedRule = useMappingDetail(mappingID);
+  const selectedRule = useParsingRuleDetail(parsingRuleID);
   const selected = selectedRule.data;
-  const trial = useMappingTrial(selected);
+  const trial = useParsingRuleTrial(selected);
   const catalog = useQuery({
     queryKey: ["ingest", "event-schema"],
     queryFn: ({ signal }) => listEventClasses(signal),
@@ -127,7 +127,7 @@ export function InputWizard({
       product: values.product,
       protocol: values.protocol,
       parsing_rule_id: selected?.id,
-      expected_rule_version: selected?.version,
+      expected_parsing_rule_version: selected?.version,
       syslog_port: Number(values.port),
       kafka_topic: values.topic,
       kafka_credential: values.kafkaCredential.trim() || undefined,
@@ -157,7 +157,7 @@ export function InputWizard({
     }
     if (step === 1) setStep(2);
     else if (step === 2) setStep(3);
-    else if (mappingID === unboundRule || (selected && trial.verified)) create.mutate(parsed.data);
+    else if (parsingRuleID === unboundParsingRule || (selected && trial.verified)) create.mutate(parsed.data);
   };
 
   const direction = { http: "pushHttp", syslog: "pushSyslog", kafka: "pullKafka" } as const;
@@ -181,7 +181,7 @@ export function InputWizard({
       onReturn={onClose}
       onPrevious={step > 0 ? () => setStep(step - 1) : undefined}
       onNext={next}
-      nextDisabled={step >= 2 && mappingID !== unboundRule && !trial.verified}
+      nextDisabled={step >= 2 && parsingRuleID !== unboundParsingRule && !trial.verified}
       pending={create.isPending}
       submitHint={step === 3 ? t("createEnable") : undefined}
     >
@@ -190,7 +190,7 @@ export function InputWizard({
         title={t("createInput")}
         labels={[mixed("sourceStep"), mixed("connectionStep"), mixed("sampleWorkspace"), mixed("reviewStep")]}
         onNavigate={create.isPending ? undefined : (target) => target < step ? setStep(target) : next()}
-        reachable={step + Number(step < 2 || mappingID === unboundRule || trial.verified)}
+        reachable={step + Number(step < 2 || parsingRuleID === unboundParsingRule || trial.verified)}
       />
         <div className="grid min-w-0 items-start gap-8 @min-[54rem]:grid-cols-[minmax(0,1.35fr)_minmax(0,0.75fr)]">
           {step === 0 && (
@@ -215,7 +215,7 @@ export function InputWizard({
                   vendor={form.register("vendor")}
                   product={form.register("product")}
                 />
-                <RulePicker value={mappingID} selected={selected} onChange={chooseMapping} disabled={!canVerify} />
+                <ParsingRulePicker value={parsingRuleID} selected={selected} onChange={chooseParsingRule} disabled={!canVerify} />
               </FieldGroup>
             </IngestSection>
           )}
@@ -390,7 +390,7 @@ export function InputWizard({
                   ]}
                 />
               </IngestSection>
-              {mappingID !== unboundRule && !selected && (
+              {parsingRuleID !== unboundParsingRule && !selected && (
                 <Alert variant={selectedRule.isError ? "destructive" : "default"}>
                   <AlertDescription>
                     {selectedRule.isError ? mt("loadFailed") : t("loadingRule")}
@@ -402,7 +402,7 @@ export function InputWizard({
                   </AlertDescription>
                 </Alert>
               )}
-              {mappingID === unboundRule && (
+              {parsingRuleID === unboundParsingRule && (
                 <Alert>
                   <AlertDescription>{mixed("unboundNotice")}</AlertDescription>
                 </Alert>
@@ -414,7 +414,7 @@ export function InputWizard({
               rows={[
                 { label: t("name"), value: values.name || "—" },
                 { label: t("protocol"), value: t(protocol) },
-                { label: t("mapping"), value: selected?.name ?? (mappingID === unboundRule ? t("mappingNone") : "") },
+                { label: t("parsingRule"), value: selected?.name ?? (parsingRuleID === unboundParsingRule ? t("parsingRuleNone") : "") },
                 ...(eventTypes ? [{ label: mixed("eventTypes"), value: eventTypes }] : []),
                 ...(selected
                   ? [

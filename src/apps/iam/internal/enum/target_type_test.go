@@ -16,7 +16,7 @@ import (
 // 只改一边的后果是静默的：代码写出数据库不接受的值，或数据库允许了代码从不产生的值。
 // 这条测试让两边任何一次单边改动都失败。
 func TestTargetTypeMatchesDatabaseConstraint(t *testing.T) {
-	migrationPath := filepath.Join("..", "..", "migrations", "00001_init.sql")
+	migrationPath := filepath.Join("..", "..", "migrations", "00004_event_audit_target.sql")
 
 	raw, err := os.ReadFile(migrationPath)
 	if err != nil {
@@ -43,7 +43,8 @@ func TestTargetTypeMatchesDatabaseConstraint(t *testing.T) {
 		string(enum.TargetTypeRole),
 		string(enum.TargetTypePlatform),
 		string(enum.TargetTypeInput),
-		string(enum.TargetTypeMapping),
+		string(enum.TargetTypeEvent),
+		string(enum.TargetTypeParsingRule),
 	}
 
 	sort.Strings(fromDatabase)

@@ -16,8 +16,8 @@ const descriptionKeys = {
   [permissions.IngestEventsRead]: "ingestEventsRead",
   [permissions.IngestInputRead]: "inputRead",
   [permissions.IngestInputWrite]: "inputWrite",
-  [permissions.IngestParsingRuleRead]: "mappingRead",
-  [permissions.IngestParsingRuleWrite]: "mappingWrite",
+  [permissions.IngestParsingRuleRead]: "parsingRuleRead",
+  [permissions.IngestParsingRuleWrite]: "parsingRuleWrite",
 } as const satisfies Record<PermissionKey, string>;
 
 function isKnownPermission(key: string): key is PermissionKey {

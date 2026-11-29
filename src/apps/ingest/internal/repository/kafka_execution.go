@@ -17,12 +17,12 @@ import (
 type KafkaExecutionStore struct {
 	pool     *pgxpool.Pool
 	mu       sync.Mutex
-	compiled map[[sha256.Size]byte]*normalizer.Compiled
+	compiled map[[sha256.Size]byte]*normalizer.CompiledParsingRule
 }
 
 // NewKafkaExecutionStore 复用 Ingest 业务连接池，缓存少量已编译的历史规则。
 func NewKafkaExecutionStore(pool *pgxpool.Pool) *KafkaExecutionStore {
-	return &KafkaExecutionStore{pool: pool, compiled: make(map[[sha256.Size]byte]*normalizer.Compiled)}
+	return &KafkaExecutionStore{pool: pool, compiled: make(map[[sha256.Size]byte]*normalizer.CompiledParsingRule)}
 }
 
 // Bind 固定本批次并返回覆盖本批次的历史边界。
@@ -67,14 +67,14 @@ func (s *KafkaExecutionStore) Bind(ctx context.Context, wanted input.Entry, topi
 			(wanted.Revision == active.SourceRevision && wanted.ParsingRuleVersion > int(active.ParsingRuleVersion))
 	}
 	if activate {
-		var mappingID *string
+		var parsingRuleID *string
 		if wanted.ParsingRuleID != "" {
-			mappingID = &wanted.ParsingRuleID
+			parsingRuleID = &wanted.ParsingRuleID
 		}
 		if err := q.CreateKafkaExecutionBoundary(ctx, sqlcgen.CreateKafkaExecutionBoundaryParams{
 			InputID: wanted.ID, Partition: window.Partition, FirstOffset: window.First,
 			SourceRevision: wanted.Revision, SourceName: wanted.Name, Vendor: wanted.Vendor, Product: wanted.Product,
-			ParsingRuleID: mappingID, ParsingRuleVersion: int32(wanted.ParsingRuleVersion),
+			ParsingRuleID: parsingRuleID, ParsingRuleVersion: int32(wanted.ParsingRuleVersion),
 		}); err != nil {
 			return nil, err
 		}
@@ -89,7 +89,7 @@ func (s *KafkaExecutionStore) Bind(ctx context.Context, wanted input.Entry, topi
 	}
 
 	if activate {
-		return []input.KafkaBoundary{{Offset: window.First, Source: wanted}}, nil
+		return []input.KafkaBoundary{{Offset: window.First, Input: wanted}}, nil
 	}
 	boundaries := make([]input.KafkaBoundary, 0, len(rows))
 	for _, row := range rows {
@@ -98,23 +98,23 @@ func (s *KafkaExecutionStore) Bind(ctx context.Context, wanted input.Entry, topi
 		source.Name, source.Vendor, source.Product = state.SourceName, state.Vendor, state.Product
 		source.Revision, source.ParsingRuleVersion = state.SourceRevision, int(state.ParsingRuleVersion)
 		source.ParsingRuleID = ""
-		source.Mapping = nil
+		source.ParsingRule = nil
 		if state.ParsingRuleID != nil {
 			source.ParsingRuleID = *state.ParsingRuleID
 			if len(row.Definition) == 0 {
 				return nil, errors.New("missing rule revision for Kafka execution")
 			}
-			source.Mapping, err = s.compile(row.Definition)
+			source.ParsingRule, err = s.compile(row.Definition)
 			if err != nil {
 				return nil, err
 			}
 		}
-		boundaries = append(boundaries, input.KafkaBoundary{Offset: state.FirstOffset, Source: source})
+		boundaries = append(boundaries, input.KafkaBoundary{Offset: state.FirstOffset, Input: source})
 	}
 	return boundaries, nil
 }
 
-func (s *KafkaExecutionStore) compile(definition []byte) (*normalizer.Compiled, error) {
+func (s *KafkaExecutionStore) compile(definition []byte) (*normalizer.CompiledParsingRule, error) {
 	digest := sha256.Sum256(definition)
 	s.mu.Lock()
 	defer s.mu.Unlock()

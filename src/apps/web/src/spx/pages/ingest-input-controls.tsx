@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useCallback, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { Globe2, PlusIcon, RadioTower, Trash2Icon, Workflow } from "lucide-react";
@@ -19,8 +19,8 @@ import {
 } from "@/components/ui/combobox";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
-import { getMapping, listMappingPage, mappingKey, validateMapping } from "@/spx/api/ingest/mappings";
-import type { ApiMappingDetail, ApiMappingSummary, SampleResult } from "@/spx/api/ingest/schemas";
+import { getParsingRule, listParsingRulePage, parsingRuleKey, validateParsingRule } from "@/spx/api/ingest/parsing-rules";
+import type { ApiParsingRuleDetail, ApiParsingRuleSummary, SampleResult } from "@/spx/api/ingest/schemas";
 
 import { useCan } from "../components/access";
 import { MappingPreview } from "../components/ingest-feedback";
@@ -31,30 +31,30 @@ import {
   useListSearchState,
 } from "../components/list-controls";
 import { inputTrialKey } from "./ingest-model";
-import { parserModes, readRuleCatalog } from "./rule-catalog";
-import { useRuleRequest } from "./use-rule-request";
+import { parserModes, readParsingRuleCatalog } from "./parsing-rule-catalog";
+import { useParsingRuleRequest } from "./use-parsing-rule-request";
 
 export const channelIcons = { http: Globe2, syslog: RadioTower, kafka: Workflow };
 export const protocols = ["http", "syslog", "kafka"] as const;
-export const unboundRule = "unbound";
-export function useMappingDetail(id?: string) {
+export const unboundParsingRule = "unbound";
+export function useParsingRuleDetail(id?: string) {
   const canRead = useCan(permissions.IngestParsingRuleRead);
   return useQuery({
-    queryKey: [...mappingKey, "detail", id],
-    queryFn: ({ signal }) => getMapping(id ?? "", signal),
-    enabled: !!id && id !== unboundRule && canRead,
+    queryKey: [...parsingRuleKey, "detail", id],
+    queryFn: ({ signal }) => getParsingRule(id ?? "", signal),
+    enabled: !!id && id !== unboundParsingRule && canRead,
   });
 }
 
 const maxTrialSamples = 20;
 
-export function useMappingTrial(mapping?: ApiMappingDetail) {
+export function useParsingRuleTrial(parsingRule?: ApiParsingRuleDetail) {
   const form = useForm({ defaultValues: { samples: [{ value: "" }] } });
   const entries = useFieldArray({ control: form.control, name: "samples" });
   const samples = useWatch({ control: form.control, name: "samples" });
   const submitted = samples.flatMap(({ value }, index) => value.trim() ? [{ value, index }] : []);
-  const key = inputTrialKey(mapping, submitted.map(({ value }) => value));
-  const verify = useRuleRequest<SampleResult>(key);
+  const key = inputTrialKey(parsingRule, submitted.map(({ value }) => value));
+  const verify = useParsingRuleRequest<SampleResult>(key);
   const result = verify.data;
   const failedRows = new Set(
     [...(result?.failures ?? []), ...(result?.previews ?? []).filter((row) => row.status !== "ok")]
@@ -69,19 +69,19 @@ export function useMappingTrial(mapping?: ApiMappingDetail) {
     pending: verify.isPending,
     failed: verify.isError,
     run: () => {
-      if (mapping) void verify.run(key, (signal) => validateMapping(
-        mapping.definition,
+      if (parsingRule) void verify.run(key, (signal) => validateParsingRule(
+        parsingRule.definition,
         submitted.map(({ value }) => value),
-        { vendor: mapping.vendor, product: mapping.product, parsing_rule_id: mapping.id, expected_version: mapping.version },
+        { vendor: parsingRule.vendor, product: parsingRule.product, parsing_rule_id: parsingRule.id, expected_parsing_rule_version: parsingRule.version },
         signal,
       ));
     },
   };
 }
 
-export function SampleTrial({ trial }: { trial: ReturnType<typeof useMappingTrial> }) {
-  const t = useTranslations("Mappings");
-  const wizard = useTranslations("RuleWizard");
+export function SampleTrial({ trial }: { trial: ReturnType<typeof useParsingRuleTrial> }) {
+  const t = useTranslations("ParsingRules");
+  const wizard = useTranslations("ParsingRuleWizard");
   const shared = useTranslations("Ingest");
   const { entries, form } = trial;
   return (
@@ -135,7 +135,7 @@ export function SampleTrial({ trial }: { trial: ReturnType<typeof useMappingTria
   );
 }
 
-export function RulePicker({
+export function ParsingRulePicker({
   value,
   selected,
   onChange,
@@ -143,32 +143,36 @@ export function RulePicker({
   filterMode = false,
 }: {
   value: string;
-  selected?: ApiMappingDetail;
-  onChange: (id: string, rule?: ApiMappingSummary) => void;
+  selected?: ApiParsingRuleDetail;
+  onChange: (id: string, rule?: ApiParsingRuleSummary) => void;
   disabled?: boolean;
   filterMode?: boolean;
 }) {
   const t = useTranslations("Ingest");
   const common = useTranslations("Common");
-  const mappings = useTranslations("Mappings");
+  const parsingRules = useTranslations("ParsingRules");
   const search = useListSearchState();
-  const [lastPicked, setLastPicked] = useState<ApiMappingSummary>();
+  const [popupContainer, setPopupContainer] = useState<HTMLElement | null>(null);
+  const attachPicker = useCallback((node: HTMLDivElement | null) => {
+    if (node) setPopupContainer(node.closest<HTMLElement>('[role="dialog"]'));
+  }, []);
+  const [lastPicked, setLastPicked] = useState<ApiParsingRuleSummary>();
   const keyword = search.text?.trim() ?? "";
   const page = useQuery({
-    queryKey: [...mappingKey, "picker", keyword],
-    queryFn: ({ signal }) => listMappingPage({ limit: 50, q: keyword }, signal),
+    queryKey: [...parsingRuleKey, "picker", keyword],
+    queryFn: ({ signal }) => listParsingRulePage({ limit: 50, q: keyword }, signal),
     enabled: search.open && !disabled,
   });
   const empty = {
-    id: filterMode ? "" : unboundRule,
-    name: filterMode ? common("allOptions") : t("mappingNone"),
+    id: filterMode ? "" : unboundParsingRule,
+    name: filterMode ? common("allOptions") : t("parsingRuleNone"),
     meta: "",
     parserType: "",
   };
-  function option(rule: ApiMappingSummary) {
+  function option(rule: ApiParsingRuleSummary) {
     if (filterMode) return { id: rule.id, name: rule.name, meta: "", parserType: "" };
     const mode = parserModes.find((value) => value === rule.parse_type);
-    const parserType = mode ? mappings(mode) : "";
+    const parserType = mode ? parsingRules(mode) : "";
     return {
       id: rule.id,
       name: rule.name,
@@ -185,7 +189,7 @@ export function RulePicker({
   if (!selection && known?.id === value) {
     selection = option({
       ...known,
-      parse_type: selected ? readRuleCatalog(selected.definition).mode : lastPicked?.parse_type,
+      parse_type: selected ? readParsingRuleCatalog(selected.definition).mode : lastPicked?.parse_type,
     });
   }
   const label = (item: (typeof options)[number]) =>
@@ -211,8 +215,8 @@ export function RulePicker({
     </>
   );
   return (
-    <div className={filterMode ? "min-w-0 max-w-full" : "grid gap-2"}>
-      {!filterMode && <FieldLabel htmlFor="input-rule-picker">{t("mapping")}</FieldLabel>}
+    <div ref={attachPicker} className={filterMode ? "min-w-0 max-w-full" : "grid gap-2"}>
+      {!filterMode && <FieldLabel htmlFor="input-rule-picker">{t("parsingRule")}</FieldLabel>}
       <Combobox
         items={selection && !options.some((item) => item.id === selection.id) ? [...options, selection] : options}
         filteredItems={options}
@@ -234,19 +238,19 @@ export function RulePicker({
       >
         {filterMode ? (
           <>
-            <ListSearchTrigger label={t("mapping")} value={selection?.name} />
-            <ListSearchContent label={t("mapping")}>{results}</ListSearchContent>
+            <ListSearchTrigger label={t("parsingRule")} value={selection?.name} />
+            <ListSearchContent label={t("parsingRule")}>{results}</ListSearchContent>
           </>
         ) : (
           <>
             <ComboboxInput
               id="input-rule-picker"
               className="w-full"
-              placeholder={t("selectMapping")}
+              placeholder={t("selectParsingRule")}
               disabled={disabled}
               maxLength={255}
             />
-            <ComboboxContent>{results}</ComboboxContent>
+            <ComboboxContent container={popupContainer ?? undefined}>{results}</ComboboxContent>
           </>
         )}
       </Combobox>

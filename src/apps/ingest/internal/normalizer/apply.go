@@ -73,16 +73,16 @@ type Result struct {
 	Unmapped        map[string]any // 规则未使用的源字段；没有时保持 nil，省一次分配。
 }
 
-// Compiled 把一条规则与它的解析器、投影计划绑定在一起。
+// CompiledParsingRule 把一条规则与它的解析器、投影计划绑定在一起。
 // 构造后不再修改内部状态，可被多个 worker 并发调用。
-type Compiled struct {
+type CompiledParsingRule struct {
 	// encoding 是来源字符集解码器；nil 表示报文已是 UTF-8。
 	encoding encoding.Encoding
 
-	mapping        Mapping
+	definition     ParsingRule
 	branches       []branch
 	processors     []Processor
-	fallback       *Compiled
+	fallback       *CompiledParsingRule
 	ignored        map[string]string
 	constraints    []events.Constraint
 	usesCatalog    bool
@@ -97,14 +97,14 @@ type Compiled struct {
 	severityValues map[string]int // 归一化键（小写、去空白）后的级别值表。
 }
 
-// Rule 返回绑定到引擎的规则，供指标与诊断使用。
-func (e *Compiled) Mapping() Mapping { return e.mapping }
+// Definition 返回编译时使用的解析规则定义，供指标与诊断使用。
+func (e *CompiledParsingRule) Definition() ParsingRule { return e.definition }
 
 // Decode 把报文转成 UTF-8；未配置字符集时原样返回。
 //
 // 通道必须在任何解析器之前调用它：syslog 由 go-syslog 先剥信封，
 // 若等到字段解析之后再解码，信封里的主机名与消息已经是乱码。
-func (e *Compiled) Decode(raw []byte) ([]byte, error) { return decode(e.encoding, raw) }
+func (e *CompiledParsingRule) Decode(raw []byte) ([]byte, error) { return decode(e.encoding, raw) }
 
 // Apply 解析一条消息并投影成 OCSF 事件。
 //
@@ -114,7 +114,7 @@ func (e *Compiled) Decode(raw []byte) ([]byte, error) { return decode(e.encoding
 // 解析失败返回错误，调用方记为 parse.outcome=error；
 // 级别或时间折算不了只记 warning，事件照常产出——
 // 不因一个字段不可信就丢掉整条日志。
-func (e *Compiled) Apply(raw []byte, receivedAt time.Time) (Result, error) {
+func (e *CompiledParsingRule) Apply(raw []byte, receivedAt time.Time) (Result, error) {
 	fields, err := e.ParseFields(raw)
 	if err != nil {
 		return Result{}, err
@@ -124,7 +124,7 @@ func (e *Compiled) Apply(raw []byte, receivedAt time.Time) (Result, error) {
 }
 
 // ParseFields 按规则字符集解码原始报文并提取字段。
-func (e *Compiled) ParseFields(raw []byte) (map[string]any, error) {
+func (e *CompiledParsingRule) ParseFields(raw []byte) (map[string]any, error) {
 	decoded, err := e.Decode(raw)
 	if err != nil {
 		return nil, err
@@ -134,23 +134,23 @@ func (e *Compiled) ParseFields(raw []byte) (map[string]any, error) {
 }
 
 // ParseDecodedFields 提取已经转换为 UTF-8 的载荷字段。
-func (e *Compiled) ParseDecodedFields(decoded []byte) (map[string]any, error) {
+func (e *CompiledParsingRule) ParseDecodedFields(decoded []byte) (map[string]any, error) {
 	return e.parser.Parse(decoded)
 }
 
 // ApplyFields 只做第 2 层：把已解析的扁平字段投影成 OCSF 事件。
 // 第 1 层由通道自己做时用它——syslog 通道先用 go-syslog 剥信封，
 // 再把字段交给规则映射，两层职责仍然不混。
-func (e *Compiled) ApplyFields(fields map[string]any, receivedAt time.Time) (Result, error) {
+func (e *CompiledParsingRule) ApplyFields(fields map[string]any, receivedAt time.Time) (Result, error) {
 	event, _, err := e.ApplyFieldsWithExtraction(fields, receivedAt)
 	return event, err
 }
 
 // ApplyFieldsWithExtraction 返回归一化结果及同一次处理产生的字段。
-func (e *Compiled) ApplyFieldsWithExtraction(fields map[string]any, receivedAt time.Time) (Result, map[string]any, error) {
+func (e *CompiledParsingRule) ApplyFieldsWithExtraction(fields map[string]any, receivedAt time.Time) (Result, map[string]any, error) {
 	if e.fallback != nil {
 		prepared, issues := e.ProcessFields(fields)
-		result, err := e.applyRule(fields, prepared, receivedAt)
+		result, err := e.applyParsingRule(fields, prepared, receivedAt)
 		result.Issues = append(result.Issues, issues...)
 		return result, prepared, err
 	}
@@ -158,7 +158,7 @@ func (e *Compiled) ApplyFieldsWithExtraction(fields map[string]any, receivedAt t
 	return result, fields, err
 }
 
-func (e *Compiled) applyFields(fields map[string]any, receivedAt time.Time) (Result, error) {
+func (e *CompiledParsingRule) applyFields(fields map[string]any, receivedAt time.Time) (Result, error) {
 	event := Result{Fields: make(map[string]any, len(e.projections)+len(e.constants)+4)}
 
 	var extensionMethod string
@@ -270,7 +270,7 @@ func (e *Compiled) applyFields(fields map[string]any, receivedAt time.Time) (Res
 // collectUnmapped 记录规则没有用到的源字段；一个都没有时不分配 map。
 // 命中敏感名单的字段保留键名、替换值：
 // 规则作者仍能看到"这里有个字段值得映射"，凭证却不进入事件存储。
-func (e *Compiled) collectUnmapped(event *Result, fields map[string]any) {
+func (e *CompiledParsingRule) collectUnmapped(event *Result, fields map[string]any) {
 	for source, value := range fields {
 		if _, ok := e.consumed[source]; ok {
 			continue
@@ -292,8 +292,8 @@ func (e *Compiled) collectUnmapped(event *Result, fields map[string]any) {
 // stampSeverity 把级别折算成 severity_id。
 // OCSF 事件必须带级别：规则没声明、字段缺失或值表未命中都落到 Unknown（0）并记 warning，
 // 绝不产出缺级别的伪 OCSF 事件。
-func (e *Compiled) stampSeverity(event *Result, fields map[string]any) {
-	severity := e.mapping.Severity
+func (e *CompiledParsingRule) stampSeverity(event *Result, fields map[string]any) {
+	severity := e.definition.Severity
 	raw, present := fields[severity.Field]
 	if severity.Field == "" || !present {
 		event.Fields["severity_id"] = SeverityUnknown
@@ -321,12 +321,12 @@ func (e *Compiled) stampSeverity(event *Result, fields map[string]any) {
 
 // stampTime 写事件时间：规则声明的时间字段优先，解析失败或未声明时回退接收时间。
 // 两种来源都写成 OCSF 的 time（epoch 毫秒），事件永远带时间。
-func (e *Compiled) stampTime(event *Result, fields map[string]any, receivedAt time.Time) {
-	if e.mapping.Time.Field != "" {
-		raw, ok := fields[e.mapping.Time.Field]
+func (e *CompiledParsingRule) stampTime(event *Result, fields map[string]any, receivedAt time.Time) {
+	if e.definition.Time.Field != "" {
+		raw, ok := fields[e.definition.Time.Field]
 		if !ok {
 			event.Issues = append(event.Issues, Issue{Path: "time", Code: "time_field_missing"})
-		} else if millis, err := parseTime(textValue(raw), e.mapping.Time.Formats, e.location); err == nil {
+		} else if millis, err := parseTime(textValue(raw), e.definition.Time.Formats, e.location); err == nil {
 			event.Fields["time"] = millis
 			event.TimeSource = "source"
 

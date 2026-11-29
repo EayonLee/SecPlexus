@@ -3,6 +3,9 @@ package bootstrap_test
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +14,7 @@ import (
 
 	"github.com/EayonLee/SecPlexus/src/apps/console/internal/bootstrap"
 	"github.com/EayonLee/SecPlexus/src/apps/console/internal/config"
+	"github.com/EayonLee/SecPlexus/src/packages/go/iamclient"
 )
 
 func writeConfig(t *testing.T, token string) string {
@@ -65,5 +69,26 @@ func TestServeReturnsWhenContextCancelled(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("Serve did not return after context cancellation")
+	}
+}
+
+func TestServeStopsWhenIAMRefusesCatalog(t *testing.T) {
+	cfg, err := config.Load(writeConfig(t, strings.Repeat("t", 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			iam := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
+			defer iam.Close()
+			cfg.IAM.BaseURL = iam.URL
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			defer cancel()
+			old := slog.Default()
+			defer slog.SetDefault(old)
+			if err := bootstrap.Serve(ctx, cfg); !errors.Is(err, iamclient.ErrServicePermissions) {
+				t.Fatalf("expected a permanent startup configuration error: %v", err)
+			}
+		})
 	}
 }

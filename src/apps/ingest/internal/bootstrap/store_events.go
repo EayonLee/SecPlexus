@@ -10,7 +10,7 @@ import (
 
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/config"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/connection/kafka"
-	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/consumer"
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/eventwriter"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/repository/event"
 	"github.com/EayonLee/SecPlexus/src/packages/go/logging"
 )
@@ -64,7 +64,7 @@ func StoreEvents(ctx context.Context, cfg config.Config) (outcome error) {
 
 	logging.From(ctx).Info("Starting event storage", "event", "ingest.events.store_starting",
 		"topic", options.Topic, "consumer_group", options.ConsumerGroup)
-	worker := consumer.Worker{
+	worker := eventwriter.Writer{
 		Kafka: client, Store: store, Projector: projector, FailureTopic: options.FailureTopic,
 		MaxRecords: options.BatchRecords, MaxBytes: options.BatchBytes,
 		BatchTimeout: storage.Timeout, CheckInterval: options.CheckInterval,

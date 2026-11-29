@@ -15,7 +15,7 @@ test("generated inventory rejects unlisted files while leaving handwritten input
     ];
     const handwritten = [
       "src/apps/web/src/spx/api/iam/schemas.ts",
-      "src/apps/iam/internal/model/http.go",
+      "src/apps/iam/internal/model/roles.go",
       "src/packages/go/iamclient/types.go",
     ];
     for (const filename of [...generated, ...handwritten]) {

@@ -18,7 +18,7 @@ func TestReloadClosesEstablishedTCPConnection(t *testing.T) {
 	port := freePort(t)
 	registry := input.NewMemory()
 	registry.Replace([]input.Entry{{
-		ID: "syslog-1", Protocol: input.ProtocolSyslog, Port: port, Mapping: syslogRule(t),
+		ID: "syslog-1", Protocol: input.ProtocolSyslog, Port: port, ParsingRule: syslogRule(t),
 	}})
 	publisher := &collector{}
 	line := pipeline.New(pipeline.Options{Workers: 1, BatchSize: 1}, publisher)
@@ -80,7 +80,7 @@ func TestReloadReleasesPortOfDisabledInput(t *testing.T) {
 
 	registry := input.NewMemory()
 	registry.Replace([]input.Entry{{
-		ID: "syslog-1", Protocol: input.ProtocolSyslog, Port: port, Mapping: syslogRule(t),
+		ID: "syslog-1", Protocol: input.ProtocolSyslog, Port: port, ParsingRule: syslogRule(t),
 	}})
 
 	line := pipeline.New(pipeline.Options{Workers: 1, BatchSize: 1, FlushInterval: 10 * time.Millisecond}, &collector{})

@@ -55,9 +55,9 @@ func TestDevicePushDoesNotWriteAudit(t *testing.T) {
 	go func() { _ = line.Start(ctx) }()
 
 	server := httptest.NewServer(router.Handler(&handler.Server{}, router.Deps{
-		Push:  devicePush(registry, line),
-		IAM:   client,
-		Admin: &handler.Admin{Store: &fakeStore{}},
+		Push:   devicePush(registry, line),
+		IAM:    client,
+		Inputs: &handler.Inputs{Store: &fakeStore{}},
 	}))
 	t.Cleanup(server.Close)
 

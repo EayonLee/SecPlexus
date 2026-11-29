@@ -36,18 +36,18 @@ func Serve(ctx context.Context, cfg config.Config) (outcome error) {
 
 	defer client.Close()
 
-	// 启动期校验动作键还在 IAM 目录里：缺失时请求会在运行期静默 403。
-	startupCtx, cancelStartup := context.WithTimeout(context.Background(), 5*time.Second)
+	// 监听前核对服务凭据是否能读取权限目录并执行所需动作。
+	startupCtx, cancelStartup := context.WithTimeout(ctx, 5*time.Second)
 	defer cancelStartup()
 
-	if err = client.ValidateActions(startupCtx, iamclient.PermissionConsoleContextRead); err != nil {
-		// 目录漂移是配置错误，必须停在启动期；IAM 暂时不可达则先启动，
+	if err = client.ValidateActions(startupCtx, iamclient.PermissionConsoleContextRead, iamclient.PermissionIAMAuditWrite); err != nil {
+		// 凭据被拒绝或缺少动作须阻止启动；IAM 暂时不可达则先启动，
 		// 请求会因为拿不到授权结论返回 503，依赖恢复后自动可用。
-		if errors.Is(err, iamclient.ErrCatalogDrift) {
+		if errors.Is(err, iamclient.ErrServicePermissions) {
 			return err
 		}
 
-		logging.From(context.Background()).Warn("Could not verify the permission catalog at startup",
+		logging.From(ctx).Warn("Could not verify the permission catalog at startup",
 			"event", "iam.catalog_unverified", "error", logging.Error(err))
 	}
 

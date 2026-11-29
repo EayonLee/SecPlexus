@@ -63,6 +63,7 @@ try {
     env.SPX_TEST_POSTGRESQL_CONTAINER = pg;
     env.SPX_TEST_POSTGRESQL_URL = `postgres://postgres:${env.POSTGRES_PASSWORD}@127.0.0.1:${pgPort}/postgres?sslmode=disable`;
     env.SPX_TEST_REDIS_URL = `redis://127.0.0.1:${redisPort}/0`;
+    env.SPX_TEST_ISOLATED_REDIS_URL = env.SPX_TEST_REDIS_URL;
   } else {
     for (const tool of ['pg_dump', 'pg_restore']) {
       if (spawnSync(tool, ['--version'], { env, stdio: 'ignore' }).status !== 0)

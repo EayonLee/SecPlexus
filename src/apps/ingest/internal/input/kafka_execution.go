@@ -19,7 +19,7 @@ type KafkaWindow struct {
 // KafkaBoundary 是分区从指定位置起使用的不可变配置。
 type KafkaBoundary struct {
 	Offset int64
-	Source Entry
+	Input  Entry
 }
 
 // KafkaExecutionStore 在发布前固定 Kafka 批次的配置，即使确认未知也可复用。

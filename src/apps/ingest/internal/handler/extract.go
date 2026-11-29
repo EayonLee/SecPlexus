@@ -12,19 +12,19 @@ import (
 	"github.com/EayonLee/SecPlexus/src/packages/go/result"
 )
 
-// ExtractMapping 提取并安全回显样本的字段，无需创建规则。
-func (a *Admin) ExtractMapping(c *gin.Context) {
+// ExtractParsingRule 提取并安全回显样本的字段，无需创建规则。
+func (a *ParsingRules) ExtractParsingRule(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, validation.MaxSampleRequestBytes)
 	var request struct {
 		normalizer.Extraction
 		Samples []string `json:"samples"`
 	}
 	if err := c.ShouldBindJSON(&request); err != nil {
-		writeMappingInputError(c, err)
+		writeParsingRuleInputError(c, err)
 		return
 	}
 	if err := validation.CheckSamples(request.Samples); err != nil {
-		writeMappingError(c, err)
+		writeParsingRuleError(c, err)
 		return
 	}
 	engine, err := normalizer.CompileExtraction(request.Extraction)
@@ -49,7 +49,7 @@ type extractionResponse struct {
 	Previews []extractionSample `json:"previews"`
 }
 
-func extractSamples(ctx context.Context, engine *normalizer.Compiled, samples []string) extractionResponse {
+func extractSamples(ctx context.Context, engine *normalizer.CompiledParsingRule, samples []string) extractionResponse {
 	response := extractionResponse{Compiled: true, Previews: make([]extractionSample, 0, len(samples))}
 	for index, sample := range samples {
 		if ctx.Err() != nil {

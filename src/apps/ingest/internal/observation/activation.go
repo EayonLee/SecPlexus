@@ -30,7 +30,7 @@ func (s *Store) Participate(ctx context.Context, expires time.Time) error {
 }
 
 // Acknowledge 原子地替换节点的已应用配置，停用确认也带数据库版本。
-func (s *Store) Acknowledge(ctx context.Context, targets map[string]input.SourceActivation, expires time.Time) error {
+func (s *Store) Acknowledge(ctx context.Context, targets map[string]input.Activation, expires time.Time) error {
 	key := s.prefix + "activation:" + s.instance
 	rows := make(map[string]any, len(targets)+1)
 	rows["_present"] = "1"
@@ -51,7 +51,7 @@ func (s *Store) Acknowledge(ctx context.Context, targets map[string]input.Source
 }
 
 // Activations 读取当前管理页面中的接入。任意仍能受理流量的节点未确认最新修订时，不能报告已生效。
-func (s *Store) Activations(ctx context.Context, ids []string, desired map[string]input.SourceVersion) map[string]Activation {
+func (s *Store) Activations(ctx context.Context, ids []string, desired map[string]input.Version) map[string]Activation {
 	query, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	nodes, err := s.activeInstances(query)
@@ -76,8 +76,8 @@ func (s *Store) Activations(ctx context.Context, ids []string, desired map[strin
 		online := false
 		for _, call := range calls {
 			raw, valid := call.Val()[idx].(string)
-			var applied input.SourceActivation
-			if !valid || json.Unmarshal([]byte(raw), &applied) != nil || applied.SourceVersion != wanted || applied.Draining {
+			var applied input.Activation
+			if !valid || json.Unmarshal([]byte(raw), &applied) != nil || applied.Version != wanted || applied.Draining {
 				result = Activation{State: "applying"}
 				continue
 			}

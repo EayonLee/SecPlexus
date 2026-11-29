@@ -52,12 +52,110 @@ func (q *Queries) CreateInput(ctx context.Context, arg CreateInputParams) (Inges
 	return i, err
 }
 
-const loadSources = `-- name: LoadSources :many
+const deleteInput = `-- name: DeleteInput :execrows
+DELETE FROM ingest.inputs WHERE id = $1
+`
+
+func (q *Queries) DeleteInput(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteInput, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const inputExists = `-- name: InputExists :one
+SELECT EXISTS (SELECT 1 FROM ingest.inputs WHERE id = $1)
+`
+
+func (q *Queries) InputExists(ctx context.Context, id string) (bool, error) {
+	row := q.db.QueryRow(ctx, inputExists, id)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const listInputPage = `-- name: ListInputPage :many
+SELECT i.id, i.name, i.name_normalized, i.protocol, i.parsing_rule_id, i.configuration, i.enabled, i.created_at, i.updated_at, i.vendor, i.product, i.revision, i.credential_generation, coalesce(r.version,0)::integer AS parsing_rule_version, count(*) OVER () AS total
+FROM ingest.inputs i LEFT JOIN ingest.parsing_rules r ON r.id=i.parsing_rule_id
+WHERE ($1::text = '' OR strpos(lower(concat_ws(' ', i.name, i.vendor, i.product)), lower($1)) > 0)
+  AND ($2::text = '' OR i.protocol = $2)
+  AND ($3::boolean IS NULL OR i.enabled = $3)
+  AND ($4::uuid IS NULL OR i.parsing_rule_id = $4)
+  AND ($5::text = '' OR i.name_normalized = lower(btrim($5)))
+  AND ($6::text IS NULL OR (i.protocol = 'syslog' AND i.configuration->>'port' = $6))
+ORDER BY i.name_normalized
+LIMIT $8 OFFSET $7
+`
+
+type ListInputPageParams struct {
+	Q             string
+	Protocol      string
+	Enabled       *bool
+	ParsingRuleID *string
+	ExactName     string
+	SyslogPort    *string
+	PageOffset    int32
+	PageLimit     int32
+}
+
+type ListInputPageRow struct {
+	IngestInput        IngestInput
+	ParsingRuleVersion int32
+	Total              int64
+}
+
+func (q *Queries) ListInputPage(ctx context.Context, arg ListInputPageParams) ([]ListInputPageRow, error) {
+	rows, err := q.db.Query(ctx, listInputPage,
+		arg.Q,
+		arg.Protocol,
+		arg.Enabled,
+		arg.ParsingRuleID,
+		arg.ExactName,
+		arg.SyslogPort,
+		arg.PageOffset,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListInputPageRow
+	for rows.Next() {
+		var i ListInputPageRow
+		if err := rows.Scan(
+			&i.IngestInput.ID,
+			&i.IngestInput.Name,
+			&i.IngestInput.NameNormalized,
+			&i.IngestInput.Protocol,
+			&i.IngestInput.ParsingRuleID,
+			&i.IngestInput.Configuration,
+			&i.IngestInput.Enabled,
+			&i.IngestInput.CreatedAt,
+			&i.IngestInput.UpdatedAt,
+			&i.IngestInput.Vendor,
+			&i.IngestInput.Product,
+			&i.IngestInput.Revision,
+			&i.IngestInput.CredentialGeneration,
+			&i.ParsingRuleVersion,
+			&i.Total,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const loadInputs = `-- name: LoadInputs :many
 SELECT s.id,s.name,s.vendor,s.product,s.protocol,s.configuration,s.parsing_rule_id,s.revision,s.credential_generation,s.enabled,s.created_at,coalesce(r.version,0)::integer AS parsing_rule_version,r.definition
 FROM ingest.inputs s LEFT JOIN ingest.parsing_rules r ON r.id = s.parsing_rule_id ORDER BY s.name
 `
 
-type LoadSourcesRow struct {
+type LoadInputsRow struct {
 	ID                   string
 	Name                 string
 	Vendor               string
@@ -73,15 +171,15 @@ type LoadSourcesRow struct {
 	Definition           []byte
 }
 
-func (q *Queries) LoadSources(ctx context.Context) ([]LoadSourcesRow, error) {
-	rows, err := q.db.Query(ctx, loadSources)
+func (q *Queries) LoadInputs(ctx context.Context) ([]LoadInputsRow, error) {
+	rows, err := q.db.Query(ctx, loadInputs)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []LoadSourcesRow
+	var items []LoadInputsRow
 	for rows.Next() {
-		var i LoadSourcesRow
+		var i LoadInputsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
@@ -107,15 +205,78 @@ func (q *Queries) LoadSources(ctx context.Context) ([]LoadSourcesRow, error) {
 	return items, nil
 }
 
-const lockInputRuleVersion = `-- name: LockInputRuleVersion :one
+const lockInputParsingRuleVersion = `-- name: LockInputParsingRuleVersion :one
 SELECT version FROM ingest.parsing_rules WHERE id = $1 FOR SHARE
 `
 
-func (q *Queries) LockInputRuleVersion(ctx context.Context, id string) (int32, error) {
-	row := q.db.QueryRow(ctx, lockInputRuleVersion, id)
+func (q *Queries) LockInputParsingRuleVersion(ctx context.Context, id string) (int32, error) {
+	row := q.db.QueryRow(ctx, lockInputParsingRuleVersion, id)
 	var version int32
 	err := row.Scan(&version)
 	return version, err
+}
+
+const parsingRuleInputCounts = `-- name: ParsingRuleInputCounts :many
+SELECT parsing_rule_id, count(*) AS input_count
+FROM ingest.inputs WHERE parsing_rule_id = ANY($1::uuid[])
+GROUP BY parsing_rule_id
+`
+
+type ParsingRuleInputCountsRow struct {
+	ParsingRuleID *string
+	InputCount    int64
+}
+
+func (q *Queries) ParsingRuleInputCounts(ctx context.Context, ids []string) ([]ParsingRuleInputCountsRow, error) {
+	rows, err := q.db.Query(ctx, parsingRuleInputCounts, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ParsingRuleInputCountsRow
+	for rows.Next() {
+		var i ParsingRuleInputCountsRow
+		if err := rows.Scan(&i.ParsingRuleID, &i.InputCount); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const readInput = `-- name: ReadInput :one
+SELECT i.id, i.name, i.name_normalized, i.protocol, i.parsing_rule_id, i.configuration, i.enabled, i.created_at, i.updated_at, i.vendor, i.product, i.revision, i.credential_generation, coalesce(r.version,0)::integer AS parsing_rule_version
+FROM ingest.inputs i LEFT JOIN ingest.parsing_rules r ON r.id=i.parsing_rule_id WHERE i.id=$1
+`
+
+type ReadInputRow struct {
+	IngestInput        IngestInput
+	ParsingRuleVersion int32
+}
+
+func (q *Queries) ReadInput(ctx context.Context, id string) (ReadInputRow, error) {
+	row := q.db.QueryRow(ctx, readInput, id)
+	var i ReadInputRow
+	err := row.Scan(
+		&i.IngestInput.ID,
+		&i.IngestInput.Name,
+		&i.IngestInput.NameNormalized,
+		&i.IngestInput.Protocol,
+		&i.IngestInput.ParsingRuleID,
+		&i.IngestInput.Configuration,
+		&i.IngestInput.Enabled,
+		&i.IngestInput.CreatedAt,
+		&i.IngestInput.UpdatedAt,
+		&i.IngestInput.Vendor,
+		&i.IngestInput.Product,
+		&i.IngestInput.Revision,
+		&i.IngestInput.CredentialGeneration,
+		&i.ParsingRuleVersion,
+	)
+	return i, err
 }
 
 const updateInput = `-- name: UpdateInput :one
@@ -131,14 +292,14 @@ WHERE id = $8 AND ($7::text IS NULL OR protocol = 'http') RETURNING id, name, na
 `
 
 type UpdateInputParams struct {
-	Name          *string
-	Vendor        *string
-	Product       *string
-	Enabled       *bool
-	ChangeMapping bool
-	ParsingRuleID *string
-	Digest        *string
-	ID            string
+	Name              *string
+	Vendor            *string
+	Product           *string
+	Enabled           *bool
+	ChangeParsingRule bool
+	ParsingRuleID     *string
+	Digest            *string
+	ID                string
 }
 
 func (q *Queries) UpdateInput(ctx context.Context, arg UpdateInputParams) (IngestInput, error) {
@@ -147,7 +308,7 @@ func (q *Queries) UpdateInput(ctx context.Context, arg UpdateInputParams) (Inges
 		arg.Vendor,
 		arg.Product,
 		arg.Enabled,
-		arg.ChangeMapping,
+		arg.ChangeParsingRule,
 		arg.ParsingRuleID,
 		arg.Digest,
 		arg.ID,

@@ -233,8 +233,8 @@ func splitBody(entry input.Entry, contentType string, body []byte) ([][]byte, er
 // 挂了规则就用规则声明的模式；未挂规则时按请求体类型推断：
 // text/plain 一行一条，其余按 JSON（数组与 NDJSON 都能拆）。
 func splitMode(entry input.Entry, contentType string) string {
-	if entry.Mapping != nil {
-		return entry.Mapping.Mapping().Parse.Mode
+	if entry.ParsingRule != nil {
+		return entry.ParsingRule.Definition().Parse.Mode
 	}
 
 	mediaType, _, err := mime.ParseMediaType(contentType)

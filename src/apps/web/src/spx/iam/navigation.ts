@@ -59,7 +59,7 @@ export const ingestPages: SettingsPage[] = [
   },
   {
     id: "parsing-rules",
-    title: "mappings",
+    title: "parsingRules",
     action: permissions.IngestParsingRuleRead,
     path: "/ingest/parsing-rules",
     icon: FileJson,

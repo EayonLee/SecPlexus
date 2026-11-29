@@ -33,9 +33,9 @@ func postValidate(t *testing.T, server *httptest.Server, payload string) *http.R
 }
 
 // 回归：能解析的样本要计入命中数，不能解析的样本要给出原因。
-func TestValidateMappingReportsPerSampleResults(t *testing.T) {
+func TestValidateParsingRuleReportsPerSampleResults(t *testing.T) {
 	client := fakeIAM(t, http.StatusOK)
-	server := httptest.NewServer(router.Handler(&handler.Server{}, router.Deps{Admin: &handler.Admin{Store: &fakeStore{}}, IAM: client}))
+	server := httptest.NewServer(router.Handler(&handler.Server{}, router.Deps{ParsingRules: &handler.ParsingRules{Store: &fakeStore{}}, IAM: client}))
 	defer server.Close()
 
 	for _, tc := range []struct{ mode, sample string }{
@@ -108,9 +108,9 @@ func TestValidateMappingReportsPerSampleResults(t *testing.T) {
 }
 
 // 编译不过的规则要返回原因，而不是 500。
-func TestValidateMappingReportsCompileError(t *testing.T) {
+func TestValidateParsingRuleReportsCompileError(t *testing.T) {
 	client := fakeIAM(t, http.StatusOK)
-	server := httptest.NewServer(router.Handler(&handler.Server{}, router.Deps{Admin: &handler.Admin{Store: &fakeStore{}}, IAM: client}))
+	server := httptest.NewServer(router.Handler(&handler.Server{}, router.Deps{ParsingRules: &handler.ParsingRules{Store: &fakeStore{}}, IAM: client}))
 	defer server.Close()
 
 	payload := `{"definition":{"contract_version":"v1","parse":{"mode":"protobuf"},"branches":[{"id":"network","name":"Network","class_uid":4001}]},"samples":["x"]}`
@@ -136,9 +136,9 @@ func TestValidateMappingReportsCompileError(t *testing.T) {
 }
 
 // 没有样本时拒绝：验证必须基于真实报文才有意义。
-func TestValidateMappingRejectsEmptySamples(t *testing.T) {
+func TestValidateParsingRuleRejectsEmptySamples(t *testing.T) {
 	client := fakeIAM(t, http.StatusOK)
-	server := httptest.NewServer(router.Handler(&handler.Server{}, router.Deps{Admin: &handler.Admin{Store: &fakeStore{}}, IAM: client}))
+	server := httptest.NewServer(router.Handler(&handler.Server{}, router.Deps{ParsingRules: &handler.ParsingRules{Store: &fakeStore{}}, IAM: client}))
 	defer server.Close()
 
 	payload := `{"definition":{"contract_version":"v1","parse":{"mode":"json"},"branches":[{"id":"network","name":"Network","class_uid":4001}]},"samples":[]}`
@@ -151,7 +151,7 @@ func TestValidateMappingRejectsEmptySamples(t *testing.T) {
 
 func TestRuleWritesValidateTheSubmittedSamples(t *testing.T) {
 	client := fakeIAM(t, http.StatusOK)
-	server := httptest.NewServer(router.Handler(&handler.Server{}, router.Deps{Admin: &handler.Admin{Store: &fakeStore{}}, IAM: client}))
+	server := httptest.NewServer(router.Handler(&handler.Server{}, router.Deps{ParsingRules: &handler.ParsingRules{Store: &fakeStore{}}, IAM: client}))
 	t.Cleanup(server.Close)
 	const definition = `{"contract_version":"v1","description":"Network activity","parse":{"mode":"json"},"branches":[{"id":"network","name":"Network","class_uid":4001,"field_map":{"src":"src_endpoint.ip"},"constants":{"activity_id":6}}]}`
 	for _, test := range []struct {
@@ -182,7 +182,7 @@ func TestRuleWritesValidateTheSubmittedSamples(t *testing.T) {
 }
 
 func TestValidateHTTPRuleBeforeReview(t *testing.T) {
-	server := httptest.NewServer(router.Handler(&handler.Server{}, router.Deps{Admin: &handler.Admin{Store: &fakeStore{}}, IAM: fakeIAM(t, http.StatusOK)}))
+	server := httptest.NewServer(router.Handler(&handler.Server{}, router.Deps{ParsingRules: &handler.ParsingRules{Store: &fakeStore{}}, IAM: fakeIAM(t, http.StatusOK)}))
 	t.Cleanup(server.Close)
 	const definition = `{"contract_version":"v1","parse":{"mode":"json"},"branches":[{"id":"http","name":"HTTP","class_uid":4002,"field_map":{"a":"http_request.url.path"}}]}`
 	for _, tc := range []struct {
@@ -226,7 +226,7 @@ func TestValidateHTTPRuleBeforeReview(t *testing.T) {
 }
 
 func TestValidateReportsIndependentMissingMappingGroups(t *testing.T) {
-	server := httptest.NewServer(router.Handler(&handler.Server{}, router.Deps{Admin: &handler.Admin{Store: &fakeStore{}}, IAM: fakeIAM(t, http.StatusOK)}))
+	server := httptest.NewServer(router.Handler(&handler.Server{}, router.Deps{ParsingRules: &handler.ParsingRules{Store: &fakeStore{}}, IAM: fakeIAM(t, http.StatusOK)}))
 	t.Cleanup(server.Close)
 	response := postValidate(t, server, `{"definition":{"contract_version":"v1","parse":{"mode":"json"},"branches":[{"id":"login","name":"Login","class_uid":3002,"field_map":{"account":"user.name","host":"dst_endpoint.hostname"}}]},"samples":["{\"message\":\"login\"}"]}`)
 	var body struct {
@@ -252,9 +252,9 @@ func TestValidateReportsIndependentMissingMappingGroups(t *testing.T) {
 	}
 }
 
-func TestExtractMappingWithoutClassification(t *testing.T) {
+func TestExtractParsingRuleWithoutClassification(t *testing.T) {
 	client := fakeIAM(t, http.StatusOK)
-	server := httptest.NewServer(router.Handler(&handler.Server{}, router.Deps{Admin: &handler.Admin{Store: &fakeStore{}}, IAM: client}))
+	server := httptest.NewServer(router.Handler(&handler.Server{}, router.Deps{ParsingRules: &handler.ParsingRules{Store: &fakeStore{}}, IAM: client}))
 	defer server.Close()
 
 	request, err := http.NewRequest(http.MethodPost, server.URL+"/api/v1/ingest/parsing-rules/extract", strings.NewReader(`{
@@ -301,9 +301,9 @@ func TestExtractMappingWithoutClassification(t *testing.T) {
 	}
 }
 
-func TestMappingSampleTextRemainsUTF8(t *testing.T) {
+func TestParsingRuleSampleTextRemainsUTF8(t *testing.T) {
 	client := fakeIAM(t, http.StatusOK)
-	server := httptest.NewServer(router.Handler(&handler.Server{}, router.Deps{Admin: &handler.Admin{Store: &fakeStore{}}, IAM: client}))
+	server := httptest.NewServer(router.Handler(&handler.Server{}, router.Deps{ParsingRules: &handler.ParsingRules{Store: &fakeStore{}}, IAM: client}))
 	defer server.Close()
 
 	for endpoint, payload := range map[string]string{

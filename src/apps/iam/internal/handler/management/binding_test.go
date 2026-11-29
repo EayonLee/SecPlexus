@@ -75,9 +75,9 @@ func TestSetRolePermissionsRejectsVersionFieldBeforeService(t *testing.T) {
 	requireInvalidBinding(t, "/roles/:id/permissions", http.MethodPut, s.SetRolePermissions, "/roles/r/permissions", `{"permissions":[],"version":"abc"}`)
 }
 
-func TestSetUserRolesRejectsNonUUIDBeforeService(t *testing.T) {
+func TestReplaceUserRolesRejectsNonUUIDBeforeService(t *testing.T) {
 	s := &management.Handler{}
-	requireInvalidBinding(t, "/users/:id/roles", http.MethodPut, s.SetUserRoles, "/users/u/roles", `{"role_ids":["not-a-uuid"]}`)
+	requireInvalidBinding(t, "/users/:id/roles", http.MethodPut, s.ReplaceUserRoles, "/users/u/roles", `{"role_ids":["not-a-uuid"]}`)
 }
 
 func TestUpdateUserRejectsMissingStatusBeforeService(t *testing.T) {

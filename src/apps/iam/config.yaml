@@ -21,7 +21,7 @@ service_clients:
     # console 调用 IAM 用的独立服务凭据，长度 32–512 字节。
     token: "${SPX_CONSOLE_IAM_TOKEN-}"
     # console 被允许请求的 action 白名单。不在这个列表里的 action 一律拒绝。
-    actions: [console.context.read, iam.permissions.read]
+    actions: [console.context.read, iam.permissions.read, iam.audit.write]
 
   ingest:
     # ingest 调用 IAM 的独立服务凭据，长度 32–512 字节。

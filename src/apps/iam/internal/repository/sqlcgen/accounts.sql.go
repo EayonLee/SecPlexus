@@ -8,8 +8,10 @@ package sqlcgen
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"time"
 
+	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/enum"
 	"github.com/google/uuid"
 )
 
@@ -32,6 +34,39 @@ DELETE FROM iam.users WHERE id = $1::uuid
 func (q *Queries) DeleteUser(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.ExecContext(ctx, deleteUser, id)
 	return err
+}
+
+const getUserSummary = `-- name: GetUserSummary :one
+SELECT id, username, display_name, email, status, configured, auth_epoch, created_at
+FROM iam.users
+WHERE id = $1::uuid
+`
+
+type GetUserSummaryRow struct {
+	ID          uuid.UUID
+	Username    string
+	DisplayName string
+	Email       sql.NullString
+	Status      enum.UserStatus
+	Configured  bool
+	AuthEpoch   int64
+	CreatedAt   time.Time
+}
+
+func (q *Queries) GetUserSummary(ctx context.Context, id uuid.UUID) (GetUserSummaryRow, error) {
+	row := q.db.QueryRowContext(ctx, getUserSummary, id)
+	var i GetUserSummaryRow
+	err := row.Scan(
+		&i.ID,
+		&i.Username,
+		&i.DisplayName,
+		&i.Email,
+		&i.Status,
+		&i.Configured,
+		&i.AuthEpoch,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const insertPassword = `-- name: InsertPassword :exec
@@ -86,6 +121,81 @@ func (q *Queries) InsertUser(ctx context.Context, arg InsertUserParams) error {
 		arg.Configured,
 	)
 	return err
+}
+
+const listUsers = `-- name: ListUsers :many
+SELECT u.id, u.username, u.display_name, u.email, u.status, u.configured, u.auth_epoch, u.created_at,
+       count(*) OVER() AS total
+FROM iam.users u
+WHERE ($1::text = ''
+    OR u.username ILIKE $1::text ESCAPE E'\\'
+    OR u.display_name ILIKE $1::text ESCAPE E'\\'
+    OR COALESCE(u.email, '') ILIKE $1::text ESCAPE E'\\')
+  AND ($2::text = '' OR u.status = $2::text)
+  AND ($3::text = '' OR EXISTS (
+      SELECT 1 FROM iam.user_roles ur WHERE ur.user_id = u.id AND ur.role_id = NULLIF($3::text, '')::uuid
+  ))
+ORDER BY u.username, u.id
+LIMIT $5::integer OFFSET $4::integer
+`
+
+type ListUsersParams struct {
+	Query      string
+	Status     string
+	RoleID     string
+	PageOffset int32
+	PageLimit  int32
+}
+
+type ListUsersRow struct {
+	ID          uuid.UUID
+	Username    string
+	DisplayName string
+	Email       sql.NullString
+	Status      enum.UserStatus
+	Configured  bool
+	AuthEpoch   int64
+	CreatedAt   time.Time
+	Total       int64
+}
+
+func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]ListUsersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUsers,
+		arg.Query,
+		arg.Status,
+		arg.RoleID,
+		arg.PageOffset,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUsersRow{}
+	for rows.Next() {
+		var i ListUsersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Username,
+			&i.DisplayName,
+			&i.Email,
+			&i.Status,
+			&i.Configured,
+			&i.AuthEpoch,
+			&i.CreatedAt,
+			&i.Total,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const readUserProfile = `-- name: ReadUserProfile :one
@@ -179,4 +289,41 @@ type UpdateUserTimeZoneParams struct {
 func (q *Queries) UpdateUserTimeZone(ctx context.Context, arg UpdateUserTimeZoneParams) error {
 	_, err := q.db.ExecContext(ctx, updateUserTimeZone, arg.Timezone, arg.ID)
 	return err
+}
+
+const userRolesByUserIDs = `-- name: UserRolesByUserIDs :many
+SELECT ur.user_id, r.id AS role_id, r.name AS role_name
+FROM iam.user_roles ur
+JOIN iam.roles r ON r.id = ur.role_id
+WHERE ur.user_id IN (SELECT value::uuid FROM jsonb_array_elements_text($1::jsonb))
+ORDER BY r.name, r.id
+`
+
+type UserRolesByUserIDsRow struct {
+	UserID   uuid.UUID
+	RoleID   uuid.UUID
+	RoleName string
+}
+
+func (q *Queries) UserRolesByUserIDs(ctx context.Context, userIds json.RawMessage) ([]UserRolesByUserIDsRow, error) {
+	rows, err := q.db.QueryContext(ctx, userRolesByUserIDs, userIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []UserRolesByUserIDsRow{}
+	for rows.Next() {
+		var i UserRolesByUserIDsRow
+		if err := rows.Scan(&i.UserID, &i.RoleID, &i.RoleName); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

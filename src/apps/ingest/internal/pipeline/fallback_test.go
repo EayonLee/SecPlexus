@@ -11,7 +11,7 @@ import (
 // 兜底事件也必须满足同一份契约：字段序列化失败时可以丢字段，
 // 但不能让下游拿不到接入点与解析结论——排障全部依赖 metadata.spx。
 func TestFallbackBodyKeepsBookkeeping(t *testing.T) {
-	job := Job{Source: input.Entry{ID: "conn-1"}, Raw: []byte("payload"), Received: time.Now()}
+	job := Job{Input: input.Entry{ID: "conn-1"}, Raw: []byte("payload"), Received: time.Now()}
 	event, _, err := job.mixedEvent(Event{EventID: "event-1"})
 	if err != nil {
 		t.Fatal(err)

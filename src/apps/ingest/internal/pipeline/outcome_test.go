@@ -36,7 +36,7 @@ func metadataOf(t *testing.T, body []byte) map[string]any {
 // 只给一个字符串时，聚合告警与人工排查只能二选一。
 func TestOutcomeSeparatesStageAndReason(t *testing.T) {
 	line, publisher := start(t, pipeline.Options{Workers: 1, BatchSize: 1, FlushInterval: 20 * time.Millisecond})
-	entry := input.Entry{ID: "conn-1", Protocol: input.ProtocolHTTP, Mapping: jsonRule(t)}
+	entry := input.Entry{ID: "conn-1", Protocol: input.ProtocolHTTP, ParsingRule: jsonRule(t)}
 
 	if err := line.Submit(context.Background(), entry, []byte(`not json`), time.Now(), pipeline.Meta{}); err != nil {
 		t.Fatal(err)
@@ -77,7 +77,7 @@ func TestDelimiterExtraRecordPublishesFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	line, publisher := start(t, pipeline.Options{BatchSize: 1})
-	entry := input.Entry{ID: "delimiter-input", Protocol: input.ProtocolSyslog, Mapping: engine}
+	entry := input.Entry{ID: "delimiter-input", Protocol: input.ProtocolSyslog, ParsingRule: engine}
 	if err := line.SubmitFields(context.Background(), entry, map[string]any{"message": "192.0.2.1|one\n192.0.2.2|two"}, time.Now(), pipeline.Meta{}); err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestNoRuleIsDistinctFromFormatMismatch(t *testing.T) {
 	_ = line.Flush(context.Background())
 
 	event := publisher.events()[0]
-	if event.Outcome.Reason != pipeline.ReasonNoRule {
+	if event.Outcome.Reason != pipeline.ReasonNoParsingRule {
 		t.Fatalf("reason = %q, want no_rule", event.Outcome.Reason)
 	}
 	if event.Outcome.Stage != pipeline.StageClassify {
@@ -125,7 +125,7 @@ func TestTruncationKeepsRuleClassUID(t *testing.T) {
 	}
 
 	line, publisher := start(t, pipeline.Options{Workers: 1, BatchSize: 1, FlushInterval: 20 * time.Millisecond})
-	entry := input.Entry{ID: "conn-cef", Protocol: input.ProtocolSyslog, Mapping: engine}
+	entry := input.Entry{ID: "conn-cef", Protocol: input.ProtocolSyslog, ParsingRule: engine}
 
 	meta := pipeline.Meta{Truncated: true, OriginalBytes: 90000}
 	if err = line.Submit(context.Background(), entry,
@@ -172,7 +172,7 @@ func TestTruncationKeepsRuleClassUID(t *testing.T) {
 // 截断说明要能说清"保留多少、原始多少"，否则运维无法判断丢了多少。
 func TestTruncationDetailReportsBytes(t *testing.T) {
 	line, publisher := start(t, pipeline.Options{Workers: 1, BatchSize: 1, FlushInterval: 20 * time.Millisecond})
-	entry := input.Entry{ID: "conn-1", Protocol: input.ProtocolHTTP, Mapping: jsonRule(t)}
+	entry := input.Entry{ID: "conn-1", Protocol: input.ProtocolHTTP, ParsingRule: jsonRule(t)}
 
 	meta := pipeline.Meta{Truncated: true, OriginalBytes: 100000}
 	if err := line.Submit(context.Background(), entry, []byte(`{"src":"1.1.1.1"}`), time.Now(), meta); err != nil {
@@ -192,7 +192,7 @@ func TestTruncationDetailReportsBytes(t *testing.T) {
 // activity_id、metadata 均为 required；objects/metadata.json 又要求 version 与 product。
 func TestEmittedEventCarriesOcsfRequiredAttributes(t *testing.T) {
 	line, publisher := start(t, pipeline.Options{Workers: 1, BatchSize: 1, FlushInterval: 20 * time.Millisecond})
-	entry := input.Entry{ID: "conn-1", Protocol: input.ProtocolHTTP, Mapping: jsonRule(t)}
+	entry := input.Entry{ID: "conn-1", Protocol: input.ProtocolHTTP, ParsingRule: jsonRule(t)}
 
 	if err := line.Submit(context.Background(), entry, []byte(`{"src":"10.0.0.7"}`), time.Now(), pipeline.Meta{}); err != nil {
 		t.Fatal(err)
@@ -248,7 +248,7 @@ func TestEmittedEventCarriesOcsfRequiredAttributes(t *testing.T) {
 // 它们现在进 OCSF 的 unmapped 属性，且敏感键已脱敏。
 func TestUnverifiedSourceFieldsAreExcluded(t *testing.T) {
 	line, publisher := start(t, pipeline.Options{Workers: 1, BatchSize: 1, FlushInterval: 20 * time.Millisecond})
-	entry := input.Entry{ID: "conn-1", Protocol: input.ProtocolHTTP, Mapping: jsonRule(t)}
+	entry := input.Entry{ID: "conn-1", Protocol: input.ProtocolHTTP, ParsingRule: jsonRule(t)}
 
 	payload := `{"src":"10.0.0.7","password":"hunter2","vendor_note":"keep me"}`
 	if err := line.Submit(context.Background(), entry, []byte(payload), time.Now(), pipeline.Meta{}); err != nil {
@@ -282,7 +282,7 @@ func TestParseIncidentWindow(t *testing.T) {
 				t.Error(err)
 			}
 		}()
-		entry := input.Entry{ID: "device-1", ParsingRuleID: "rule-1", ParsingRuleVersion: 3, Mapping: jsonRule(t)}
+		entry := input.Entry{ID: "device-1", ParsingRuleID: "rule-1", ParsingRuleVersion: 3, ParsingRule: jsonRule(t)}
 		for range 1000 {
 			line.Parse(entry, []byte("secret-sample"), time.Now(), "id")
 		}

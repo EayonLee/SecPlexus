@@ -24,7 +24,7 @@ func TestRuleDefinitionRejectsDuplicateSourceIdentity(t *testing.T) {
 
 func TestRuleDefinitionRejectsStoredSamples(t *testing.T) {
 	definition := []byte(`{"contract_version":"v1","parse":{"mode":"json"},"branches":[],"samples":["private-log-sample"]}`)
-	if _, err := normalizer.CompileDefinition(definition); !errors.Is(err, normalizer.ErrInvalidRule) {
+	if _, err := normalizer.CompileDefinition(definition); !errors.Is(err, normalizer.ErrInvalidParsingRule) {
 		t.Fatalf("a rule accepted embedded log samples: %v", err)
 	}
 }
@@ -37,7 +37,7 @@ func TestMixedRuleRejectsShadowedBranch(t *testing.T) {
 			{"id":"login","name":"Login","class_uid":3002,"match":[{"field":"event","equals":"login"}]}
 		]
 	}`))
-	if !errors.Is(err, normalizer.ErrInvalidRule) {
+	if !errors.Is(err, normalizer.ErrInvalidParsingRule) {
 		t.Fatalf("unreachable branch was accepted: %v", err)
 	}
 }
@@ -51,7 +51,7 @@ func TestMixedRuleRejectsBranchCoveredBySeveralEarlierBranches(t *testing.T) {
 			{"id":"all-logins","name":"All logins","class_uid":3002,"match":[{"field":"event","equals":"login"},{"field":"status","in":["ok","failed"]}]}
 		]
 	}`
-	if _, err := normalizer.CompileDefinition([]byte(definition)); !errors.Is(err, normalizer.ErrInvalidRule) {
+	if _, err := normalizer.CompileDefinition([]byte(definition)); !errors.Is(err, normalizer.ErrInvalidParsingRule) {
 		t.Fatalf("branch covered by multiple earlier branches was accepted: %v", err)
 	}
 	withNewStatus := strings.Replace(definition, `["ok","failed"]`, `["ok","failed","timeout"]`, 1)
@@ -65,7 +65,7 @@ func TestRuleRejectsRemovedDefinitionOptions(t *testing.T) {
 		"id":"old","name":"Old","contract_version":"1.0.0","parse":{"mode":"json"},
 		"constants":{"class_uid":4001}
 	}`))
-	if !errors.Is(err, normalizer.ErrInvalidRule) {
+	if !errors.Is(err, normalizer.ErrInvalidParsingRule) {
 		t.Errorf("old definition accepted: %v", err)
 	}
 	_, err = normalizer.CompileDefinition([]byte(`{
@@ -73,7 +73,7 @@ func TestRuleRejectsRemovedDefinitionOptions(t *testing.T) {
 		"multiline":{"start_pattern":"^START","max_lines":4},
 		"branches":[{"id":"all","name":"All records","class_uid":4001,"match":[]}]
 	}`))
-	if !errors.Is(err, normalizer.ErrInvalidRule) {
+	if !errors.Is(err, normalizer.ErrInvalidParsingRule) {
 		t.Errorf("multiline definition accepted: %v", err)
 	}
 }
@@ -126,7 +126,7 @@ func TestV1RuleRejectsDuplicateSharedTargetsWithoutClassification(t *testing.T) 
 		"parse":{"mode":"json"},
 		"shared":{"field_map":{"src":"src_endpoint.ip","src_addr":"src_endpoint.ip"}}
 	}`))
-	if !errors.Is(err, normalizer.ErrInvalidRule) {
+	if !errors.Is(err, normalizer.ErrInvalidParsingRule) {
 		t.Fatalf("duplicate shared target accepted: %v", err)
 	}
 }
@@ -233,7 +233,7 @@ func TestRuleRejectsInvalidDefaults(t *testing.T) {
 	for _, defaults := range []string{`{"severity_id":1}`, `{"status_id":-1}`, `{"status_id":"1"}`, `{"status_id":null}`} {
 		definition := fmt.Sprintf(`{"contract_version":"v1","parse":{"mode":"json"},
 			"shared":{"field_map":{"outcome":"status_id"},"defaults":%s}}`, defaults)
-		if _, err := normalizer.CompileDefinition([]byte(definition)); !errors.Is(err, normalizer.ErrInvalidRule) {
+		if _, err := normalizer.CompileDefinition([]byte(definition)); !errors.Is(err, normalizer.ErrInvalidParsingRule) {
 			t.Errorf("%s accepted: %v", defaults, err)
 		}
 	}
@@ -318,7 +318,7 @@ func TestProcessExecutableRequiresFileNameAndTypeWhenMapped(t *testing.T) {
 	} {
 		_, _, err := normalizer.PrepareDefinition(json.RawMessage(fmt.Sprintf(definition, sample.mappings, sample.constants)))
 		if (err == nil) != sample.valid {
-			t.Errorf("process executable mapping %q with %q: %v", sample.mappings, sample.constants, err)
+			t.Errorf("process executable field mapping %q with %q: %v", sample.mappings, sample.constants, err)
 		}
 	}
 }
@@ -366,7 +366,7 @@ func TestDraftRejectsSharedFieldWithDifferentClassMeanings(t *testing.T) {
 	}
 }
 
-func TestMappingWriteRequiresDescriptionAndEventClass(t *testing.T) {
+func TestParsingRuleWriteRequiresDescriptionAndEventClass(t *testing.T) {
 	for _, item := range []struct{ definition, field string }{
 		{`{"contract_version":"v1","parse":{"mode":"json"}}`, "definition.description"},
 		{`{"contract_version":"v1","parse":{"mode":"json"},"description":"Network log"}`, "class_uid"},

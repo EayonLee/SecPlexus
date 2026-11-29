@@ -307,8 +307,8 @@ func (c *Channel) deliver(ctx context.Context, binding input.Entry, frame []byte
 
 	// 先按映射声明的字符集转成 UTF-8：syslog 信封里的主机名与消息
 	// 若按错误字符集解析，转出来的就是乱码，之后再无补救机会。
-	if entry.Mapping != nil {
-		decoded, decodeErr := entry.Mapping.Decode(trimmed)
+	if entry.ParsingRule != nil {
+		decoded, decodeErr := entry.ParsingRule.Decode(trimmed)
 		if decodeErr != nil {
 			meta.DecodeFailed = true
 			logging.From(ctx).Warn("Syslog message could not be decoded", "event", "syslog.decode_failed", "input_id", entry.ID)

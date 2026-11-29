@@ -49,7 +49,7 @@ func TestRuntimePoolLogsQueries(t *testing.T) {
 func TestClosedPoolListResponse(t *testing.T) {
 	pool := openPool(t)
 	pool.Close()
-	a := handler.Admin{Store: repository.NewAdminStore(pool)}
+	a := handler.Inputs{Store: repository.NewAdminStore(pool)}
 	router := gin.New()
 	router.GET("/inputs", a.ListInputs)
 	w := httptest.NewRecorder()

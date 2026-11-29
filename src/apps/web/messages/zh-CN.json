@@ -11,10 +11,10 @@
     "usersReset": "重置用户密码",
     "usersRoles": "分配用户角色",
     "ingestEventsRead": "查询已保存的安全事件",
-    "inputRead": "查看数据接入点与解析规则",
-    "inputWrite": "创建、修改、删除数据接入点与轮换令牌",
-    "mappingRead": "查看解析规则",
-    "mappingWrite": "创建、修改、删除解析规则"
+    "inputRead": "查看数据接入",
+    "inputWrite": "创建、修改、删除数据接入及轮换设备令牌",
+    "parsingRuleRead": "查看解析规则",
+    "parsingRuleWrite": "创建、修改、删除解析规则"
   },
   "Common": {
     "filterLabel": "{label}：",
@@ -85,7 +85,7 @@
     "audit": "审计日志",
     "users": "用户管理",
     "ingest": "数据接入",
-    "mappings": "解析规则",
+    "parsingRules": "解析规则",
     "inputs": "数据接入",
     "console": "控制台"
   },
@@ -155,7 +155,7 @@
   },
   "Management": {
     "inputResource": "数据接入",
-    "mappingResource": "解析规则",
+    "parsingRuleResource": "解析规则",
     "columns": "显示列",
     "exportUsers": "导出 CSV",
     "allRoles": "所有角色",
@@ -394,7 +394,7 @@
     "connection": "连接配置",
     "review": "确认配置",
     "step": "{current}/{total} · {title}",
-    "selectMapping": "选择解析规则",
+    "selectParsingRule": "选择解析规则",
     "nameRequired": "请输入接入点名称。",
     "portInvalid": "请输入 1024 至 65535 之间的端口。",
     "topicRequired": "请输入 Kafka 主题。",
@@ -438,9 +438,9 @@
     "save": "保存",
     "cancel": "取消",
     "toggle": "启用或停用",
-    "mapping": "解析规则",
+    "parsingRule": "解析规则",
     "loadingRule": "正在加载解析规则",
-    "mappingNone": "未绑定规则",
+    "parsingRuleNone": "未绑定规则",
     "search": "搜索名称、数据源厂商或数据源产品",
     "all": "全部",
     "clear": "清除筛选",
@@ -453,14 +453,14 @@
     "firstHttp": "向设备接入地址发送带 Bearer 令牌的请求。",
     "firstSyslog": "检查设备的接收主机、端口和 UDP/TCP 配置。",
     "firstKafka": "检查生产端是否向此集群和主题发送消息。",
-    "inspectMapping": "使用脱敏样本验证当前规则。",
+    "inspectParsingRule": "使用脱敏样本验证当前规则。",
     "updated": "更新时间",
     "pauseWarning": "停用后将停止接收此接入点的新日志。",
     "createInput": "新建接入点",
     "retry": "重试",
     "logSource": "日志来源",
     "genericSource": "通用接入",
-    "customMapping": "自定义规则",
+    "customParsingRule": "自定义规则",
     "refresh": "刷新",
     "useGeneric": "解除规则绑定",
     "allInputs": "全部接入点",
@@ -505,7 +505,7 @@
     "nameTaken": "名称已被使用，请更换名称。",
     "portTaken": "监听端口已被占用，请更换端口。"
   },
-  "MixedRule": {
+  "ParsingRuleEditor": {
     "branchName": "分支名称",
     "eventType": "事件类型",
     "chooseType": "选择事件类型",
@@ -557,7 +557,7 @@
     "unboundNotice": "绑定解析规则前，接收的记录将以未分类事件归档。",
     "diagnosticWindow": "统计范围为最近约 5 分钟。"
   },
-  "RuleWizard": {
+  "ParsingRuleWizard": {
     "revisionHistory": "修订历史",
     "revisionNumber": "修订 {version, number}",
     "currentRevision": "当前修订",
@@ -729,7 +729,7 @@
     "receiptTime": "接收时间",
     "sourceOrDefault": "请选择源字段或设置默认值"
   },
-  "Mappings": {
+  "ParsingRules": {
     "savedRule": "已保存解析规则「{name}」",
     "parserType": "解析类型",
     "fieldMap": "字段映射",
@@ -745,7 +745,7 @@
     "targetField": "OCSF 字段路径",
     "addField": "添加字段",
     "removeField": "移除字段",
-    "copyMapping": "复制为自定义规则",
+    "copyParsingRule": "复制为自定义规则",
     "copyName": "{name} 副本",
     "builtin": "内置",
     "view": "查看详情",
@@ -772,12 +772,12 @@
     "name": "名称",
     "version": "版本",
     "loadFailed": "无法加载解析规则",
-    "mappings": "解析规则",
+    "parsingRules": "解析规则",
     "samples": "日志样本",
     "samplesPlaceholder": "每行一条原始报文，与设备实际发送的一致",
     "verify": "验证样本",
     "samplesRequired": "至少添加一条日志样本。",
-    "createMapping": "新建规则",
+    "createParsingRule": "新建规则",
     "sampleTest": "样本试算",
     "fullEvent": "完整 OCSF 事件",
     "search": "搜索规则名称、描述、数据源厂商或数据源产品",

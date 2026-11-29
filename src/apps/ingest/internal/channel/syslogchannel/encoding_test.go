@@ -19,7 +19,7 @@ import (
 
 // 回归：GBK 的 syslog 报文必须在剥信封之前转码，否则主机名与消息都是乱码。
 func TestGBKSyslogMessageIsDecoded(t *testing.T) {
-	engine, err := normalizer.Compile(normalizer.Mapping{
+	engine, err := normalizer.Compile(normalizer.ParsingRule{
 		ID:        "gbk-syslog",
 		Name:      "gbk-syslog",
 		Parse:     parser.Spec{Mode: parser.ModeKV},
@@ -34,7 +34,7 @@ func TestGBKSyslogMessageIsDecoded(t *testing.T) {
 	port := freePort(t)
 	registry := input.NewMemory()
 	registry.Replace([]input.Entry{{
-		ID: "gbk-1", Protocol: input.ProtocolSyslog, Port: port, Mapping: engine,
+		ID: "gbk-1", Protocol: input.ProtocolSyslog, Port: port, ParsingRule: engine,
 	}})
 
 	publisher := &collector{}

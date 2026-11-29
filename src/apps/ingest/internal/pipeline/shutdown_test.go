@@ -52,7 +52,7 @@ func TestShutdownDrainsLastBatch(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- line.Start(ctx) }()
 
-	entry := input.Entry{ID: "c1", Protocol: input.ProtocolHTTP, Mapping: jsonRule(t)}
+	entry := input.Entry{ID: "c1", Protocol: input.ProtocolHTTP, ParsingRule: jsonRule(t)}
 	if err := line.Submit(context.Background(), entry, []byte(`{"src":"1.1.1.1"}`), time.Now(), pipeline.Meta{}); err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestSubmitAfterCloseReturnsErrClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	entry := input.Entry{ID: "c1", Protocol: input.ProtocolHTTP, Mapping: jsonRule(t)}
+	entry := input.Entry{ID: "c1", Protocol: input.ProtocolHTTP, ParsingRule: jsonRule(t)}
 
 	defer func() {
 		if recovered := recover(); recovered != nil {
@@ -110,7 +110,7 @@ func TestDrainTimeoutDropsAndCounts(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- line.Start(ctx) }()
 
-	entry := input.Entry{ID: "c1", Protocol: input.ProtocolHTTP, Mapping: jsonRule(t)}
+	entry := input.Entry{ID: "c1", Protocol: input.ProtocolHTTP, ParsingRule: jsonRule(t)}
 	if err := line.Submit(context.Background(), entry, []byte(`{"src":"1.1.1.1"}`), time.Now(), pipeline.Meta{}); err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestShutdownUsesOneDeadlineForAllBatches(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- line.Start(ctx) }()
-	entry := input.Entry{ID: "c1", Protocol: input.ProtocolHTTP, Mapping: jsonRule(t)}
+	entry := input.Entry{ID: "c1", Protocol: input.ProtocolHTTP, ParsingRule: jsonRule(t)}
 
 	for range 10 {
 		if err := line.Submit(ctx, entry, []byte(`{"src":"1.1.1.1"}`), time.Now(), pipeline.Meta{}); err != nil {
@@ -165,7 +165,7 @@ func TestShutdownUsesOneDeadlineForAllBatches(t *testing.T) {
 
 func TestQueueRejectsWhenInFlightBytesReachLimit(t *testing.T) {
 	line := pipeline.New(pipeline.Options{Workers: 1, QueueDepth: 8, MaxInFlightBytes: 64}, &strictPublisher{})
-	entry := input.Entry{ID: "c1", Protocol: input.ProtocolHTTP, Mapping: jsonRule(t)}
+	entry := input.Entry{ID: "c1", Protocol: input.ProtocolHTTP, ParsingRule: jsonRule(t)}
 	raw := make([]byte, 32)
 	ctx := context.Background()
 	for range 2 {

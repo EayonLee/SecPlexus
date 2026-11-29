@@ -67,7 +67,7 @@ authorization / enum / model 是被依赖的叶子包，不反向依赖任何上
 
 - handler 里直接写 SQL，或 repository 返回 HTTP 结构。
 - service 依赖 `*gin.Context`；它只接受 typed 值（`context.Context` + 值对象）。
-- service 依赖 `internal/model`（HTTP DTO）。用例输入定义在 `service/input.go`，
+- service 依赖 `internal/model`（HTTP DTO）。用例输入随所属资源放在 service 包内，
   字段已解析成领域取值（例如 `enum.UserStatus`）；handler 负责绑定 DTO 并映射到用例输入。
   这样换一种入口（CLI、消息队列）不需要改业务代码，测试也不必构造 HTTP 结构。
 - 跨越两个模块访问对方的 `internal`。
@@ -79,7 +79,7 @@ authorization / enum / model 是被依赖的叶子包，不反向依赖任何上
 
 - 每个 HTTP 服务使用一个原生 `gin.Engine`，从 `httpx/middleware.NewEngine` 取得公共请求日志、恢复、安全响应头及 404/405。`router.Handler` 只装配路由和中间件，构建服务依赖归 `bootstrap`。
 - 用模块前缀和业务资源分组，按相同鉴权和输入边界挂组级中间件。有独立权限、审计或尺寸限制的操作在路由上明确声明。设备推送、用户管理、服务凭证接口和探针各自配置边界。
-- 小型路由表集中在 `routes.go`。路由较多时，`routes.go` 注册探针、声明模块前缀、创建业务组并装配组级中间件；按业务在各自文件登记组内路由和操作权限。例如 Ingest 的接入点在 `inputs.go`，解析规则及其字段目录在 `mappings.go`。
+- 小型路由表集中在 `routes.go`。路由较多时，`routes.go` 注册探针、声明模块前缀、创建业务组并装配组级中间件；按业务在各自文件登记组内路由和操作权限。例如 Ingest 的接入点在 `inputs.go`，解析规则在 `parsing_rules.go`，事件字段目录在 `event_schema.go`。
 - 使用 Gin 的 `ShouldBindUri`、`ShouldBindQuery` 和适用的 JSON 绑定，失败经项目响应协议返回。流式接口用 Gin SSE 与显式刷新，保留取消、重新鉴权和断开语义。流式响应及设备报文各自声明适用的超时和大小预算。可信代理在读取客户端地址的入口显式配置。
 - 新服务接入现有构建、配置检查、启动和适用测试。路由表、允许与拒绝、响应契约及资源释放用测试验证。语言惯例依据 Go 的私有包布局，业务分组与独立中间件依据 Gin 的原生能力。[Go 项目布局](https://go.dev/doc/modules/layout) · [Gin 路由分组](https://gin-gonic.com/en/docs/routing/grouping-routes/) · [Gin 模型绑定](https://gin-gonic.com/en/docs/binding/binding-and-validation/)
 - Go lint 检查路由包直接导入数据库、Redis 或 Kafka 驱动，以及仓储、用例和内部消费者导入 Gin。新 Go 服务沿用同一检查入口。[depguard 配置](https://golangci-lint.run/docs/linters/configuration/#depguard)
@@ -126,7 +126,7 @@ authorization / enum / model 是被依赖的叶子包，不反向依赖任何上
 - 边界解析一次：HTTP 绑定在 `middleware`/`httpx` 完成，内部只接收 typed 值。
 - 哨兵错误跨层传递，映射集中在一处（`handler.writeError`），不层层重复 `if err != nil { log } `。
 - 不吞错：要么返回，要么记录并转换；不允许"记录后继续成功"。
-- 事务边界在 service；repository 方法接收调用方传入的连接/事务（`repository.DB`，可传 `*sql.DB` 或 `*sql.Tx`），不自行开事务。查询由 sqlc 生成（见 [数据访问规范](data-access.md)）。
+- IAM 跨资源用例在 service 调用 Store.Transaction，并向各仓储操作传入同一事务。Ingest 接入或规则的单次修改由 AdminStore 在同一个 PostgreSQL 事务内提交业务数据和审计 outbox。查询由 sqlc 生成（见 [数据访问规范](data-access.md)）。
 - 幂等：启动同步、迁移、维护命令重复执行后状态一致。
 
 ## 5. 日志与审计

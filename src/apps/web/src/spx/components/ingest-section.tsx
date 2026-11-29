@@ -51,7 +51,7 @@ export function SourceIdentityFields({
   required?: boolean;
   readOnly?: boolean;
 }) {
-  const t = useTranslations("Mappings");
+  const t = useTranslations("ParsingRules");
   return (
     <FieldGroup className="grid gap-4 sm:grid-cols-2">
       {(

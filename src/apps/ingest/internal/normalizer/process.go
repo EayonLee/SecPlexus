@@ -30,46 +30,46 @@ type Extraction struct {
 }
 
 // CompileExtraction 编译真实接收和提取预览共用的解析设置。
-func CompileExtraction(spec Extraction) (*Compiled, error) {
+func CompileExtraction(spec Extraction) (*CompiledParsingRule, error) {
 	if len(spec.Processors) > 8 {
-		return nil, fmt.Errorf("%w: too many field processors", ErrInvalidRule)
+		return nil, fmt.Errorf("%w: too many field processors", ErrInvalidParsingRule)
 	}
 	targets := make(map[string]bool, len(spec.Processors))
 	for _, step := range spec.Processors {
 		if step.Source == "" || len(step.Source) > 128 || !branchID.MatchString(step.Target) ||
 			step.Source == step.Target || targets[step.Target] || isSensitiveKey(step.Source) || isSensitiveKey(step.Target) {
-			return nil, fmt.Errorf("%w: invalid field processor", ErrInvalidRule)
+			return nil, fmt.Errorf("%w: invalid field processor", ErrInvalidParsingRule)
 		}
 		switch step.Operation {
 		case "json":
 			if len(step.Path) > 128 || strings.Count(step.Path, ".") > 7 || isSensitiveKey(step.Path) {
-				return nil, fmt.Errorf("%w: invalid JSON extraction path", ErrInvalidRule)
+				return nil, fmt.Errorf("%w: invalid JSON extraction path", ErrInvalidParsingRule)
 			}
 			if _, err := validatePath(step.Path); err != nil {
-				return nil, fmt.Errorf("%w: %w", ErrInvalidRule, err)
+				return nil, fmt.Errorf("%w: %w", ErrInvalidParsingRule, err)
 			}
 		case "trim_prefix", "trim_suffix":
 			if step.Value == "" || len(step.Value) > 256 {
-				return nil, fmt.Errorf("%w: invalid trim text", ErrInvalidRule)
+				return nil, fmt.Errorf("%w: invalid trim text", ErrInvalidParsingRule)
 			}
 		case "trim", "decode_base64", "decode_uri", "decode_hex":
 		default:
-			return nil, fmt.Errorf("%w: unknown field processor", ErrInvalidRule)
+			return nil, fmt.Errorf("%w: unknown field processor", ErrInvalidParsingRule)
 		}
 		if (step.Operation != "json" && step.Path != "") ||
 			(step.Operation != "trim_prefix" && step.Operation != "trim_suffix" && step.Value != "") {
-			return nil, fmt.Errorf("%w: unexpected field processor parameter", ErrInvalidRule)
+			return nil, fmt.Errorf("%w: unexpected field processor parameter", ErrInvalidParsingRule)
 		}
 		targets[step.Target] = true
 	}
 	for _, step := range spec.Processors {
 		delete(targets, step.Target)
 		if targets[step.Source] {
-			return nil, fmt.Errorf("%w: field processor refers to a later output", ErrInvalidRule)
+			return nil, fmt.Errorf("%w: field processor refers to a later output", ErrInvalidParsingRule)
 		}
 	}
 
-	engine, err := compile(Mapping{Parse: spec.Parse, Encoding: spec.Encoding})
+	engine, err := compile(ParsingRule{Parse: spec.Parse, Encoding: spec.Encoding})
 	if err != nil {
 		return nil, err
 	}
@@ -78,7 +78,7 @@ func CompileExtraction(spec Extraction) (*Compiled, error) {
 }
 
 // ProcessFields 保留原始字段并添加派生字段；单字段失败只影响该项。
-func (e *Compiled) ProcessFields(original map[string]any) (map[string]any, []Issue) {
+func (e *CompiledParsingRule) ProcessFields(original map[string]any) (map[string]any, []Issue) {
 	if len(e.processors) == 0 {
 		return original, nil
 	}

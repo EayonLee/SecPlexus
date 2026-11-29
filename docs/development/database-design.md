@@ -160,3 +160,5 @@ WHERE n.nspname='iam' AND c.relkind='r' ORDER BY 1;
 - [Google SQL Style Guide](https://sqlstyle.guide/)：命名、可读性与列顺序约定。
 - [OWASP Logging Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html)：审计事件与敏感字段禁止记录。
 - [golang-standards/project-layout](https://github.com/golang-standards/project-layout)：模块内 `internal` 边界与私有代码约定。
+
+扩大持续增长表的 CHECK 取值范围时，短事务内替换约束并使用 NOT VALID 检查新写入，单独迁移验证已有记录。IAM 的事件审计目标见迁移 00004、00005。回退到更小取值集合前，先检查已写入的新类别；回退不得丢弃历史审计事实。

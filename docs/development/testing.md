@@ -163,6 +163,8 @@ manual模式创建相同的独立双副本栈，在权限0600的临时文件中�
 ## 可信入口与生命周期回归
 
 全栈 E2E 启动 Web、IAM、Console 和 Ingest。可以提供上面的三项测试连接，或显式 `--docker` 创建测试组件。远程 PG 只创建/删除本次随机临时库；Redis 只删除该库唯一账号/会话的精确键，不执行 FLUSH 或全平台前缀清理，也不删除共享来源桶。共用 DB 时来源桶仍共享计数并按原 TTL 到期，测试账号必须唯一。使用共享组件前需明确确认环境。备份恢复集成另需兼容版本的 pg_dump/pg_restore。
+接入配置刷新测试会写 Redis 实例成员租约。使用外部依赖时，可通过 `SPX_TEST_ISOLATED_REDIS_URL` 指定本次测试独占的 Redis；容器测试入口自动使用本次创建的实例。
+
 Kafka 集成入口的 `--docker` 模式会启动临时 broker，实测最早位移、发布失败重投和同实体的生产批次内顺序。使用自备隔离 broker 时：`SPX_TEST_KAFKA_BROKERS=host:9092 go test -tags=integration ./src/apps/ingest/internal/channel/kafkachannel/`。
 
 共享 HTTP 生命周期的真实监听测试覆盖后一个绑定失败释放前者、多个监听并行停止接收、默认及自定义 BaseContext 的活跃事件流观察退出取消，并保留自定义上下文值及无强杀退出；执行 `go test -race ./src/packages/go/httpx`。服务自身的资源仍由各 bootstrap 拥有，测试不停止已有进程。定向 Axios 边界测试使用真实本机 HTTP 响应覆盖迟到 401、错误密码及无效写入确认，不以手写 mock 实现代替网络/Axios 行为。
@@ -189,3 +191,5 @@ IAM 真实 HTTP 用例在同一监听验证用户路由和 `POST /api/v1/iam/aut
 ## 启动预检回归
 
 `node --test scripts/preflight.test.mjs` 在临时工作副本运行真实 Go CLI：后续模块配置无效时，断言迁移尚未执行且没有业务日志。原生命令测试把依赖指向不可达本机端口，验证 `check-config` 不发起运行连接；字段诊断断言不包含输入秘密。`make config [MODULES="模块"]` 本身是离线校验，不等同于集成测试或网络就绪验收。
+
+涉及服务动作或审计目标的改动，使用受限服务凭据验证权限预检，并从真实资源路由检查 IAM 审计查询结果。审计表约束与去重使用隔离 PostgreSQL 验证。

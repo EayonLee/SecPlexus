@@ -13,8 +13,8 @@ import (
 func TestStatsCountPerProtocol(t *testing.T) {
 	line, _ := start(t, pipeline.Options{Workers: 2, BatchSize: 4, FlushInterval: 10 * time.Millisecond})
 
-	httpEntry := input.Entry{ID: "h1", Protocol: input.ProtocolHTTP, Mapping: jsonRule(t)}
-	syslogEntry := input.Entry{ID: "s1", Protocol: input.ProtocolSyslog, Mapping: jsonRule(t)}
+	httpEntry := input.Entry{ID: "h1", Protocol: input.ProtocolHTTP, ParsingRule: jsonRule(t)}
+	syslogEntry := input.Entry{ID: "s1", Protocol: input.ProtocolSyslog, ParsingRule: jsonRule(t)}
 
 	if err := line.Submit(context.Background(), httpEntry, []byte(`{"src":"10.0.0.1"}`), time.Now(), pipeline.Meta{}); err != nil {
 		t.Fatal(err)

@@ -13,8 +13,8 @@ import (
 func TestStatsCountPerInput(t *testing.T) {
 	line, _ := start(t, pipeline.Options{Workers: 2, BatchSize: 4, FlushInterval: 10 * time.Millisecond})
 
-	healthy := input.Entry{ID: "input-a", Protocol: input.ProtocolHTTP, Mapping: jsonRule(t)}
-	broken := input.Entry{ID: "input-b", Protocol: input.ProtocolHTTP, Mapping: jsonRule(t)}
+	healthy := input.Entry{ID: "input-a", Protocol: input.ProtocolHTTP, ParsingRule: jsonRule(t)}
+	broken := input.Entry{ID: "input-b", Protocol: input.ProtocolHTTP, ParsingRule: jsonRule(t)}
 
 	if err := line.Submit(context.Background(), healthy, []byte(`{"src":"10.0.0.1"}`), time.Now(), pipeline.Meta{}); err != nil {
 		t.Fatal(err)

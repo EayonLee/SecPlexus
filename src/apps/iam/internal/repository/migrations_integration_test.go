@@ -6,14 +6,19 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3"
 	"github.com/pressly/goose/v3/database"
 
 	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/repository"
 	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/testutil"
+	"github.com/EayonLee/SecPlexus/src/apps/iam/migrations"
 )
 
 func TestFailedMigrationCanBeRetriedAndConcurrentMigrationsConverge(t *testing.T) {
@@ -220,5 +225,97 @@ func TestMigrationStatusDistinguishesPendingCurrentAndAhead(t *testing.T) {
 	}
 	if err := store.VerifySchema(ctx); err == nil {
 		t.Fatal("future schema accepted by older application")
+	}
+}
+
+func TestParsingRuleAuditTargetMigration(t *testing.T) {
+	ctx := context.Background()
+	store := testutil.UnmigratedDatabase(t)
+	db := stdlib.OpenDBFromPool(store.Pool)
+	defer func() { _ = db.Close() }()
+	if _, err := db.ExecContext(ctx, "CREATE SCHEMA iam"); err != nil {
+		t.Fatal(err)
+	}
+	ledger, err := database.NewStore(database.DialectPostgres, "iam.goose_db_version")
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider, err := goose.NewProvider("", db, migrations.Files, goose.WithStore(ledger), goose.WithDisableGlobalRegistry(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(ctx, 2); err != nil {
+		t.Fatal(err)
+	}
+	const insertAudit = `INSERT INTO iam.audit_events(id, actor_type, action, target_type, outcome, request_id)
+		VALUES(gen_random_uuid(), 'system', 'ingest.parsing_rule.write', $1, 'success', 'rename-test') RETURNING id`
+	var id string
+	if err := db.QueryRowContext(ctx, insertAudit, "mapping").Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.Migrate(ctx, store.Pool.Config().ConnConfig.ConnString()); err != nil {
+		t.Fatal(err)
+	}
+	var target string
+	if err := db.QueryRowContext(ctx, "SELECT target_type FROM iam.audit_events WHERE id = $1", id).Scan(&target); err != nil || target != "parsing_rule" {
+		t.Fatalf("migrated target = %q, err = %v", target, err)
+	}
+	for _, stmt := range []string{"UPDATE iam.audit_events SET action = 'changed' WHERE id = $1", "DELETE FROM iam.audit_events WHERE id = $1"} {
+		_, err := db.ExecContext(ctx, stmt, id)
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) || pgErr.Code != "42501" {
+			t.Fatalf("expected append-only protection, got %v", err)
+		}
+	}
+	var pgErr *pgconn.PgError
+	if err := db.QueryRowContext(ctx, insertAudit, "mapping").Scan(&id); !errors.As(err, &pgErr) || pgErr.Code != "23514" {
+		t.Fatalf("expected old target to violate check constraint, got %v", err)
+	}
+}
+
+func TestEventAuditTargetValidationAllowsConcurrentWrites(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	store := testutil.UnmigratedDatabase(t)
+	db := store.DB
+	if _, err := db.ExecContext(ctx, "CREATE SCHEMA iam"); err != nil {
+		t.Fatal(err)
+	}
+	ledger, err := database.NewStore(database.DialectPostgres, "iam.goose_db_version")
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider, err := goose.NewProvider("", db, migrations.Files, goose.WithStore(ledger), goose.WithDisableGlobalRegistry(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = provider.UpTo(ctx, 3); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.ExecContext(ctx, `INSERT INTO iam.audit_events(id,actor_type,action,target_type,outcome,request_id)
+	SELECT gen_random_uuid(),'system','ingest.input.read','input','denied',i::text FROM generate_series(1,10000) s(i)`); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	if _, err = provider.UpTo(ctx, 4); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("installed expanded audit target on 10000 rows in %s", time.Since(start))
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err = tx.ExecContext(ctx, `INSERT INTO iam.audit_events(id,actor_type,action,target_type,outcome,request_id)
+	VALUES(gen_random_uuid(),'system','ingest.events.read','event','denied','concurrent')`); err != nil {
+		t.Fatal(err)
+	}
+	start = time.Now()
+	if _, err = provider.UpTo(ctx, 5); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("validated audit target with open writer in %s", time.Since(start))
+	if err = tx.Commit(); err != nil {
+		t.Fatal(err)
 	}
 }

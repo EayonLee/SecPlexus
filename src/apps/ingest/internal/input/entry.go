@@ -32,17 +32,17 @@ type Entry struct {
 	Revision             int64 // 数据接入配置修订。
 	CredentialGeneration int64 // 设备凭据代次。
 
-	ParsingRuleID      string               // 实际编译使用的解析规则 ID。
-	ParsingRuleVersion int                  // 实际编译使用的规则修订。
-	Vendor             string               // 来源厂商，由接入配置提供。
-	Product            string               // 来源产品，可独立于厂商配置。
-	ID                 string               // 接入点标识，事件里回填。
-	Name               string               // 展示名称，仅用于日志与诊断。
-	Protocol           Protocol             // 接入方式。
-	Mapping            *normalizer.Compiled // 已编译的解析规则；nil 表示未绑定。
-	Token              [sha256.Size]byte    // HTTP 通道的令牌摘要；空值表示该接入点不走 HTTP。
-	Port               int                  // syslog 通道的监听端口；0 表示未绑定。
-	Kafka              KafkaBinding         // Kafka 消费绑定；仅 ProtocolKafka 使用。
+	ParsingRuleID      string                          // 实际编译使用的解析规则 ID。
+	ParsingRuleVersion int                             // 实际编译使用的规则修订。
+	Vendor             string                          // 来源厂商，由接入配置提供。
+	Product            string                          // 来源产品，可独立于厂商配置。
+	ID                 string                          // 接入点标识，事件里回填。
+	Name               string                          // 展示名称，仅用于日志与诊断。
+	Protocol           Protocol                        // 接入方式。
+	ParsingRule        *normalizer.CompiledParsingRule // 已编译的解析规则；nil 表示未绑定。
+	Token              [sha256.Size]byte               // HTTP 通道的令牌摘要；空值表示该接入点不走 HTTP。
+	Port               int                             // syslog 通道的监听端口；0 表示未绑定。
+	Kafka              KafkaBinding                    // Kafka 消费绑定；仅 ProtocolKafka 使用。
 }
 
 // KafkaBinding 描述要消费的外部总线。
@@ -84,8 +84,8 @@ type Lookup interface {
 	ByTokenDigest(digest [sha256.Size]byte) (Entry, bool)
 	// SyslogBindings 返回所有已绑定端口的 syslog 接入点，供热重载与监听器启动使用。
 	SyslogBindings() []Entry
-	// KafkaSources 返回所有绑定完整的 Kafka 消费接入点。
-	KafkaSources() []Entry
+	// KafkaInputs 返回所有绑定完整的 Kafka 消费接入点。
+	KafkaInputs() []Entry
 }
 
 // Memory 是通道共享的不可变来源快照索引。
@@ -193,8 +193,8 @@ func (m *Memory) SyslogBindings() []Entry {
 	return bindings
 }
 
-// KafkaSources 返回绑定完整的 Kafka 接入点。
-func (m *Memory) KafkaSources() []Entry {
+// KafkaInputs 返回绑定完整的 Kafka 接入点。
+func (m *Memory) KafkaInputs() []Entry {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	if !m.available() {

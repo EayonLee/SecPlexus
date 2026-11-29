@@ -38,8 +38,8 @@ func (s *Server) Metrics(c *gin.Context) {
 	writeCounter(w, "spx_ingest_dropped_total", "排空超时被丢弃的事件数", stats.Dropped)
 	writeGauge(w, "spx_ingest_queue_depth", "当前待解析队列长度", int64(stats.QueueDepth))
 	writeGauge(w, "spx_ingest_in_flight_input_bytes", "待解析及正在解析的输入字节", stats.InFlightBytes)
-	if s.SourceSnapshotAge != nil {
-		writeGauge(w, "spx_ingest_source_snapshot_age_seconds", "距上次确认接入配置的秒数", int64(s.SourceSnapshotAge()/time.Second))
+	if s.InputSnapshotAge != nil {
+		writeGauge(w, "spx_ingest_input_snapshot_age_seconds", "距上次确认接入配置的秒数", int64(s.InputSnapshotAge()/time.Second))
 	}
 	if s.KafkaOffsetsRejected != nil {
 		writeCounter(w, "spx_ingest_kafka_offsets_rejected_total", "Kafka 因位移或主题身份异常暂停分区的次数", s.KafkaOffsetsRejected())

@@ -61,7 +61,7 @@ func newGuard(t *testing.T, allowed bool, status int) (*gin.Engine, *[]iamclient
 
 	gin.SetMode(gin.TestMode)
 	engine := middleware.NewEngine()
-	engine.POST("/api/v1/ingest/inputs/:id", middleware.Guard(client, iamclient.PermissionIngestInputWrite, "input"), func(c *gin.Context) {
+	engine.POST("/api/v1/ingest/inputs/:id", middleware.Guard(client, iamclient.PermissionIngestInputWrite, "input", "id"), func(c *gin.Context) {
 		c.Status(http.StatusOK)
 	})
 
@@ -75,7 +75,7 @@ func TestGuardDeniesWithoutPermission(t *testing.T) {
 	engine, audits := newGuard(t, false, http.StatusForbidden)
 
 	response := httptest.NewRecorder()
-	engine.ServeHTTP(response, trustedRequest("/api/v1/ingest/inputs/x1"))
+	engine.ServeHTTP(response, trustedRequest("/api/v1/ingest/inputs/9d26a9d3-431c-4c0b-8773-4ac0d73869a3"))
 
 	if response.Code != http.StatusForbidden {
 		t.Fatalf("状态 = %d，期望 403", response.Code)
@@ -83,7 +83,7 @@ func TestGuardDeniesWithoutPermission(t *testing.T) {
 	if len(*audits) != 1 || (*audits)[0].Outcome != "denied" {
 		t.Fatalf("审计 = %#v", *audits)
 	}
-	if (*audits)[0].TargetID != "x1" {
+	if (*audits)[0].TargetID != "9d26a9d3-431c-4c0b-8773-4ac0d73869a3" {
 		t.Fatalf("target_id = %q，期望路由参数", (*audits)[0].TargetID)
 	}
 }
@@ -93,7 +93,7 @@ func TestGuardAllowsAndAuditsSuccess(t *testing.T) {
 	engine, audits := newGuard(t, true, 0)
 
 	response := httptest.NewRecorder()
-	engine.ServeHTTP(response, trustedRequest("/api/v1/ingest/inputs/x1"))
+	engine.ServeHTTP(response, trustedRequest("/api/v1/ingest/inputs/9d26a9d3-431c-4c0b-8773-4ac0d73869a3"))
 
 	if response.Code != http.StatusOK {
 		t.Fatalf("状态 = %d，期望 200", response.Code)
@@ -111,7 +111,7 @@ func TestGuardFailsClosedWhenIAMUnavailable(t *testing.T) {
 	engine, audits := newGuard(t, true, http.StatusInternalServerError)
 
 	response := httptest.NewRecorder()
-	engine.ServeHTTP(response, trustedRequest("/api/v1/ingest/inputs/x1"))
+	engine.ServeHTTP(response, trustedRequest("/api/v1/ingest/inputs/9d26a9d3-431c-4c0b-8773-4ac0d73869a3"))
 
 	if response.Code != http.StatusServiceUnavailable {
 		t.Fatalf("状态 = %d，期望 503", response.Code)
@@ -134,7 +134,7 @@ func trustedRequest(path string) *http.Request {
 func TestGuardRejectsMissingCSRFToken(t *testing.T) {
 	engine, audits := newGuard(t, true, 0)
 
-	request := httptest.NewRequest(http.MethodPost, "/api/v1/ingest/inputs/x1", nil)
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/ingest/inputs/9d26a9d3-431c-4c0b-8773-4ac0d73869a3", nil)
 	request.Header.Set("Origin", "https://console.example")
 
 	response := httptest.NewRecorder()
@@ -152,7 +152,7 @@ func TestGuardRejectsMissingCSRFToken(t *testing.T) {
 func TestGuardRejectsCrossOrigin(t *testing.T) {
 	engine, audits := newGuard(t, true, 0)
 
-	request := httptest.NewRequest(http.MethodPost, "/api/v1/ingest/inputs/x1", nil)
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/ingest/inputs/9d26a9d3-431c-4c0b-8773-4ac0d73869a3", nil)
 	request.Header.Set("Origin", "https://evil.example")
 	request.Header.Set("X-CSRF-Token", "csrf-token")
 
@@ -199,7 +199,7 @@ func TestGuardSkipsAuditForSuccessfulRead(t *testing.T) {
 	defer client.Close()
 
 	engine := middleware.NewEngine()
-	engine.GET("/api/v1/ingest/inputs", middleware.Guard(client, iamclient.PermissionIngestInputRead, "input"),
+	engine.GET("/api/v1/ingest/inputs", middleware.Guard(client, iamclient.PermissionIngestInputRead, "input", "id"),
 		func(c *gin.Context) { c.Status(http.StatusOK) })
 
 	response := httptest.NewRecorder()
@@ -210,5 +210,14 @@ func TestGuardSkipsAuditForSuccessfulRead(t *testing.T) {
 	}
 	if len(*audits) != 0 {
 		t.Fatalf("读成功不应写审计: %#v", *audits)
+	}
+}
+
+func TestGuardAuditsDeniedRequestWithoutInvalidTarget(t *testing.T) {
+	engine, audits := newGuard(t, false, http.StatusForbidden)
+	response := httptest.NewRecorder()
+	engine.ServeHTTP(response, trustedRequest("/api/v1/ingest/inputs/invalid-id"))
+	if response.Code != http.StatusForbidden || len(*audits) != 1 || (*audits)[0].TargetID != "" || (*audits)[0].RequestID == "" {
+		t.Fatal("denied request must be traceable without forwarding an invalid resource ID")
 	}
 }

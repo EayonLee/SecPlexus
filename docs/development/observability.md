@@ -39,7 +39,7 @@ Go 服务沿用标准 `log/slog`，通过 `src/packages/go/logging` 创建 JSON 
 | PostgreSQL / Redis | dependency.failed、dependency.unready、dependency.recovered | 区分建连与就绪故障，看 dependency 和可用的受控错误类别 |
 | 内部 IAM 调用 | rpc.completed、rpc.failed | 请求和上游请求关联、action、受控失败阶段、TLS/网络错误类别 |
 | Ingest HTTP 接收 | ingest.receive_rejected、ingest.submit_aborted、ingest.delivery_unconfirmed | 查限额、限流器、并发容量或发布确认。queued 为已入队数，confirmed 为已观察到回执数，confirmed_prefix 为从头连续确认、可向设备报告的条数 |
-| Ingest 解析与发布 | parse.degraded、parse.summary、parse.recovered、parse.overflow、publish.retry | 按 input_id、parsing_rule_id 和 rule_version 查首次异常、每分钟原因计数和恢复。超出跟踪上限的异常合计输出 |
+| Ingest 解析与发布 | parse.degraded、parse.summary、parse.recovered、parse.overflow、publish.retry | 按 input_id、parsing_rule_id 和 parsing_rule_version 查首次异常、每分钟原因计数和恢复。超出跟踪上限的异常合计输出 |
 | Ingest 事件回查 | ingest.event.read_failed | 通过 event_id、window_ms 和安全错误字段定位。decode_event 表示 ClickHouse 已返回响应，但存储的内容无法解码为 JSON |
 | Ingest 存储消费 | ingest.events.batch_failed、ingest.events.quarantined | phase 区分写库、投递隔离主题、提交位移。stored_confirmed 和 quarantine_confirmed 是该批已获确认的数量，首条记录的 Kafka 坐标用于定位 |
 | 启动、关闭与迁移 | service.stopping、service.listener_failed、migration.completed、migration.failed | 生命周期阶段、耗时和安全诊断；初始化/就绪失败仍失败退出或返回 503 |
@@ -58,6 +58,8 @@ HTTP 结果、业务结果和依赖诊断各有用途；不要在每一层反复
 
 正常浏览器导航可能取消尚未完成的请求。确认请求上下文已取消时，IAM 和数据库层记录 Debug 取消事件；不将其归类为内部 500 或数据库故障。其他依赖超时、断连和真实服务错误仍按既定级别诊断。
 
-当前 HTTP 接入由[共享 Gin 中间件](../../src/packages/go/httpx/middleware/gin.go)使用原生 FullPath/Writer 和受控 CustomRecoveryWithWriter 实现；禁止启用 Gin 默认请求转储输出凭据。IAM 的[错误映射](../../src/apps/iam/internal/handler/server.go)在 SCS 提交屏障内处理 `c.Error/Abort`。
+当前 HTTP 接入由[共享 Gin 中间件](../../src/packages/go/httpx/middleware/gin.go)使用原生 FullPath/Writer 和受控 CustomRecoveryWithWriter 实现；禁止启用 Gin 默认请求转储输出凭据。IAM 的[错误映射](../../src/apps/iam/internal/handler/errors.go)在 SCS 提交屏障内处理 `c.Error/Abort`。
 
 HTTP 推送按拒绝原因记录窗口内首例，持续限流、并发过载和限流后端故障分别用 `ingest.receive_rejection_summary` 汇总一分钟的总次数。客户端取消请求不会触发限流服务故障告警。解析窗口内首次出现 `engine_panic` 单独以 Error 记录，即使该接入此前已发生格式错误。
+
+Ingest 审计投递按 `dependency` 区分队列读取（`audit_outbox.list`）、标记拒绝（`audit_outbox.reject`）、确认后删除（`audit_outbox.delete`）和 IAM 确认（`audit_delivery`）。重复 SQL 失败按操作和 SQLSTATE 汇总，首次失败、原因变化以及同一操作恢复各记录一次。单条审计被永久拒绝时，通过 `audit.delivery_rejected` 的 audit_id 查待处理记录。

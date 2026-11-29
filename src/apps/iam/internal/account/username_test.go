@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// TestNormalizeUsername 覆盖长度边界、首字符与连续特殊符；保留名单由 ValidateUsernameAvailable 负责。
+// TestNormalizeUsername 覆盖长度边界、首字符与连续特殊符；保留名单由 RejectReservedUsername 负责。
 func TestNormalizeUsername(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -51,17 +51,17 @@ func TestNormalizeUsername(t *testing.T) {
 	}
 }
 
-// TestValidateUsernameAvailable 覆盖创建期保留标识；登录路径不应受此限制。
-func TestValidateUsernameAvailable(t *testing.T) {
+// TestRejectReservedUsername 覆盖创建期保留标识；登录路径不应受此限制。
+func TestRejectReservedUsername(t *testing.T) {
 	for _, name := range []string{"root", "system", "master", "support", "api", "null", "undefined"} {
-		if err := ValidateUsernameAvailable(name); err == nil {
-			t.Errorf("ValidateUsernameAvailable(%q) accepted a reserved name", name)
+		if err := RejectReservedUsername(name); err == nil {
+			t.Errorf("RejectReservedUsername(%q) accepted a reserved name", name)
 		}
 	}
 
 	for _, name := range []string{"admin", "administrator", "analyst", "zhangsan"} {
-		if err := ValidateUsernameAvailable(name); err != nil {
-			t.Errorf("ValidateUsernameAvailable(%q) = %v, want accepted", name, err)
+		if err := RejectReservedUsername(name); err != nil {
+			t.Errorf("RejectReservedUsername(%q) = %v, want accepted", name, err)
 		}
 	}
 }

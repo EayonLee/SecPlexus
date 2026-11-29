@@ -13,11 +13,13 @@ import (
 
 // Deps 提供各业务路由所需的处理器和鉴权客户端。
 type Deps struct {
-	EventRead   gin.HandlerFunc      // 事件回查处理器。
-	Push        gin.HandlerFunc      // 设备推送处理器，拥有独立的认证、体积和媒体类型规则。
-	Admin       *handler.Admin       // 管理面处理器；为空时不注册管理接口。
-	EventSchema *handler.EventSchema // 事件字段目录处理器；为空时不注册目录接口。
-	IAM         *iamclient.Client    // 管理面鉴权与审计客户端。
+	EventRead gin.HandlerFunc // 事件回查处理器。
+	Push      gin.HandlerFunc // 设备推送处理器，拥有独立的认证、体积和媒体类型规则。
+
+	Inputs       *handler.Inputs       // 数据接入管理。
+	ParsingRules *handler.ParsingRules // 解析规则管理。
+	EventSchema  *handler.EventSchema  // 事件字段目录处理器；为空时不注册目录接口。
+	IAM          *iamclient.Client     // 管理面鉴权与审计客户端。
 }
 
 // Handler 在同一个 Gin 引擎中注册设备、管理和探针路由。
@@ -33,17 +35,20 @@ func Handler(server *handler.Server, deps Deps) http.Handler {
 		api.POST("/events/:input_id", deps.Push)
 	}
 	if deps.EventRead != nil && deps.IAM != nil {
-		api.GET("/events/:event_id", inputBoundary, middleware.Guard(deps.IAM, iamclient.PermissionIngestEventsRead, "event"), deps.EventRead)
+		api.GET("/events/:event_id", inputBoundary, middleware.Guard(deps.IAM, iamclient.PermissionIngestEventsRead, "event", "event_id"), deps.EventRead)
 	}
-	if deps.Admin != nil && deps.IAM != nil {
+	if deps.IAM != nil {
 		management := api.Group("", inputBoundary)
-		registerInputs(management.Group("/inputs"), deps.Admin, deps.IAM)
-		registerMappings(management.Group("/parsing-rules"), deps.Admin, deps.IAM)
+		if deps.Inputs != nil {
+			registerInputs(management.Group("/inputs"), deps.Inputs, deps.IAM)
+		}
+		if deps.ParsingRules != nil {
+			registerParsingRules(management.Group("/parsing-rules"), deps.ParsingRules, deps.IAM)
+		}
 		if deps.EventSchema != nil {
-			schema := management.Group("/event-schema", middleware.Guard(deps.IAM, iamclient.PermissionIngestParsingRuleRead, "mapping"))
+			schema := management.Group("/event-schema", middleware.Guard(deps.IAM, iamclient.PermissionIngestParsingRuleRead, "parsing_rule", ""))
 			registerEventSchema(schema, deps.EventSchema)
 		}
 	}
-
 	return engine
 }
