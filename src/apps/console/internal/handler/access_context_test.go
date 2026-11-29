@@ -26,7 +26,7 @@ func TestContextReturnsVerifiedPrincipal(t *testing.T) {
 	}
 
 	var body struct {
-		Data model.Context `json:"data"`
+		Data model.AccessContext `json:"data"`
 	}
 	if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)

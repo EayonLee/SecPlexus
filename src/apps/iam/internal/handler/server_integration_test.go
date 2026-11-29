@@ -24,12 +24,12 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/redis/go-redis/v9"
 
-	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/authentication"
 	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/config"
 	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/handler"
-	iammiddleware "github.com/EayonLee/SecPlexus/src/apps/iam/internal/middleware"
 	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/router"
+	iammiddleware "github.com/EayonLee/SecPlexus/src/apps/iam/internal/router/middleware"
 	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/service"
+	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/service/authentication"
 	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/testutil"
 	rediskey "github.com/EayonLee/SecPlexus/src/packages/go/redis/key"
 )
@@ -265,15 +265,24 @@ func newFixture(t *testing.T, configure func(*config.Config)) *httpFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server, err := handler.New(service, security, limiter, func(ctx context.Context) error {
-		if err := store.Pool.Ping(ctx); err != nil {
-			return err
-		}
-
-		return redisClient.Ping(ctx).Err()
-	})
+	slots := make(chan struct{}, 4)
+	auth, err := authentication.NewAuthenticator(service.Sessions, limiter, slots)
 	if err != nil {
 		t.Fatal(err)
+	}
+	server := &handler.Server{
+		Service:   service,
+		Security:  security,
+		Limiter:   limiter,
+		HashSlots: slots,
+		Auth:      auth,
+		ReadyCheck: func(ctx context.Context) error {
+			if err := store.Pool.Ping(ctx); err != nil {
+				return err
+			}
+
+			return redisClient.Ping(ctx).Err()
+		},
 	}
 
 	public.Config.Handler = router.Handler(server)

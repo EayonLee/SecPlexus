@@ -487,17 +487,19 @@ src/apps/iam/
     config/                类型化加载和校验，不建连接
     router/                路由注册
     handler/               请求绑定、统一错误映射
-      management/          用户、角色、审计管理
-    middleware/            Session 提交屏障、CSRF、服务凭证、契约校验
+                           用户、角色、权限及审计按业务资源分文件
+    router/middleware/     Session 提交屏障、CSRF、服务凭证、登录 IP 限流
     service/               用例、最终授权、事务、审计顺序
     repository/            sqlc 查询、锁、初始化、维护
-    authentication/        凭证用例、SCS、可撤销逻辑会话、限流
+    service/authentication/ 凭证用例、SCS、可撤销逻辑会话、限流
     authorization/         权限求值和委派规则（不依赖 HTTP 和存储）
     account/               账号、密码、邮箱、显示名、时区规则
     enum/                  数据库中封闭取值的 Go 常量（status、state、actor_type…）
     model/                 HTTP DTO 和请求边界校验
     testutil/              集成测试的隔离数据库
 ```
+
+配置和存储也使用 account 的账号值规则、authorization 的权限词汇与策略，两者作为模块私有业务包。登录与管理密码操作共享 bootstrap 装配的哈希并发预算。
 
 分层原则，handler 只管 HTTP，service 管事务和业务不变量，repository 管 SQL，authorization 是纯函数不碰 IO。
 目录、依赖方向与命名遵循[后端工程结构规范](../../../docs/development/backend-structure.md)。

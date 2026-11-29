@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/parsingrule"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/repository/sqlcgen"
-	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/validation"
 )
 
 // ParsingRuleRevision 是解析规则的不可变修订和发布证据。
@@ -17,7 +17,7 @@ type ParsingRuleRevision struct {
 	Vendor        string
 	Product       string
 	Definition    json.RawMessage
-	Verification  *validation.ParsingRuleVerification
+	Verification  *parsingrule.Verification
 	AuthorID      *string
 	RecordedAt    time.Time
 }
@@ -33,7 +33,7 @@ func (s *AdminStore) ListParsingRuleRevisions(ctx context.Context, id string, be
 
 	revisions := make([]ParsingRuleRevision, 0, len(rows))
 	for _, row := range rows {
-		var verification *validation.ParsingRuleVerification
+		var verification *parsingrule.Verification
 		if len(row.Verification) > 0 {
 			if err := json.Unmarshal(row.Verification, &verification); err != nil {
 				return nil, err
@@ -53,7 +53,7 @@ func (s *AdminStore) ReadParsingRuleRevision(ctx context.Context, id string, ver
 	if err != nil {
 		return ParsingRuleRevision{}, classify(err)
 	}
-	var verification *validation.ParsingRuleVerification
+	var verification *parsingrule.Verification
 	if len(row.Verification) > 0 {
 		if err := json.Unmarshal(row.Verification, &verification); err != nil {
 			return ParsingRuleRevision{}, err

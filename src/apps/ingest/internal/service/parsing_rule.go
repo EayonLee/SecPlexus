@@ -9,10 +9,10 @@ import (
 	"time"
 
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/input"
-	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/normalizer"
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/parsingrule"
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/parsingrule/normalizer"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/pipeline"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/repository"
-	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/validation"
 )
 
 // ErrInvalidParsingRuleDefinition 表示提交的规则定义无法通过解析器校验。
@@ -63,10 +63,10 @@ func PrepareParsingRuleWrite(request SaveParsingRuleInput) (repository.SaveParsi
 		AuthorID: request.AuthorID,
 	}
 	for _, item := range []struct {
-		field validation.Field
+		field parsingrule.Field
 		value *string
-	}{{validation.Name, &params.Name}, {validation.Vendor, &params.Vendor}, {validation.Product, &params.Product}} {
-		value, err := validation.ParsingRuleText(item.field, *item.value)
+	}{{parsingrule.Name, &params.Name}, {parsingrule.Vendor, &params.Vendor}, {parsingrule.Product, &params.Product}} {
+		value, err := parsingrule.ParsingRuleText(item.field, *item.value)
 		if err != nil {
 			return params, nil, err
 		}
@@ -77,13 +77,13 @@ func PrepareParsingRuleWrite(request SaveParsingRuleInput) (repository.SaveParsi
 		return params, nil, errors.Join(ErrInvalidParsingRuleDefinition, err)
 	}
 	if len(definition) > 4<<20 {
-		return params, nil, &validation.Issue{Field: "definition", Code: "too_long", Limit: 4 << 20}
+		return params, nil, &parsingrule.Issue{Field: "definition", Code: "too_long", Limit: 4 << 20}
 	}
 	params.Definition = definition
 	return params, engine, nil
 }
 
-func verifyParsingRuleWrite(ctx context.Context, params repository.SaveParsingRuleParams, engine *normalizer.CompiledParsingRule, current repository.ParsingRule, samples []string) (*validation.ParsingRuleVerification, error) {
+func verifyParsingRuleWrite(ctx context.Context, params repository.SaveParsingRuleParams, engine *normalizer.CompiledParsingRule, current repository.ParsingRule, samples []string) (*parsingrule.Verification, error) {
 	definition, vendor, product := params.Definition, params.Vendor, params.Product
 	required, err := ParsingRuleBranchesToVerify(current, definition, vendor, product)
 	if err != nil {
@@ -92,7 +92,7 @@ func verifyParsingRuleWrite(ctx context.Context, params repository.SaveParsingRu
 	if len(samples) == 0 && len(required) == 0 {
 		return current.Verification, nil
 	}
-	if err := validation.CheckSamples(samples); err != nil {
+	if err := parsingrule.CheckSamples(samples); err != nil {
 		return nil, err
 	}
 	verified, err := VerifyParsingRuleSamples(ctx, input.Entry{ParsingRule: engine, Vendor: vendor, Product: product}, samples, required, nil)
@@ -108,9 +108,9 @@ func verifyParsingRuleWrite(ctx context.Context, params repository.SaveParsingRu
 
 // VerifyParsingRuleSamples 使用实际解析链路逐条验证，预览和保存共用样本通过及分支覆盖条件。
 // 预览调用方可接收每条样本的诊断。保存只保留验证摘要。
-func VerifyParsingRuleSamples(ctx context.Context, source input.Entry, samples, required []string, observe func(int, pipeline.Event, map[string]any, error)) (validation.ParsingRuleVerification, error) {
-	verified := validation.ParsingRuleVerification{VerifiedAt: time.Now().UTC(), SampleCount: len(samples)}
-	var firstInvalid *validation.Issue
+func VerifyParsingRuleSamples(ctx context.Context, source input.Entry, samples, required []string, observe func(int, pipeline.Event, map[string]any, error)) (parsingrule.Verification, error) {
+	verified := parsingrule.Verification{VerifiedAt: time.Now().UTC(), SampleCount: len(samples)}
+	var firstInvalid *parsingrule.Issue
 	for index, sample := range samples {
 		if err := ctx.Err(); err != nil {
 			return verified, err
@@ -121,7 +121,7 @@ func VerifyParsingRuleSamples(ctx context.Context, source input.Entry, samples, 
 		}
 		if err != nil || event.Outcome.Status != pipeline.StatusOK {
 			if firstInvalid == nil {
-				firstInvalid = &validation.Issue{Field: validation.Field(fmt.Sprintf("samples.%d", index)), Code: "sample_not_verified"}
+				firstInvalid = &parsingrule.Issue{Field: parsingrule.Field(fmt.Sprintf("samples.%d", index)), Code: "sample_not_verified"}
 			}
 			continue
 		}
@@ -131,14 +131,14 @@ func VerifyParsingRuleSamples(ctx context.Context, source input.Entry, samples, 
 		}
 	}
 	if !source.ParsingRule.Classifies() {
-		return verified, &validation.Issue{Field: "class_uid", Code: "required"}
+		return verified, &parsingrule.Issue{Field: "class_uid", Code: "required"}
 	}
 	if firstInvalid != nil {
 		return verified, firstInvalid
 	}
 	for _, branch := range required {
 		if !slices.Contains(verified.CoveredBranches, branch) {
-			return verified, &validation.Issue{Field: "samples", Code: "insufficient_coverage"}
+			return verified, &parsingrule.Issue{Field: "samples", Code: "insufficient_coverage"}
 		}
 	}
 	slices.Sort(verified.CoveredBranches)

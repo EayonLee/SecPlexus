@@ -11,10 +11,11 @@ Prometheus、Grafana、moby、Terraform、Thanos）的目录实践。
 
 ```text
 src/
-  apps/<module>/            可独立启动的服务，一个模块一个进程边界
+  apps/<module>/            模块拥有服务入口，可按实际任务启动独立进程
     cmd/                    进程入口：参数解析、配置加载、选择命令
-    internal/               模块私有实现，Go 编译器强制不可被其他模块导入
-    migrations/             版本化 SQL 与 embed 声明
+    internal/               模块私有实现，Go 工具链限制其父目录树之外的包导入
+    schema/                 模块拥有的版本化数据契约、来源及生成入口
+    migrations/             模块拥有的版本化 DDL 与 embed 声明
     config.yaml             模块配置（唯一默认值来源）
     README.md               业务与技术说明、接口契约
   packages/go/<pkg>/        真实跨模块复用的代码（logging、result、httpx、iamclient…）
@@ -35,33 +36,25 @@ deploy/                     部署描述
 ## 2. 模块内分层
 
 ```text
-cmd/                       进程边界：cobra 命令、配置、信号、退出码
 internal/
-  router/                  路由注册与每个路由的认证方式
-  handler/                 协议边界：绑定、DTO、结果码映射
-  service/                 用例与事务边界：权限校验、不变量、审计
-  repository/              持久化：SQL、行锁、迁移、连接池
-  authorization/           授权规则（纯函数，不依赖 HTTP/DB）
-  authentication/          会话、凭据、限流
-  account/                 账号值对象校验与归一化
-  middleware/              会话、CSRF、来源、输入边界
-  model/                   HTTP 输入输出结构
-  enum/                    数据库封闭取值的 Go 常量
-  config/                  类型化配置加载与校验
-  bootstrap/               依赖装配、就绪检查、生命周期
-  connection/              模块私有协议适配；仅在多个业务入口确实复用时创建
-  channel/                 外部数据入口及其协议行为
-  consumer/                模块内部消息消费、处理与位移提交
-  testutil/                集成测试自有资源
+  bootstrap/               依赖装配、启动与停止。把运行期工作交给其业务拥有者
+  config/                  配置加载与校验
+  router/                  注册路由、声明权限、挂载中间件
+    middleware/            模块专有的会话、安全、请求边界处理
+  handler/                 绑定输入、调用用例、映射 HTTP 结果
+  model/                   对外 HTTP 请求与响应结构
+  service/                 用例、业务规则及跨资源事务编排
+  connection/              模块内复用的协议连接选项、认证及转换
+  enum/                    模块拥有的封闭取值及类型常量
+  repository/              数据读写、事务、命名 SQL 与生成的查询
+  testutil/                多个测试包共用的资源装配与清理
 ```
 
-依赖方向只能自上而下：
+这四个模块根目录和十个内部基础目录是项目约定，按实际职责启用。模块根还放 `config.yaml` 与 `README.md`。无自有数据契约或表的模块无需建立对应空目录。共用 HTTP 中间件由 `src/packages/go/httpx/middleware` 拥有。
 
-```text
-cmd → bootstrap → router → handler → service → repository
-                    ↘ middleware ↘ authentication ↘ account
-authorization / enum / model 是被依赖的叶子包，不反向依赖任何上层
-```
+HTTP 调用通常沿 router → handler → service → repository。bootstrap 装配依赖，后台任务和 CLI 也可以直接调用用例。简单的探针或上下文响应可以在入口直接完成。模型、枚举和可复用的业务值规则保持小而独立。包的父子目录只表达归属，导入方向由真正的调用关系决定。
+
+当一个业务能力有独立生命周期（如 Ingest 的事件写入器），或多个层需要同一套独立规则（如 IAM 的账号值规则），可使用具名业务包。新增一级业务包时，在模块 README 的实现结构处写明职责、实际调用方和单独建包的原因。优先沿用已有业务边界。
 
 禁止：
 
@@ -82,7 +75,7 @@ authorization / enum / model 是被依赖的叶子包，不反向依赖任何上
 - 小型路由表集中在 `routes.go`。路由较多时，`routes.go` 注册探针、声明模块前缀、创建业务组并装配组级中间件；按业务在各自文件登记组内路由和操作权限。例如 Ingest 的接入点在 `inputs.go`，解析规则在 `parsing_rules.go`，事件字段目录在 `event_schema.go`。
 - 使用 Gin 的 `ShouldBindUri`、`ShouldBindQuery` 和适用的 JSON 绑定，失败经项目响应协议返回。流式接口用 Gin SSE 与显式刷新，保留取消、重新鉴权和断开语义。流式响应及设备报文各自声明适用的超时和大小预算。可信代理在读取客户端地址的入口显式配置。
 - 新服务接入现有构建、配置检查、启动和适用测试。路由表、允许与拒绝、响应契约及资源释放用测试验证。语言惯例依据 Go 的私有包布局，业务分组与独立中间件依据 Gin 的原生能力。[Go 项目布局](https://go.dev/doc/modules/layout) · [Gin 路由分组](https://gin-gonic.com/en/docs/routing/grouping-routes/) · [Gin 模型绑定](https://gin-gonic.com/en/docs/binding/binding-and-validation/)
-- Go lint 检查路由包直接导入数据库、Redis 或 Kafka 驱动，以及仓储、用例和内部消费者导入 Gin。新 Go 服务沿用同一检查入口。[depguard 配置](https://golangci-lint.run/docs/linters/configuration/#depguard)
+- Go lint 检查路由包直接导入数据库、Redis 或 Kafka 驱动，以及仓储、用例、规则执行、流水线和事件写入器导入 Gin。新 Go 服务沿用同一检查入口。[depguard 配置](https://golangci-lint.run/docs/linters/configuration/#depguard)
 
 ## 3. 命名
 
@@ -105,13 +98,29 @@ authorization / enum / model 是被依赖的叶子包，不反向依赖任何上
 
 可自动验证的路径、枚举、类型、单位和目录覆盖由契约测试核对。术语是否准确表达业务由领域评审判断。依据见[Event 命名实例](../design/architecture/event-schema-research.md#归一化结果的命名依据)。
 
+### 按业务资源拆分
+
+维护已有业务时，先从它的路由找到处理器、用例、仓储、命名 SQL 和测试。各层沿用同一个资源名。例如解析规则的路由和处理器都叫 `parsing_rules.go`；规则修订有独立的读写操作，归入 `parsing_rule_revisions.go`。列表、分页、管理权限可以由多个资源共用，仅凭这些共同点不足以将不同资源的业务代码放进同一个 `management_lists.go`。
+
+同一资源的相关操作先放在同包同文件。出现能独立命名的职责时，在原包内按“资源 + 职责”拆文件，例如规则校验用 `parsing_rule_validation.go`。只有职责有独立调用方、依赖方向清晰时才拆包。评审时从一条实际操作走到它的测试，核对沿途的文件名和方法名能否说明操作的是哪个对象、做了什么。
+
+### 文件、子包与工具归属
+
+| 遇到的情况 | 放置方法 |
+|---|---|
+| 一个资源有多种操作 | 先在当前包按资源分文件，如 `handler/parsing_rules.go`。同一资源出现独立职责后用 `<resource>_<responsibility>.go`，如 `parsing_rule_revisions.go`。集合路由可用复数，复合名用资源单数作定语。 |
+| 同一业务在一层已有多组行为 | `handler`、`model`、`service`、`repository` 可分别按资源建子包。调用方能用一组清晰的操作访问该包且依赖无环时再拆。包名已说明对象时，内部用 `save.go`、`revision.go` 等职责名。其他层可继续用原文件。 |
+| 业务输入与存储结构相似 | HTTP DTO 属于 model，用例入参放到所属 service 文件，数据库行随 repository 或 sqlc 生成物。用角色和含义区分命名，例如 `ExpectedVersion` 表达并发写入的前提。 |
+| 单一用途的辅助函数或测试 | 辅助函数贴近其调用者；测试通常用同名 `*_test.go`，实库用 `*_integration_test.go`。同包夹具仍可放测试文件；只有跨包共用的测试装配进入 `testutil`。 |
+| 工程工具或生成器 | 全仓编排放 `scripts/`；模块运维命令从 `cmd/` 暴露；专用的契约生成器与源契约放 `schema/`。复用的运行时代码按具体能力命名；避免 `utils` 或 `common` 收纳无关职责。 |
+
 ### Go 标识符
 
 | 对象 | 规则 |
 |---|---|
 | 包 | 小写单数、无下划线、不用 `util`/`common`/`helpers` | 
 | 文件 | 按职责命名，不用 `helpers.go`；同一职责可拆 `<topic>_queries.go` |
-| 类型 | 名词；接口以 `-er` 结尾且只声明真实边界 |
+| 类型 | 名词；接口按调用方需要的行为命名，单方法接口适合用 `-er`，如 `Reader` |
 | 函数 | 动词开头；`Create`/`Update`/`Delete`/`Resolve`/`Sync` 表达副作用 |
 | 参数/变量 | 表达含义而非类型；`userID` 而不是 `id2` |
 | 错误 | 哨兵错误 `ErrXxx`；包装用 `%w` 并说明上下文 |
@@ -142,7 +151,7 @@ authorization / enum / model 是被依赖的叶子包，不反向依赖任何上
 - 没有调用方的函数、类型、常量立即删除，不"留着以后用"。
 - 重复实现同一语义的辅助函数（例如两个读内置角色 ID 的函数）合并为一个。
 - 提交前运行 `gofmt`、`go vet`、`make test`；新增行为先写失败测试。
-- 一个函数只做一件事；超过约 60 行或嵌套超过 3 层时拆分。
+- 按职责变化、错误处理边界和可读性拆函数；行数和嵌套深度可提示复查，拆出的方法应能用业务动作命名。
 
 ## 7. 并发、性能与可靠性
 
@@ -153,7 +162,7 @@ authorization / enum / model 是被依赖的叶子包，不反向依赖任何上
 
 ## 8. 新增模块检查清单
 
-- [ ] `src/apps/<module>/{cmd,internal,migrations,config.yaml,README.md}` 齐备
+- [ ] 模块包含 `cmd/`、`internal/`、`config.yaml` 和 `README.md`；拥有事件等版本化数据契约时有 `schema/`，拥有数据库结构时有 `migrations/`
 - [ ] 路由在 `internal/router`，每条路由声明认证方式
 - [ ] 分层与依赖方向符合第 2 节
 - [ ] 表结构与迁移符合[数据库设计规范](database-design.md)
@@ -162,6 +171,9 @@ authorization / enum / model 是被依赖的叶子包，不反向依赖任何上
 - [ ] `make test`、`make build` 通过；集成测试使用自有资源
 
 ## 依据
+
+- [Mattermost 服务端](https://docs.mattermost.com/developers/contribute/more-info/server) 的 API、业务与存储分层和[频道用例](https://github.com/mattermost/mattermost/blob/bb899772282ba447d6c96b6c49045ca0f7ffba21/server/channels/app/channel.go)展示了沿业务名称跨层定位的方法。
+- [Harbor 项目控制器](https://github.com/goharbor/harbor/blob/3cc8b5c161d34de16b27c17d1b2fc4bc5a7a046f/src/controller/project/controller.go)和[项目存储](https://github.com/goharbor/harbor/blob/3cc8b5c161d34de16b27c17d1b2fc4bc5a7a046f/src/pkg/project/dao/dao.go)展示了按实际业务拆子包。[Go 包命名](https://go.dev/blog/package-names)解释了包名与导出名如何配合。
 
 - [Organizing a Go module（Go 官方）](https://go.dev/doc/modules/layout)：`cmd`/`internal` 的官方解释。
 - [golang-standards/project-layout](https://github.com/golang-standards/project-layout)：`internal` 由编译器强制私有、

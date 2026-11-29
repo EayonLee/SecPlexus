@@ -39,7 +39,7 @@ sequenceDiagram
 - `internal/config`：独立YAML配置及环境变量覆盖。
 - `internal/router` 声明路由所需权限。`internal/handler` 读取已授权的身份。
 - [`iamclient`](../../packages/go/iamclient/client.go)：复用的IAM客户端，统一API路径、标准HTTP传输、有界请求、错误契约；不接受浏览器指定所需action。
-- [原生路由](internal/router/routes.go)、[响应模型](internal/model/context.go)及[IAM 客户端](../../packages/go/iamclient/client.go)定义实际边界；服务凭证不进入 Web。
+- [原生路由](internal/router/routes.go)、[响应模型](internal/model/access_context.go)及[IAM 客户端](../../packages/go/iamclient/client.go)定义实际边界；服务凭证不进入 Web。
 
 ## API
 
@@ -63,3 +63,7 @@ go run ./src/apps/console/cmd --config src/apps/console/config.yaml
 排查时先看存活与就绪探针，再用有效账号访问授权上下文。授权上下文调用失败时查 `rpc.failed`；就绪探针失败时查 `dependency.unready` 的 `reason`。连接失败先查网络，目录缺项先核对 IAM 权限目录。收到合法的上游请求号后，可到 IAM 查同一次请求。重复同因探测只记录首次故障，恢复记录 `dependency.recovered`。标准事件由 Ingest 写入 ClickHouse，并通过 Ingest 接口回查。 [配置指南](../../../docs/development/configuration.md) · [日志与错误定位](../../../docs/development/observability.md)
 
 Console 启动和就绪检查均核对服务凭据的 `console.context.read` 与 `iam.audit.write`。目录请求返回 401 或 403，或必需动作缺失时，服务在监听前退出。IAM 暂不可达时允许启动，就绪返回 503，直至 IAM 核验通过。服务凭据通过预检后，访问授权上下文仍需有效用户会话和用户权限。
+
+## 实现结构
+
+[router](internal/router) 登记探针和访问上下文路由，[handler](internal/handler) 使用 [model](internal/model) 返回已验证的身份上下文。[bootstrap](internal/bootstrap) 根据 [config](internal/config) 装配一个 IAM 客户端供路由鉴权和就绪预检使用。

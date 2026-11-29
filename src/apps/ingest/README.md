@@ -188,15 +188,17 @@ input:
 
 设备推送未获完整确认时，先用请求号查 `ingest.receive_rejected` 或 `ingest.delivery_unconfirmed`。后者分别记录入队数、已确认数和可向设备报告的连续确认数。用接入 ID、规则修订和时间段查 `parse.degraded` 及每分钟的异常摘要。追查入库时转到 `store-events` 进程，按主题、分区和位移核对 `ingest.events.batch_failed`。例如 `phase=commit_offsets` 且 `stored_confirmed>0` 表示写入已获确认，这批数据可能重放。
 
-监控 `spx_ingest_input_snapshot_age_seconds` 检查配置刷新，若刷新持续失败，[15 秒的快照租期](internal/bootstrap/input_refresh.go)届满后，旧配置停止受理。`spx_ingest_kafka_offsets_rejected_total` 增长时，从 `kafka.partition.offset_unavailable` 日志定位数据接入和分区，再核对消费组提交位移、主题 UUID 和保留范围。`spx_ingest_audit_outbox_available` 为 0 时检查数据库连接，为 1 时可按最老等待时长和积压定位投递故障。指标按 [Prometheus 文本格式](https://prometheus.io/docs/instrumenting/exposition_formats/#text-based-format) 输出。
+监控 `spx_ingest_input_snapshot_age_seconds` 检查配置刷新，若刷新持续失败，[15 秒的快照租期](internal/input/refresh/refresher.go)届满后，旧配置停止受理。`spx_ingest_kafka_offsets_rejected_total` 增长时，从 `kafka.partition.offset_unavailable` 日志定位数据接入和分区，再核对消费组提交位移、主题 UUID 和保留范围。`spx_ingest_audit_outbox_available` 为 0 时检查数据库连接，为 1 时可按最老等待时长和积压定位投递故障。指标按 [Prometheus 文本格式](https://prometheus.io/docs/instrumenting/exposition_formats/#text-based-format) 输出。
 
 创建 Kafka 数据接入时填写 `kafka_start_position`。`earliest` 读取最早可用消息，`since_created` 按 Kafka 记录时间从接入创建时刻开始。两种选项都沿用已有提交位移，位移超出保留范围时暂停对应分区。按创建时间开始时，重启仍使用原时间下界。[franz-go 消费位移](https://pkg.go.dev/github.com/twmb/franz-go@v1.22.3/pkg/kgo#ConsumeStartOffset)
 
 ## 源码与验证入口
 
+- 配置接入与规则修订的业务操作在 [service](internal/service)，包括管理事务提交后的审计投递。运行中的接入视图在 [input](internal/input)，[刷新器](internal/input/refresh)加载快照并确认实例激活状态。
+- [parsingrule](internal/parsingrule) 定义字段与样本约束、验证摘要；预览和实时接收使用同一套解析器与归一化实现。流水线负责队列、分区与发布确认，独立的事件写入进程在 ClickHouse 写入得到确认后提交 Kafka 位移。
 - 管理与启动：[router](internal/router) · [handler](internal/handler) · [cmd](cmd) · [config.yaml](config.yaml)
-- 接收与解析：[channel](internal/channel) · [parser](internal/parser) · [normalizer](internal/normalizer) · [pipeline](internal/pipeline)
-- 发布与事件存储：[publish](internal/publish) · [事件写入器](internal/eventwriter) · [repository/event](internal/repository/event) · [数据库迁移](migrations)
+- 接收与解析：[channel](internal/input/channel) · [parser](internal/parsingrule/parser) · [normalizer](internal/parsingrule/normalizer) · [pipeline](internal/pipeline)
+- 发布与事件存储：[publish](internal/pipeline/publish) · [事件写入器](internal/eventwriter) · [repository/event](internal/repository/event) · [数据库迁移](migrations)
 
 ```sh
 go test -race ./src/apps/ingest/...

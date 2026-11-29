@@ -22,7 +22,7 @@ func Register(engine gin.IRouter, server *handler.Server, guard *iamclient.Clien
 	}
 
 	group := engine.Group("/api/v1/console", middleware.Guard(guard, iamclient.PermissionConsoleContextRead, "session", ""))
-	group.GET("/context", server.Context)
+	group.GET("/context", server.AccessContext)
 }
 
 // Handler 在注册前装配公共中间件及输入边界。

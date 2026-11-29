@@ -7,9 +7,9 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/parsingrule"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/repository"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/service"
-	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/validation"
 	"github.com/EayonLee/SecPlexus/src/packages/go/logging"
 	"github.com/EayonLee/SecPlexus/src/packages/go/postgresql"
 	"github.com/EayonLee/SecPlexus/src/packages/go/result"
@@ -26,14 +26,14 @@ func writeParsingRuleInputError(c *gin.Context, err error) {
 
 func writeParsingRuleError(c *gin.Context, err error) {
 	w := c.Writer
-	var issue *validation.Issue
+	var issue *parsingrule.Issue
 	switch {
 	case errors.As(err, &issue):
 		result.FailFields(w, result.CodeInvalidRequest, result.FieldError{
 			Field: string(issue.Field), Code: issue.Code, Limit: issue.Limit,
 		})
 	case errors.Is(err, repository.ErrDuplicateName):
-		result.FailFields(w, result.CodeConflict, result.FieldError{Field: string(validation.Name), Code: "duplicate_name"})
+		result.FailFields(w, result.CodeConflict, result.FieldError{Field: string(parsingrule.Name), Code: "duplicate_name"})
 	case errors.Is(err, repository.ErrParsingRuleVersion):
 		result.FailFields(w, result.CodeConflict, result.FieldError{Field: "expected_version", Code: "revision_conflict"})
 	case errors.Is(err, service.ErrInvalidParsingRuleDefinition):

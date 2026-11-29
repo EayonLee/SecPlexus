@@ -25,10 +25,10 @@ Dependabot、Code scanning 与 Secret scanning 的告警原则上必须修复。
 - **状态**：dismissed（vulnerable code not used）
 - **依赖**：`github.com/gorilla/csrf v1.7.3`（上游最新，无修复版本）
 - **不可达依据**：该缺陷仅在应用把主机写入 `csrf.TrustedOrigins` 时成立。IAM 从未传入该选项
-  （见 `internal/middleware/security.go` 的 `csrf.Protect` 调用），并且对全部非安全方法**先**执行自己的
+  （见 `internal/router/middleware/security.go` 的 `csrf.Protect` 调用），并且对全部非安全方法**先**执行自己的
   Origin 白名单校验，不在白名单内直接返回 `iam.origin_invalid`；CSRF 令牌校验使用的是逐请求签名 Cookie + 请求头，
   不依赖 TrustedOrigins。
-- **补偿措施**：`internal/middleware/security_test.go` 的 `TestOriginAndCSRFBoundary` 覆盖缺失来源、
+- **补偿措施**：`internal/router/middleware/security_test.go` 的 `TestOriginAndCSRFBoundary` 覆盖缺失来源、
   非白名单来源与回环别名三类边界。
 - **后续**：上游若发布修复版本立即升级；若要迁移到 `net/http.CrossOriginProtection`（Go 1.25+）或
   `filippo.io/csrf`，需先评估语义变化（该替代方案**忽略令牌**、且放行不带 Fetch 元数据的非浏览器请求），

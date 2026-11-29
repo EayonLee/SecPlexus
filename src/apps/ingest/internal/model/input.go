@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/enum"
-	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/observation"
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/input/observation"
 )
 
 // Input 是管理面返回的数据接入点。
@@ -80,10 +80,4 @@ type UpdateInputRequest struct {
 	UnbindParsingRule          bool    `json:"unbind_parsing_rule"`
 	Enabled                    *bool   `json:"enabled"`
 	RotateToken                bool    `json:"rotate_token"`
-}
-
-// HasChanges 判断 PATCH 是否包含至少一个实际的更新指令。
-func (r UpdateInputRequest) HasChanges() bool {
-	return r.Name != nil || r.Product != nil || r.Vendor != nil || r.Enabled != nil ||
-		r.ParsingRuleID != nil || r.UnbindParsingRule || r.RotateToken
 }

@@ -12,12 +12,12 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/validation"
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/parsingrule"
 )
 
 // ParsingRule 是管理面看到的解析规则。
 type ParsingRule struct {
-	Verification *validation.ParsingRuleVerification
+	Verification *parsingrule.Verification
 	AuthorID     *string
 	ClassUIDs    []int32
 	Description  string
@@ -35,7 +35,7 @@ type ParsingRule struct {
 
 // SaveParsingRuleParams 保存用例已校验、归一化的规则及版本信息。
 type SaveParsingRuleParams struct {
-	Verification *validation.ParsingRuleVerification
+	Verification *parsingrule.Verification
 	AuthorID     *string
 	Vendor       string
 	Product      string
@@ -60,7 +60,7 @@ func CreateParsingRule(ctx context.Context, pool writer, input SaveParsingRulePa
 	return parsingRuleFromRow(row), nil
 }
 
-func encodeVerification(value *validation.ParsingRuleVerification) ([]byte, error) {
+func encodeVerification(value *parsingrule.Verification) ([]byte, error) {
 	if value == nil {
 		return nil, nil
 	}
@@ -89,7 +89,7 @@ func parsingRuleFromRow(row sqlcgen.IngestParsingRule) ParsingRule {
 		classes = append(classes, 0)
 	}
 	slices.Sort(classes)
-	var verification *validation.ParsingRuleVerification
+	var verification *parsingrule.Verification
 	_ = json.Unmarshal(row.Verification, &verification)
 	return ParsingRule{Verification: verification, AuthorID: row.AuthorID, ID: row.ID, Name: row.Name, Definition: row.Definition, Vendor: row.Vendor, Product: row.Product,
 		Version: int(row.Version), Builtin: row.Builtin, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,

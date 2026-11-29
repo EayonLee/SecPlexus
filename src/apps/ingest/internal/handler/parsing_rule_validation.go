@@ -8,11 +8,11 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/input"
-	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/normalizer"
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/parsingrule"
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/parsingrule/normalizer"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/pipeline"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/repository"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/service"
-	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/validation"
 	"github.com/EayonLee/SecPlexus/src/packages/go/result"
 )
 
@@ -59,7 +59,7 @@ type sampleResponse struct {
 
 func sampleCompileError(err error, count int) sampleResponse {
 	response := sampleResponse{Total: count, CompileErr: err.Error(), RequiredBranches: []string{}}
-	var issue *validation.Issue
+	var issue *parsingrule.Issue
 	if errors.As(err, &issue) {
 		response.CompileErr = ""
 		response.CompileIssue = &normalizer.Issue{Path: string(issue.Field), Code: issue.Code}
@@ -69,7 +69,7 @@ func sampleCompileError(err error, count int) sampleResponse {
 
 // ValidateParsingRule 返回每条样本的诊断，以及整批样本和待验证分支的验收结果。
 func (a *ParsingRules) ValidateParsingRule(c *gin.Context) {
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, validation.MaxSampleRequestBytes)
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, parsingrule.MaxSampleRequestBytes)
 	var request sampleRequest
 	if err := c.ShouldBindJSON(&request); err != nil {
 		writeParsingRuleInputError(c, err)
@@ -77,20 +77,20 @@ func (a *ParsingRules) ValidateParsingRule(c *gin.Context) {
 		return
 	}
 
-	if err := validation.CheckSamples(request.Samples); err != nil {
+	if err := parsingrule.CheckSamples(request.Samples); err != nil {
 		writeParsingRuleError(c, err)
 
 		return
 	}
 
 	for _, item := range []struct {
-		field validation.Field
+		field parsingrule.Field
 		value *string
-	}{{validation.Vendor, &request.Vendor}, {validation.Product, &request.Product}} {
+	}{{parsingrule.Vendor, &request.Vendor}, {parsingrule.Product, &request.Product}} {
 		if *item.value == "" {
 			continue
 		}
-		value, err := validation.ParsingRuleText(item.field, *item.value)
+		value, err := parsingrule.ParsingRuleText(item.field, *item.value)
 		if err != nil {
 			writeParsingRuleError(c, err)
 			return
@@ -142,7 +142,7 @@ func (a *ParsingRules) ValidateParsingRule(c *gin.Context) {
 		item.BranchID, item.CandidateClass, item.Status, item.Issues = preview.BranchID, preview.CandidateClass, preview.Outcome.Status, preview.Issues
 		response.Previews = append(response.Previews, item)
 	})
-	var issue *validation.Issue
+	var issue *parsingrule.Issue
 	if err != nil && !errors.As(err, &issue) {
 		writeParsingRuleError(c, err)
 		return

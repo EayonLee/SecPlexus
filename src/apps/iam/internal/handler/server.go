@@ -4,28 +4,17 @@ package handler
 import (
 	"context"
 
-	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/authentication"
-	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/handler/management"
-	iammiddleware "github.com/EayonLee/SecPlexus/src/apps/iam/internal/middleware"
+	iammiddleware "github.com/EayonLee/SecPlexus/src/apps/iam/internal/router/middleware"
 	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/service"
+	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/service/authentication"
 )
 
 // Server 显式装配 IAM 用例与 HTTP 安全边界。
 type Server struct {
-	*management.Handler
+	HashSlots  chan struct{}
 	Service    *service.Service
 	Auth       *authentication.Authenticator
 	Security   *iammiddleware.Security
 	Limiter    *authentication.Limiter
 	ReadyCheck func(context.Context) error
-}
-
-// New 在启动时装配有界认证资源和显式 HTTP 依赖。
-func New(svc *service.Service, security *iammiddleware.Security, limiter *authentication.Limiter, readyCheck func(context.Context) error) (*Server, error) {
-	slots := make(chan struct{}, 4)
-	auth, err := authentication.NewAuthenticator(svc.Sessions, limiter, slots)
-	if err != nil {
-		return nil, err
-	}
-	return &Server{Handler: &management.Handler{Service: svc, HashSlots: slots}, Service: svc, Auth: auth, Security: security, Limiter: limiter, ReadyCheck: readyCheck}, nil
 }

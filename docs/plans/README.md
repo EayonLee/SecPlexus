@@ -6,6 +6,7 @@
 
 | 计划 ID | 需求名称 | 范围 | 状态 | Spec | Plan |
 |---|---|---|---|---|---|
+| [go-module-layout](go-module-layout/spec.md) | Go 模块目录、资源文件与命名统一 | IAM、Ingest、Console、共享包及构建、文档和测试引用 | 目录和资源迁移已实施，验收见 Plan | [spec](go-module-layout/spec.md) | [plan](go-module-layout/plan.md) |
 | [backend-resource-ownership](backend-resource-ownership/spec.md) | 后端业务资源归属与契约修正 | IAM、Ingest、Console 分层命名，跨服务审计、接入更新、服务权限预检及验证 | 已实施 | [spec](backend-resource-ownership/spec.md) | [plan](backend-resource-ownership/plan.md) |
 | [infrastructure-connections](infrastructure-connections/spec.md) | 基础设施连接配置 | 四种组件的分项配置、模块 YAML、源码与容器部署、真实读写验收 | 已实施，已验证自带整栈、容器外接和事件回查 | [spec](infrastructure-connections/spec.md) | [plan](infrastructure-connections/plan.md) |
 | [deployment-credentials](deployment-credentials/spec.md) | 部署账号 | 基础设施连接和首次管理员初始化 | 已实施 | [spec](deployment-credentials/spec.md) | [plan](deployment-credentials/plan.md) |

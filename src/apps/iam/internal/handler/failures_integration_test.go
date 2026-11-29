@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/authentication"
 	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/config"
+	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/service/authentication"
 )
 
 func TestSessionPersistenceFailureCannotSendSuccessfulLogin(t *testing.T) {
