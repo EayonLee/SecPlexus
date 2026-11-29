@@ -1,46 +1,68 @@
 package handler
 
 import (
-	"net/http"
-
 	"github.com/gin-gonic/gin"
 
-	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/authorization"
+	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/model"
 	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/repository"
 	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/service"
 	"github.com/EayonLee/SecPlexus/src/packages/go/httpx"
-	"github.com/EayonLee/SecPlexus/src/packages/go/iamclient"
+	"github.com/EayonLee/SecPlexus/src/packages/go/result"
 )
 
-// PostAuditEvent 接收平台内服务提交的审计事实。
-//
-// 鉴权用服务凭证而不是用户会话：调用方是受信服务，写的是它刚完成的操作。
-// 操作者身份由服务在 metadata 中注明；IAM 不据请求体推断 actor_type，
-// 因此这类记录一律记为 system，避免伪造用户身份。
-func (s *Server) PostAuditEvent(c *gin.Context) {
-	r := c.Request
-
-	if !s.Security.ServiceClient(r, iamclient.PermissionIAMAuditWrite) {
-		httpx.Reject(c, authorization.ErrDenied)
-
-		return
-	}
-
-	var event iamclient.AuditEvent
-	if err := httpx.Bind(c, &event); err != nil {
+// ListAuditEvents 读取审计日志。可见范围由业务用例按授权结果裁剪，
+// 客户端只能收窄结果（操作者、时间范围、结果），不能扩大范围。
+func (s *Server) ListAuditEvents(c *gin.Context) {
+	var params model.AuditQuery
+	if err := c.ShouldBindQuery(&params); err != nil || (params.From != nil && params.To != nil && !params.From.Before(*params.To)) {
 		httpx.Reject(c, repository.ErrInvalid)
-
 		return
 	}
 
-	if err := s.Service.RecordServiceAudit(r.Context(), service.ServiceAuditInput{
-		EventID: event.EventID, OccurredAt: event.OccurredAt, Action: event.Action,
-		TargetType: event.TargetType, TargetID: event.TargetID, Outcome: event.Outcome,
-		Reason: event.Reason, RequestID: event.RequestID, DecisionID: event.DecisionID, Metadata: event.Metadata,
-	}); err != nil {
+	page, err := s.Service.ListAuditEvents(c.Request.Context(), service.AuditFilter{
+		Limit:   params.Limit,
+		Cursor:  params.Cursor,
+		Actor:   params.Actor,
+		Outcome: params.Outcome,
+		From:    params.From,
+		To:      params.To,
+	})
+	if err != nil {
 		httpx.Reject(c, err)
 		return
 	}
 
-	c.Status(http.StatusNoContent)
+	items := make([]model.APIAuditEvent, 0, len(page.Items))
+	for _, event := range page.Items {
+		items = append(items, apiAuditEvent(event))
+	}
+
+	result.Success(c.Writer, model.APIAuditPage{
+		Items:      items,
+		Limit:      params.Limit,
+		NextCursor: page.NextCursor,
+	})
+}
+
+// apiAuditEvent 把审计投影映射为 HTTP DTO；空值保持 null 供前端区分。
+func apiAuditEvent(event repository.AuditEvent) model.APIAuditEvent {
+	var targetID *string
+	if event.TargetID != nil {
+		value := event.TargetID.String()
+		targetID = &value
+	}
+
+	return model.APIAuditEvent{
+		ID:         event.ID.String(),
+		OccurredAt: event.OccurredAt,
+		ActorType:  event.ActorType,
+		ActorName:  event.ActorName,
+		Action:     event.Action,
+		TargetType: event.TargetType,
+		TargetID:   targetID,
+		Outcome:    event.Outcome,
+		ReasonCode: event.ReasonCode,
+		RequestID:  event.RequestID,
+		Metadata:   event.Metadata,
+	}
 }

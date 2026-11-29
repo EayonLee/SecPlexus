@@ -7,13 +7,13 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/authentication"
 	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/config"
 	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/handler"
-	iammiddleware "github.com/EayonLee/SecPlexus/src/apps/iam/internal/middleware"
 	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/repository"
 	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/router"
+	iammiddleware "github.com/EayonLee/SecPlexus/src/apps/iam/internal/router/middleware"
 	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/service"
+	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/service/authentication"
 	"github.com/EayonLee/SecPlexus/src/packages/go/httpx"
 	"github.com/EayonLee/SecPlexus/src/packages/go/logging"
 )
@@ -67,26 +67,35 @@ func Serve(ctx context.Context, cfg config.Config) (outcome error) {
 		return err
 	}
 	var pgState, redisState logging.DependencyState
-	server, err := handler.New(&service.Service{
-		Store:    store,
-		Sessions: sessions,
-		Config:   cfg,
-	}, security, limiter, func(ctx context.Context) error {
-		err := pool.Ping(ctx)
-		pgState.Observe(ctx, "postgresql", "ping", err)
-		if err != nil {
-			return err
-		}
-
-		err = client.Ping(ctx).Err()
-		redisState.Observe(ctx, "redis", "ping", err)
-		if err != nil {
-			return err
-		}
-		return nil
-	})
+	slots := make(chan struct{}, 4)
+	auth, err := authentication.NewAuthenticator(sessions, limiter, slots)
 	if err != nil {
 		return err
+	}
+	server := &handler.Server{
+		Auth:      auth,
+		Security:  security,
+		Limiter:   limiter,
+		HashSlots: slots,
+		Service: &service.Service{
+			Store:    store,
+			Sessions: sessions,
+			Config:   cfg,
+		},
+		ReadyCheck: func(ctx context.Context) error {
+			err := pool.Ping(ctx)
+			pgState.Observe(ctx, "postgresql", "ping", err)
+			if err != nil {
+				return err
+			}
+
+			err = client.Ping(ctx).Err()
+			redisState.Observe(ctx, "redis", "ping", err)
+			if err != nil {
+				return err
+			}
+			return nil
+		},
 	}
 
 	httpServer := &http.Server{

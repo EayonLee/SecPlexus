@@ -1,4 +1,4 @@
-package management
+package handler
 
 import (
 	"github.com/gin-gonic/gin"
@@ -12,7 +12,7 @@ import (
 )
 
 // ListRoles 读取全局角色列表。
-func (s *Handler) ListRoles(c *gin.Context) {
+func (s *Server) ListRoles(c *gin.Context) {
 	var params model.RoleListQuery
 	if err := c.ShouldBindQuery(&params); err != nil {
 		httpx.Reject(c, repository.ErrInvalid)
@@ -47,7 +47,7 @@ func (s *Handler) ListRoles(c *gin.Context) {
 }
 
 // CreateRole 创建全局角色。
-func (s *Handler) CreateRole(c *gin.Context) {
+func (s *Server) CreateRole(c *gin.Context) {
 	w := c.Writer
 	r := c.Request
 	var input model.APIRoleCreate
@@ -70,7 +70,7 @@ func (s *Handler) CreateRole(c *gin.Context) {
 }
 
 // GetRole 读取指定角色。
-func (s *Handler) GetRole(c *gin.Context) {
+func (s *Server) GetRole(c *gin.Context) {
 	id := c.Param("id")
 	w := c.Writer
 	r := c.Request
@@ -84,7 +84,7 @@ func (s *Handler) GetRole(c *gin.Context) {
 }
 
 // UpdateRole 更新角色资料。
-func (s *Handler) UpdateRole(c *gin.Context) {
+func (s *Server) UpdateRole(c *gin.Context) {
 	id := c.Param("id")
 	w := c.Writer
 	r := c.Request
@@ -106,7 +106,7 @@ func (s *Handler) UpdateRole(c *gin.Context) {
 }
 
 // SetRolePermissions 全量替换角色权限并保留委派限制。
-func (s *Handler) SetRolePermissions(c *gin.Context) {
+func (s *Server) SetRolePermissions(c *gin.Context) {
 	id := c.Param("id")
 	w := c.Writer
 	r := c.Request
@@ -125,7 +125,7 @@ func (s *Handler) SetRolePermissions(c *gin.Context) {
 }
 
 // DeleteRole 删除未被用户引用的角色。
-func (s *Handler) DeleteRole(c *gin.Context) {
+func (s *Server) DeleteRole(c *gin.Context) {
 	id := c.Param("id")
 	w := c.Writer
 	r := c.Request

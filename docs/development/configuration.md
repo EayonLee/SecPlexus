@@ -259,7 +259,7 @@ Ingest 的 HTTP 请求体和并发上限、每个数据接入的限流、队列�
 
 ### 共享库不绑定 Web 框架
 
-[`iamclient`](../../src/packages/go/iamclient) 提供授权、权限目录核对和审计提交客户端。业务服务通过 [Gin Guard](../../src/packages/go/httpx/middleware) 调用 IAM。负责提交浏览器会话的 [Session 中间件](../../src/apps/iam/internal/middleware/session.go) 由 IAM 自己维护。
+[`iamclient`](../../src/packages/go/iamclient) 提供授权、权限目录核对和审计提交客户端。业务服务通过 [Gin Guard](../../src/packages/go/httpx/middleware) 调用 IAM。负责提交浏览器会话的 [Session 中间件](../../src/apps/iam/internal/router/middleware/session.go) 由 IAM 自己维护。
 
 依据：`golang.org/x/oauth2` 的 `Transport` 实现 `http.RoundTripper`、Kubernetes client-go
 只提供 net/http 客户端，框架适配都在使用方。这样 `iamclient` 可被 CLI、任务、其他框架复用。

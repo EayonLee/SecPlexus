@@ -39,7 +39,7 @@ func TestSessionLifecycleAcrossReplicas(t *testing.T) {
 		}
 	}
 
-	cfg, err := config.Load("../../config.yaml")
+	cfg, err := config.Load("../../../config.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func TestSessionIdleAndAbsoluteDeadlines(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cfg, err := config.Load("../../config.yaml")
+	cfg, err := config.Load("../../../config.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +267,7 @@ func TestConcurrentReauthenticationConsumesSessionOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cfg, err := config.Load("../../config.yaml")
+	cfg, err := config.Load("../../../config.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

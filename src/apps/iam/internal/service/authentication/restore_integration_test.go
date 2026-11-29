@@ -26,7 +26,7 @@ func TestBackupRestoreRevokesRestoredCredentialsBeforeServing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cfg, err := config.Load("../../config.yaml")
+	cfg, err := config.Load("../../../config.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

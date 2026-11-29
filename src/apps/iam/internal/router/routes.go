@@ -2,19 +2,13 @@
 package router
 
 import (
-	"context"
-	"errors"
-	"log/slog"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/authentication"
 	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/handler"
-	iammiddleware "github.com/EayonLee/SecPlexus/src/apps/iam/internal/middleware"
-	"github.com/EayonLee/SecPlexus/src/packages/go/httpx"
+	iammiddleware "github.com/EayonLee/SecPlexus/src/apps/iam/internal/router/middleware"
 	"github.com/EayonLee/SecPlexus/src/packages/go/httpx/middleware"
-	"github.com/EayonLee/SecPlexus/src/packages/go/logging"
 )
 
 // RegisterUserRoutes 注册用户业务路由及模块就绪检查。
@@ -50,24 +44,17 @@ func Handler(server *handler.Server) http.Handler {
 	services.POST("/audit-events", inputBoundary, server.PostAuditEvent)
 	services.GET("/permission-catalog", server.PermissionCatalog)
 	user := engine.Group("")
-	user.Use(iammiddleware.Session(server.Service.Sessions), server.Errors, server.Security.GinProtect(), func(c *gin.Context) {
-		if c.FullPath() == "/api/v1/iam/auth/login" || c.FullPath() == "/api/v1/iam/auth/reauthenticate" {
-			if err := server.Limiter.CheckIP(c.Request.Context(), c.ClientIP()); err != nil {
-				ctx := c.Request.Context()
-				level, reason := slog.LevelError, "rate_limiter_unavailable"
-				switch {
-				case errors.Is(err, authentication.ErrRateLimited):
-					level, reason = slog.LevelWarn, "ip_rate_limited"
-				case errors.Is(ctx.Err(), context.Canceled):
-					level, reason = slog.LevelDebug, "canceled"
-				}
-				logging.From(ctx).Log(ctx, level, "Authentication request stopped", "event", "auth.login_rejected", "route", c.FullPath(), "reason", reason, "error", logging.Error(err))
-				httpx.Reject(c, err)
-				return
-			}
-		}
-		c.Next()
-	}, middleware.InputBoundary(map[string]int64{"/api/v1/iam/auth/login": 2048, "/api/v1/iam/auth/reauthenticate": 2048}))
+	loginLimits := map[string]int64{"/api/v1/iam/auth/login": 2048, "/api/v1/iam/auth/reauthenticate": 2048}
+	user.Use(
+		iammiddleware.Session(server.Service.Sessions),
+		server.Errors,
+		server.Security.GinProtect(),
+		iammiddleware.LoginIPLimit(server.Limiter, func(path string) bool {
+			_, limited := loginLimits[path]
+			return limited
+		}),
+		middleware.InputBoundary(loginLimits),
+	)
 	RegisterUserRoutes(user, server)
 	return engine
 }

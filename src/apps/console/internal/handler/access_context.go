@@ -8,8 +8,8 @@ import (
 	"github.com/EayonLee/SecPlexus/src/packages/go/result"
 )
 
-// Context 返回已经 IAM 验证的当前身份上下文。
-func (s *Server) Context(c *gin.Context) {
+// AccessContext 返回已经 IAM 验证的当前身份上下文。
+func (s *Server) AccessContext(c *gin.Context) {
 	w := c.Writer
 	decision, ok := principal(c)
 	if !ok {
@@ -18,7 +18,7 @@ func (s *Server) Context(c *gin.Context) {
 		return
 	}
 
-	result.Success(w, model.Context{
+	result.Success(w, model.AccessContext{
 		UserID:     decision.Principal.UserID,
 		DecisionID: decision.DecisionID,
 	})

@@ -53,4 +53,4 @@
 ## 两条业务写入路径
 
 - 接入绑定解析规则经过 Ingest 的 `router/inputs.go`、`handler/inputs.go` 和 `repository/inputs.go`。事务在 `queries/inputs.sql` 锁定预期规则版本，更新接入并写审计 outbox。对应 HTTP 更新失败不增加接入修订。
-- IAM 用户的角色全量替换经过 `router/users.go`、`handler/management/users.go` 和 `service.ReplaceUserRoles`。用例在同一事务中核验授权、替换关系并写审计。查询和约束属于 IAM。
+- IAM 用户的角色全量替换经过 `router/users.go`、`handler/users.go` 和 `service.ReplaceUserRoles`。用例在同一事务中核验授权、替换关系并写审计。查询和约束属于 IAM。

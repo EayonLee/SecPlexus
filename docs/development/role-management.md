@@ -5,7 +5,7 @@
 | 环节 | 当前文件与职责 |
 | --- | --- |
 | 协议 | [原生路由](../../src/apps/iam/internal/router/routes.go)、[Go DTO](../../src/apps/iam/internal/model/roles.go)、[权限目录](../../src/apps/iam/internal/authorization/permissions.json)：拥有方法、路径、输入、结果及授权；原生Go定义服务端行为，Web消费模型随调用方维护 |
-| Gin接入 | [路由](../../src/apps/iam/internal/router/routes.go)、[管理Handler](../../src/apps/iam/internal/handler/management/roles.go)：原生 Gin 绑定 DTO；错误加入Gin错误链，成功输出Result/204 |
+| Gin接入 | [路由](../../src/apps/iam/internal/router/routes.go)、[管理Handler](../../src/apps/iam/internal/handler/roles.go)：原生 Gin 绑定 DTO；错误加入Gin错误链，成功输出Result/204 |
 | 安全与身份 | [入口装配](../../src/apps/iam/internal/router/routes.go)：公开会话/CSRF/限流/协议与内部服务认证隔离；HTTP context只携带请求状态 |
 | 应用用例 | [角色用例](../../src/apps/iam/internal/service/roles.go)、[管理事务](../../src/apps/iam/internal/service/service.go)：Transaction回调内重验身份、用户锁、权限及内置角色保护条件，变更及审计一起提交 |
 | 仓储 | [角色关联](../../src/apps/iam/internal/repository/roles.go)：读取旧授权一次、批量插入新增关系；保留未变更的弃用授权，避免重新触发新增约束；用户角色批量写入仍受全局角色外键约束 |

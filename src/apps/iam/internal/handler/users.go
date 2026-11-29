@@ -1,13 +1,13 @@
-package management
+package handler
 
 import (
 	"github.com/gin-gonic/gin"
 
-	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/authentication"
 	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/enum"
 	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/model"
 	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/repository"
 	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/service"
+	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/service/authentication"
 	"github.com/EayonLee/SecPlexus/src/packages/go/httpx"
 	"github.com/EayonLee/SecPlexus/src/packages/go/httpx/middleware"
 	"github.com/EayonLee/SecPlexus/src/packages/go/iamclient"
@@ -15,7 +15,7 @@ import (
 )
 
 // ListUsers 按查询条件与分页读取用户。
-func (s *Handler) ListUsers(c *gin.Context) {
+func (s *Server) ListUsers(c *gin.Context) {
 	var params model.UserListQuery
 	if err := c.ShouldBindQuery(&params); err != nil {
 		httpx.Reject(c, repository.ErrInvalid)
@@ -46,7 +46,7 @@ func (s *Handler) ListUsers(c *gin.Context) {
 }
 
 // GetUser 读取用户的公开字段与角色。
-func (s *Handler) GetUser(c *gin.Context) {
+func (s *Server) GetUser(c *gin.Context) {
 	id := c.Param("id")
 	w := c.Writer
 	r := c.Request
@@ -60,7 +60,7 @@ func (s *Handler) GetUser(c *gin.Context) {
 }
 
 // CreateUser 限制密码计算并创建用户，凭据不会进入结果。
-func (s *Handler) CreateUser(c *gin.Context) {
+func (s *Server) CreateUser(c *gin.Context) {
 	w := c.Writer
 	r := c.Request
 	if _, err := s.Service.Authorize(r.Context(), iamclient.PermissionIAMUsersManage); err != nil {
@@ -98,7 +98,7 @@ func (s *Handler) CreateUser(c *gin.Context) {
 }
 
 // UpdateUser 按账号版本更新用户资料和状态。
-func (s *Handler) UpdateUser(c *gin.Context) {
+func (s *Server) UpdateUser(c *gin.Context) {
 	id := c.Param("id")
 	w := c.Writer
 	r := c.Request
@@ -121,7 +121,7 @@ func (s *Handler) UpdateUser(c *gin.Context) {
 }
 
 // DeleteUser 删除用户；配置托管账号与仍被角色绑定引用的账号由用例拒绝。
-func (s *Handler) DeleteUser(c *gin.Context) {
+func (s *Server) DeleteUser(c *gin.Context) {
 	id := c.Param("id")
 	w := c.Writer
 	r := c.Request
@@ -134,7 +134,7 @@ func (s *Handler) DeleteUser(c *gin.Context) {
 }
 
 // ReplaceUserRoles 全量替换用户角色，权限和委派上限由用例校验。
-func (s *Handler) ReplaceUserRoles(c *gin.Context) {
+func (s *Server) ReplaceUserRoles(c *gin.Context) {
 	id := c.Param("id")
 	w := c.Writer
 	r := c.Request
@@ -153,7 +153,7 @@ func (s *Handler) ReplaceUserRoles(c *gin.Context) {
 }
 
 // ResetUserPassword 限制密码计算并通过用例重置密码。
-func (s *Handler) ResetUserPassword(c *gin.Context) {
+func (s *Server) ResetUserPassword(c *gin.Context) {
 	id := c.Param("id")
 	w := c.Writer
 	r := c.Request
