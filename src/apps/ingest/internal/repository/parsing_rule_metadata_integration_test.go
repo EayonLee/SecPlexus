@@ -13,7 +13,7 @@ import (
 
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/repository"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/service"
-	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/validation"
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/parsingrule"
 )
 
 func TestParsingRuleMetadata(t *testing.T) {
@@ -56,7 +56,7 @@ func TestParsingRuleMetadata(t *testing.T) {
 			}
 			row, err := createParsingRule(ctx, pool, input)
 			if tc.Code != "" {
-				var issue *validation.Issue
+				var issue *parsingrule.Issue
 				if !errors.As(err, &issue) || issue.Code != tc.Code {
 					t.Fatalf("invalid %s error = %v, want %s", tc.Field, err, tc.Code)
 				}

@@ -16,13 +16,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - package: ./src/apps/ingest/internal/parser
+          - package: ./src/apps/ingest/internal/parsingrule/parser
             test: FuzzParseEveryMode
-          - package: ./src/apps/ingest/internal/parser
+          - package: ./src/apps/ingest/internal/parsingrule/parser
             test: FuzzSplitNeverPanics
-          - package: ./src/apps/ingest/internal/channel/syslogchannel
+          - package: ./src/apps/ingest/internal/input/channel/syslogchannel
             test: FuzzSplitFrames
-          - package: ./src/apps/ingest/internal/channel/syslogchannel
+          - package: ./src/apps/ingest/internal/input/channel/syslogchannel
             test: FuzzFlattenNeverPanics
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.3.1

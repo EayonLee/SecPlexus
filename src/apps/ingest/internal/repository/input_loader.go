@@ -13,14 +13,14 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/input"
-	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/normalizer"
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/parsingrule/normalizer"
 )
 
 // LoadInputs 提供有效的运行配置、停用版本和每个接入的独立错误。
 func LoadInputs(ctx context.Context, pool *pgxpool.Pool) (input.Snapshot, error) {
 	rows, err := sqlcgen.New(pool).LoadInputs(ctx)
 	if err != nil {
-		return input.Snapshot{}, fmt.Errorf("could not read sources: %w", err)
+		return input.Snapshot{}, fmt.Errorf("could not read inputs: %w", err)
 	}
 
 	snapshot := input.Snapshot{Targets: make(map[string]input.Activation, len(rows))}

@@ -7,23 +7,25 @@ import (
 	"strings"
 	"time"
 
+	"errors"
+
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/input"
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/input/observation"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/model"
-	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/observation"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/repository"
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/service"
 	"github.com/EayonLee/SecPlexus/src/packages/go/result"
 )
 
 // InputStore 读取和修改数据接入。
 type InputStore interface {
-	CreateInput(ctx context.Context, input repository.CreateInputParams) (repository.Input, string, error)
+	service.InputWriter
 	ListInputPage(context.Context, repository.InputListFilter) (repository.Page[repository.Input], error)
 	ReadInput(context.Context, string) (repository.Input, error)
 	ParsingRuleInputCounts(context.Context, []string) (map[string]int64, error)
-	UpdateInput(ctx context.Context, id string, input repository.UpdateInputParams) (repository.Input, string, error)
 	DeleteInput(ctx context.Context, id string) error
 }
 
@@ -43,13 +45,7 @@ func (a *Inputs) CreateInput(c *gin.Context) {
 		return
 	}
 
-	if request.KafkaCredential != "" &&
-		(a.KafkaCredentialAllowed == nil || !a.KafkaCredentialAllowed(request.KafkaCredential, request.KafkaBrokers)) {
-		result.FailFields(c.Writer, result.CodeInvalidRequest, result.FieldError{Field: "kafka_credential", Code: "unknown_credential"})
-		return
-	}
-
-	created, token, err := a.Store.CreateInput(c.Request.Context(), repository.CreateInputParams{
+	created, token, err := service.CreateInput(c.Request.Context(), a.Store, a.KafkaCredentialAllowed, repository.CreateInputParams{
 		Name: request.Name, Vendor: request.Vendor, Product: request.Product,
 		Protocol:                   request.Protocol,
 		ParsingRuleID:              request.ParsingRuleID,
@@ -60,6 +56,10 @@ func (a *Inputs) CreateInput(c *gin.Context) {
 		KafkaTopic:                 request.KafkaTopic,
 		KafkaStartPosition:         request.KafkaStartPosition,
 	})
+	if errors.Is(err, service.ErrUnknownKafkaCredential) {
+		result.FailFields(c.Writer, result.CodeInvalidRequest, result.FieldError{Field: "kafka_credential", Code: "unknown_credential"})
+		return
+	}
 	if err != nil {
 		writeRepositoryError(c, err)
 
@@ -83,29 +83,11 @@ func (a *Inputs) UpdateInput(c *gin.Context) {
 		return
 	}
 
-	if !request.HasChanges() || (request.ParsingRuleID != nil && request.UnbindParsingRule) ||
-		(request.ParsingRuleID == nil && request.ExpectedParsingRuleVersion != nil) {
-		result.Fail(c.Writer, result.CodeInvalidRequest)
-		return
-	}
-
-	input := repository.UpdateInputParams{
-		Name: request.Name, Vendor: request.Vendor, Product: request.Product,
-		Enabled:     request.Enabled,
-		RotateToken: request.RotateToken,
-	}
-
-	// 解绑与换绑是两种意图，必须能区分：显式解绑才置空。
-	if request.UnbindParsingRule {
-		empty := (*string)(nil)
-		input.ParsingRuleID = &empty
-	} else if request.ParsingRuleID != nil {
-		input.ExpectedParsingRuleVersion = *request.ExpectedParsingRuleVersion
-		bound := request.ParsingRuleID
-		input.ParsingRuleID = &bound
-	}
-
-	updated, token, err := a.Store.UpdateInput(c.Request.Context(), parsedID.String(), input)
+	updated, token, err := service.UpdateInput(c.Request.Context(), a.Store, parsedID.String(), service.InputUpdate{
+		Name: request.Name, Vendor: request.Vendor, Product: request.Product, Enabled: request.Enabled,
+		ParsingRuleID: request.ParsingRuleID, ExpectedParsingRuleVersion: request.ExpectedParsingRuleVersion,
+		UnbindParsingRule: request.UnbindParsingRule, RotateToken: request.RotateToken,
+	})
 	if err != nil {
 		writeRepositoryError(c, err)
 

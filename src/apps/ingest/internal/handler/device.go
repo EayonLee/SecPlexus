@@ -3,7 +3,7 @@ package handler
 import (
 	"github.com/gin-gonic/gin"
 
-	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/channel/httpchannel"
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/input/channel/httpchannel"
 )
 
 // DevicePush 把设备请求交给通道的认证与报文处理边界。

@@ -1,6 +1,6 @@
 # Go 后端全局结构改造计划
 
-**交付状态**　规范已更新。以下是待实施和验收的工作。当前基线为 `837fefd`；[需求与上游依据](spec.md)说明结构选择，[长期规范](../../development/backend-structure.md)用于后续评审。
+**交付状态**　规范与代码结构已更新。下表列出迁移范围和验收条件，实测结果见文末。当前基线为 `837fefd`；[需求与上游依据](spec.md)说明结构选择，[长期规范](../../development/backend-structure.md)用于后续评审。
 
 ## 一、实施范围和先后顺序
 
@@ -38,7 +38,7 @@
 | handler、model、router、service 中的 inputs、parsing_rules、revisions、extract、event_schema | 各层按数据接入、解析规则、规则修订、事件目录归档 | 顺着调用点检查 extract 属于规则提取还是设备接收，再按真实资源命名。已有资源文件沿用。handler 绑定 HTTP；仅把有业务判断、并发版本条件或跨资源编排的操作收进用例。避免把每条 Store 调用包一层。 |
 | validation/{parsing_rule_text,samples,parsing_rule_verification} | `parsingrule/` 下分为字段约束、样本约束和验证摘要 | 把输入限制与验证摘要类型分别放到清楚命名的文件。HTTP 请求整体字节预算在请求边界使用，规则保存与试算复用同一份样本限额。保留字段级错误码、样本索引、摘要 JSON 与时间语义。 |
 | parser、normalizer | `parsingrule/parser`、`parsingrule/normalizer` | 同步移动语料、基准、fuzz seeds 与相对路径。normalizer 可引用解析器及规则叶子类型。根 parsingrule 若被子包导入，只放定义、约束和验证结果；组装编译器的调用保留在相应执行包，避免父子互相导入。 |
-| input、bootstrap/input_refresh.go | input 的接入视图与刷新职责 | 原 [Load](../../../src/apps/ingest/internal/bootstrap/input_refresh.go) 直接引用 repository 和 observation，两者已依赖 input。将 LoadInputs 和参与/确认操作从 bootstrap 注入刷新器；沿用 `input.Snapshot` 等所有者类型。也可把调度放独立的 `input/refresh` 子包以维持单向导入，优先选择已有函数与最少新增接口的方案。 |
+| input、bootstrap/input_refresh.go | input 的接入视图与刷新职责 | 原 [Load](../../../src/apps/ingest/internal/input/refresh/refresher.go) 直接引用 repository 和 observation，两者已依赖 input。将 LoadInputs 和参与/确认操作从 bootstrap 注入刷新器；沿用 `input.Snapshot` 等所有者类型。也可把调度放独立的 `input/refresh` 子包以维持单向导入，优先选择已有函数与最少新增接口的方案。 |
 | observation、channel/{httpchannel,kafkachannel,syslogchannel} | `input/observation`、`input/channel/<protocol package>` | 统计属于接入实例，仍可从流水线取已确认计数；设备 HTTP 和管理 API 使用原有分类及认证。协议子包负责分帧、接收和协议确认。同步协议测试及三种接入的就绪、切换、停用和失败路径。 |
 | pipeline、publish、eventwriter | `pipeline/`、`pipeline/publish/`、`eventwriter/` | publish 已实现 pipeline 声明的发布接口，仍由 bootstrap 构造后注入；父包不能反向导入 Kafka 实现。明确 Kafka 发布成功、ClickHouse 写入成功及位移确认三个时间点。校正 publish/kafka.go 中 recordDeliveryTimeout 的复制注释，分别说明交付预算和关停刷新预算。 |
 | bootstrap/audit_delivery.go、repository/audit_outbox.go | `service/audit_delivery.go` 和现有 repository | 启动器拥有定时运行与取消，投递用例处理 IAM 确认、永久拒绝与恢复诊断，仓储继续负责队列读取和原子写入。测试从实际派发入口核对首次故障、恢复、取消及幂等。 |

@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/enum"
-	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/normalizer"
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/parsingrule/normalizer"
 )
 
 // Protocol 是接入方式。取值与 inputs 表的 protocol 字段一致。

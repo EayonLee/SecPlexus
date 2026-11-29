@@ -9,7 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/input"
-	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/normalizer"
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/parsingrule/normalizer"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/repository/sqlcgen"
 )
 

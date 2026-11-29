@@ -7,10 +7,10 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/model"
-	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/normalizer"
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/parsingrule/normalizer"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/repository"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/service"
-	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/validation"
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/parsingrule"
 	"github.com/EayonLee/SecPlexus/src/packages/go/iamclient"
 	"github.com/EayonLee/SecPlexus/src/packages/go/result"
 )
@@ -74,7 +74,7 @@ func (a *ParsingRules) RestoreParsingRuleRevision(c *gin.Context) {
 	}
 	digest, err := normalizer.ExecutionDigest(item.Definition, item.Vendor, item.Product)
 	if err != nil || item.Verification == nil || digest != item.Verification.Digest {
-		writeParsingRuleError(c, &validation.Issue{Field: "version", Code: "revision_requires_verification"})
+		writeParsingRuleError(c, &parsingrule.Issue{Field: "version", Code: "revision_requires_verification"})
 		return
 	}
 

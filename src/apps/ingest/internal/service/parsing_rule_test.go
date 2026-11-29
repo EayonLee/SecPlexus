@@ -4,8 +4,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/parsingrule"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/repository"
-	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/validation"
 )
 
 func TestVerifiedRuleEditChecksAnySamplesSupplied(t *testing.T) {
@@ -17,13 +17,13 @@ func TestVerifiedRuleEditChecksAnySamplesSupplied(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	current := repository.ParsingRule{Definition: params.Definition, Vendor: params.Vendor, Product: params.Product, Verification: &validation.ParsingRuleVerification{SampleCount: 2, Passed: 2}}
+	current := repository.ParsingRule{Definition: params.Definition, Vendor: params.Vendor, Product: params.Product, Verification: &parsingrule.Verification{SampleCount: 2, Passed: 2}}
 	verification, err := verifyParsingRuleWrite(t.Context(), params, engine, current, nil)
 	if err != nil || verification != current.Verification {
 		t.Fatalf("metadata edit lost verification: %+v, %v", verification, err)
 	}
 	_, err = verifyParsingRuleWrite(t.Context(), params, engine, current, []string{`{"path":"/health"}`, `{"path":1}`})
-	var issue *validation.Issue
+	var issue *parsingrule.Issue
 	if !errors.As(err, &issue) || issue.Field != "samples.1" || issue.Code != "sample_not_verified" {
 		t.Fatalf("invalid sample in verified edit: %v", err)
 	}

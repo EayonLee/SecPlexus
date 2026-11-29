@@ -11,7 +11,7 @@ import (
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/model"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/repository"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/service"
-	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/validation"
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/parsingrule"
 	"github.com/EayonLee/SecPlexus/src/packages/go/iamclient"
 	"github.com/EayonLee/SecPlexus/src/packages/go/result"
 )
@@ -44,7 +44,7 @@ func (a *ParsingRules) UpdateParsingRule(c *gin.Context) {
 }
 
 func (a *ParsingRules) saveParsingRule(c *gin.Context, id string, status int) {
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, validation.MaxSampleRequestBytes)
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, parsingrule.MaxSampleRequestBytes)
 	var request model.ParsingRuleRequest
 	if err := c.ShouldBindJSON(&request); err != nil {
 		writeParsingRuleInputError(c, err)

@@ -12,18 +12,20 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/channel/httpchannel"
-	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/channel/kafkachannel"
-	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/channel/syslogchannel"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/config"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/handler"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/input"
-	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/observation"
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/input/channel/httpchannel"
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/input/channel/kafkachannel"
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/input/channel/syslogchannel"
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/input/observation"
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/input/refresh"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/pipeline"
-	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/publish"
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/pipeline/publish"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/repository"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/repository/event"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/router"
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/service"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/schema/events"
 	"github.com/EayonLee/SecPlexus/src/packages/go/httpx"
 	"github.com/EayonLee/SecPlexus/src/packages/go/iamclient"
@@ -158,7 +160,7 @@ func Serve(ctx context.Context, cfg config.Config) (outcome error) {
 			return input.ChannelActivation{}
 		}
 	}
-	refresher := newInputRefresher(pool, registry, observations, channelActivation, repository.ReloadInterval)
+	refresher := refresh.New(pool, registry, observations, channelActivation, repository.ReloadInterval)
 
 	if err = refresher.Load(startup); err != nil {
 		return err
@@ -196,7 +198,7 @@ func Serve(ctx context.Context, cfg config.Config) (outcome error) {
 	auditDone := make(chan struct{})
 	go func() {
 		defer close(auditDone)
-		delivery := auditDelivery{store: adminStore, iam: iam}
+		delivery := service.NewAuditDelivery(adminStore, iam)
 		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()
 		for {
@@ -204,7 +206,7 @@ func Serve(ctx context.Context, cfg config.Config) (outcome error) {
 			case <-auditCtx.Done():
 				return
 			case <-ticker.C:
-				delivery.runBatch(auditCtx)
+				delivery.RunBatch(auditCtx)
 			}
 		}
 	}()

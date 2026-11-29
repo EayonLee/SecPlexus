@@ -75,7 +75,7 @@ HTTP 调用通常沿 router → handler → service → repository。bootstrap �
 - 小型路由表集中在 `routes.go`。路由较多时，`routes.go` 注册探针、声明模块前缀、创建业务组并装配组级中间件；按业务在各自文件登记组内路由和操作权限。例如 Ingest 的接入点在 `inputs.go`，解析规则在 `parsing_rules.go`，事件字段目录在 `event_schema.go`。
 - 使用 Gin 的 `ShouldBindUri`、`ShouldBindQuery` 和适用的 JSON 绑定，失败经项目响应协议返回。流式接口用 Gin SSE 与显式刷新，保留取消、重新鉴权和断开语义。流式响应及设备报文各自声明适用的超时和大小预算。可信代理在读取客户端地址的入口显式配置。
 - 新服务接入现有构建、配置检查、启动和适用测试。路由表、允许与拒绝、响应契约及资源释放用测试验证。语言惯例依据 Go 的私有包布局，业务分组与独立中间件依据 Gin 的原生能力。[Go 项目布局](https://go.dev/doc/modules/layout) · [Gin 路由分组](https://gin-gonic.com/en/docs/routing/grouping-routes/) · [Gin 模型绑定](https://gin-gonic.com/en/docs/binding/binding-and-validation/)
-- Go lint 检查路由包直接导入数据库、Redis 或 Kafka 驱动，以及仓储、用例和事件写入器导入 Gin。新 Go 服务沿用同一检查入口。[depguard 配置](https://golangci-lint.run/docs/linters/configuration/#depguard)
+- Go lint 检查路由包直接导入数据库、Redis 或 Kafka 驱动，以及仓储、用例、规则执行、流水线和事件写入器导入 Gin。新 Go 服务沿用同一检查入口。[depguard 配置](https://golangci-lint.run/docs/linters/configuration/#depguard)
 
 ## 3. 命名
 

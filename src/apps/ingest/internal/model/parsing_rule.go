@@ -4,12 +4,12 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/validation"
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/parsingrule"
 )
 
 // ParsingRule 是管理面返回的解析规则。
 type ParsingRule struct {
-	Verification *validation.ParsingRuleVerification `json:"verification,omitempty"`
+	Verification *parsingrule.Verification `json:"verification,omitempty"`
 	ClassUIDs    []int32                             `json:"class_uids,omitempty"`
 	Description  string                              `json:"description,omitempty"`
 	ParseType    string                              `json:"parse_type,omitempty"`
@@ -43,6 +43,6 @@ type ParsingRuleRevision struct {
 	Product       string                              `json:"product"`
 	AuthorID      *string                             `json:"author_id,omitempty"`
 	RecordedAt    time.Time                           `json:"recorded_at"`
-	Verification  *validation.ParsingRuleVerification `json:"verification,omitempty"`
+	Verification  *parsingrule.Verification `json:"verification,omitempty"`
 	Definition    json.RawMessage                     `json:"definition,omitempty"`
 }

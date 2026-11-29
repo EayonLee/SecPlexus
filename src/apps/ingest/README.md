@@ -194,9 +194,11 @@ input:
 
 ## 源码与验证入口
 
+- 配置接入与规则修订的业务操作在 [service](internal/service)，包括管理事务提交后的审计投递。运行中的接入视图在 [input](internal/input)，[刷新器](internal/input/refresh)加载快照并确认实例激活状态。
+- [parsingrule](internal/parsingrule) 定义字段与样本约束、验证摘要；预览和实时接收使用同一套解析器与归一化实现。流水线负责队列、分区与发布确认，独立的事件写入进程在 ClickHouse 写入得到确认后提交 Kafka 位移。
 - 管理与启动：[router](internal/router) · [handler](internal/handler) · [cmd](cmd) · [config.yaml](config.yaml)
-- 接收与解析：[channel](internal/channel) · [parser](internal/parser) · [normalizer](internal/normalizer) · [pipeline](internal/pipeline)
-- 发布与事件存储：[publish](internal/publish) · [事件写入器](internal/eventwriter) · [repository/event](internal/repository/event) · [数据库迁移](migrations)
+- 接收与解析：[channel](internal/input/channel) · [parser](internal/parsingrule/parser) · [normalizer](internal/parsingrule/normalizer) · [pipeline](internal/pipeline)
+- 发布与事件存储：[publish](internal/pipeline/publish) · [事件写入器](internal/eventwriter) · [repository/event](internal/repository/event) · [数据库迁移](migrations)
 
 ```sh
 go test -race ./src/apps/ingest/...
