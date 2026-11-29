@@ -48,7 +48,8 @@ func TestPreflightRejectsDependenciesThatCannotBeInitialized(t *testing.T) {
 		field string
 		env   map[string]string
 	}{
-		{"postgresql.url", map[string]string{"SPX_POSTGRESQL_URL": "postgres://[invalid"}},
+		{"postgresql.host", map[string]string{"SPX_POSTGRESQL_HOST": "postgres://[invalid"}},
+		{"clickhouse.port", map[string]string{"SPX_CLICKHOUSE_PORT": "65536"}},
 		{"iam.token", map[string]string{"SPX_INGEST_IAM_TOKEN": ""}},
 		{"tls", map[string]string{"SPX_INGEST_TLS_CERT_FILE": "missing.crt", "SPX_INGEST_TLS_KEY_FILE": "missing.key"}},
 	} {
@@ -87,8 +88,8 @@ func TestConfigurationPrecedence(t *testing.T) {
 	if cfg.IAM.BaseURL != "http://127.0.0.1:8081" {
 		t.Fatal("incorrect IAM base URL default")
 	}
-	if !strings.Contains(cfg.Redis.URL, "127.0.0.1:6379") {
-		t.Fatal("incorrect Redis URL default")
+	if cfg.Redis.Options().Addr != "127.0.0.1:6379" {
+		t.Fatal("incorrect Redis endpoint default")
 	}
 }
 
@@ -119,6 +120,7 @@ func TestKafkaRetentionDaysRejectsZero(t *testing.T) {
 }
 
 func TestCheckConfigRequiresKafkaBrokers(t *testing.T) {
+	t.Setenv("SPX_KAFKA_BROKERS", "")
 	file := configFile(t)
 	t.Setenv("SPX_INGEST_IAM_TOKEN", strings.Repeat("t", 32))
 
@@ -281,5 +283,35 @@ func TestEventResourceNamesShareTheKafkaNamespace(t *testing.T) {
 	}
 	if cfg.Events.Topic != "customer-a.ingest.events" || cfg.Events.FailureTopic != "customer-a.ingest.event-failures" || cfg.Events.ConsumerGroup != "customer-a-ingest-events" {
 		t.Fatalf("resources did not use the same Kafka namespace: %s, %s, %s", cfg.Events.Topic, cfg.Events.FailureTopic, cfg.Events.ConsumerGroup)
+	}
+}
+
+func TestClickHouseEndpointAndKafkaSeeds(t *testing.T) {
+	t.Setenv("SPX_CLICKHOUSE_HOST", "2001:db8::2")
+	t.Setenv("SPX_CLICKHOUSE_PORT", "8443")
+	t.Setenv("SPX_CLICKHOUSE_TLS", "true")
+	t.Setenv("SPX_KAFKA_BROKERS", "one.example:9093,[2001:db8::1]:19092")
+	c, err := Load(configFile(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = c.ValidateStoreEvents(); err != nil {
+		t.Fatal(err)
+	}
+	if c.ClickHouse.Endpoint() != "https://[2001:db8::2]:8443" || len(c.Kafka.Brokers) != 2 {
+		t.Fatal("invalid driver endpoint or Kafka brokers")
+	}
+}
+
+func TestKafkaMaintenanceRejectsInvalidBrokers(t *testing.T) {
+	for _, broker := range []string{":9092", "broker:0", "broker:65536", "https://broker:9092", "broker", "[::1]"} {
+		t.Setenv("SPX_KAFKA_BROKERS", broker)
+		c, err := Load(configFile(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.ValidateKafka() == nil {
+			t.Error("invalid Kafka broker accepted", broker)
+		}
 	}
 }

@@ -126,19 +126,14 @@ func TestGlobalRedisConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	parsed, err := url.Parse(cfg.Redis.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	password, _ := parsed.User.Password()
-	if parsed.Host != "shared-cache:6380" || parsed.Path != "/7" || password != "cache @?# password" || parsed.User.Username() != "analyst:@/cache" {
+	options := cfg.Redis.Options()
+	if options.Addr != "shared-cache:6380" || options.DB != 7 || options.Password != "cache @?# password" || options.Username != "analyst:@/cache" {
 		t.Fatal("invalid shared Redis configuration")
 	}
 }
 
-func TestPostgreSQLTLSModeFromExternalURL(t *testing.T) {
-	t.Setenv("SPX_POSTGRESQL_URL", "postgresql://database.example/platform?sslmode=require")
+func TestPostgreSQLTLSModeFromEnvironment(t *testing.T) {
+	t.Setenv("SPX_POSTGRESQL_SSLMODE", "require")
 	cfg, err := Load(configFile(t))
 	if err != nil {
 		t.Fatal(err)
@@ -150,34 +145,24 @@ func TestPostgreSQLTLSModeFromExternalURL(t *testing.T) {
 	}
 
 	if parsed.Query().Get("sslmode") != "require" {
-		t.Fatal("数据库 TLS 模式未从 外部连接 URL 传递")
+		t.Fatal("配置的数据库 TLS 模式未传递到驱动")
 	}
 }
 
-// TestRedisURLOverride 保留完整连接地址的优先级，不混入其他连接字段。
-func TestRedisURLOverride(t *testing.T) {
-	t.Setenv("SPX_REDIS_USER", "ignored-user")
-	t.Setenv("SPX_REDIS_PASSWORD", "ignored-password")
-	t.Setenv("SPX_REDIS_URL", "redis://acl-user:encoded%40password@cache.example:6380/3")
+func TestRedisTLSFromEnvironment(t *testing.T) {
+	t.Setenv("SPX_REDIS_TLS", "true")
 	cfg, err := Load(configFile(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if cfg.Redis.URL != "redis://acl-user:encoded%40password@cache.example:6380/3" {
-		t.Fatal("完整 Redis URL 不应被结构化连接字段覆盖")
+	if err != nil || cfg.Redis.Options().TLSConfig == nil {
+		t.Fatal("Redis TLS was not enabled", err)
 	}
 }
 
-// TestInvalidRedisURLRejectedAtLoading 让连接格式错误在配置加载时明确失败。
-func TestInvalidRedisURLRejectedAtLoading(t *testing.T) {
-	for _, value := range []string{"http://cache", "redis://cache/not-a-database", "redis://cache:wrong"} {
-		t.Run(value, func(t *testing.T) {
-			t.Setenv("SPX_REDIS_URL", value)
-			if _, err := Load(configFile(t)); err == nil {
-				t.Fatal("错误连接格式未在配置加载时拒绝")
-			}
-		})
+func TestInvalidRedisHostRejectedAtLoading(t *testing.T) {
+	for _, host := range []string{"", "https://cache", "cache:6380"} {
+		t.Setenv("SPX_REDIS_HOST", host)
+		if _, err := Load(configFile(t)); err == nil {
+			t.Fatal("invalid host accepted")
+		}
 	}
 }
 

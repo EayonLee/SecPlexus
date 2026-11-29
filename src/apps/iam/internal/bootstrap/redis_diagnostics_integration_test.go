@@ -14,8 +14,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-
-	redisconn "github.com/EayonLee/SecPlexus/src/packages/go/redis"
 )
 
 func TestRedisStartupDiagnostics(t *testing.T) {
@@ -34,7 +32,7 @@ func TestRedisStartupDiagnostics(t *testing.T) {
 		old := slog.Default()
 		slog.SetDefault(slog.New(slog.NewJSONHandler(&out, nil)))
 		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
-		client, err := openRedis(ctx, redisconn.Config{URL: test.addr})
+		client, err := openRedis(ctx, testRedisConnection(t, test.addr))
 		cancel()
 		slog.SetDefault(old)
 		if client != nil || err == nil {

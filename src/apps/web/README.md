@@ -96,7 +96,7 @@ Use the corresponding block from `next-shadcn-admin-dashboard`. The selected ref
 | Profile and IAM forms | `products/_components/add-product-drawer.tsx`, shadcn Alert Dialog | Short forms use a dialog. User and role details and long forms use the Product drawer's 32rem maximum width, aligned header and body, and a scrollable form body. Editable forms keep their footer in reach. Deletion uses an alert dialog with the record name. |
 | Input and parsing-rule lists | `roles/_components/roles.tsx`, `products/_components/products.tsx` | Header actions, a bordered list surface, compact search and filters, muted table headers and row actions. Keep server pagination and permission checks. |
 | Input setup and diagnostics | Layout Controls option groups, searchable Combobox, Profile detail rows | A single form spans source, connection and parser settings, then review. Only the review action creates the input. The result and detail share the receiver diagnostics. The HTTP token expires from the view on dismissal or reload. |
-| Parsing-rule wizard | Product Form field groups, Tasks toolbar, Invoice editable rows and preview, standalone Mail list/details, Infrastructure collapsible groups | Setup collects raw samples. Extraction shows filtered sample fields and a per-field processing sheet. Mapping uses grouped, keyboard-searchable field choices across the v1 catalog. The wizard shows the selected event class and maps its standard fields. New rules select one class in Setup. |
+| Parsing-rule wizard | Product Form field groups, Tasks toolbar, Invoice editable rows and preview, standalone Mail list/details, Infrastructure collapsible groups | Setup collects raw samples. Extraction shows filtered sample fields and a per-field processing sheet. Mapping uses grouped, keyboard-searchable field choices across the v1 catalog. The wizard shows the selected event class and maps its standard fields. New rules select one class in Setup. The editor advances to Review only after Ingest verifies all submitted samples and required branches. Sample-specific errors appear beside the affected mapping, with keyboard focus on the first error. |
 
 Business references guide the setup, validation and diagnosis workflow. Render it with the template components and project tokens. Add only controls backed by a real action. The template's MIT attribution is retained in [Third-party notices](THIRD_PARTY_NOTICES.md). Web lint disallows raw page headings and direct Sheet/Empty imports in business pages. The existing layout E2E compares the workbench's computed title typography across routes.
 
@@ -191,13 +191,15 @@ Root startup injects the shared environment. Run `make config` from the reposito
 
 ### 数据接入与规则工作区
 
+字段类型在选项、选中值和表格中统一使用 `ValueTypeBadge`。字段错误、区域提醒和操作完成提示遵循[表单反馈规范](../../../DESIGN.md#form-feedback)。
+
 数据接入和解析规则是独立菜单。接入向导依次选择来源、填写连接、验证样本和确认。步骤与主表单同宽，在宽屏旁置实时摘要，窄屏随步骤纵向排列。详情用分隔线组织连接、来源和接收诊断，短配置复用 `SheetPanel`。查看规则可从该详情直接进入。
 
 规则工作区按内容宽度安排配置和样本结果。新建时在基础配置选定事件类型，在字段映射中选择源字段和默认值，最后核对归一化结果。字段 Combobox 读取对应契约版本，数字编码放在字段详情或输出预览。内置规则使用四步只读向导，可复制为自定义规则。临时样本保留在表单会话内。列表和表单的模板对应关系见 [页面线框](../../../docs/plans/ingest-mixed-event-parsing/plan.md#页面线框)。
 
-规则描述、正则表达式、日志样本输入和只读展示共用三行文本框，长内容在框内滚动。基础配置用浏览器检查 JSON 样本，并通过 Ingest 提取接口验证各解析类型。格式问题显示在对应样本下方。
+基础配置沿用模板产品表单的字段布局。名称和日志样本使用同级标签，样本数量显示在标签行右侧。查看详情时，同一位置显示样本验证结果。规则描述、正则表达式、日志样本输入和只读展示共用三行文本框，长内容在框内滚动。基础配置用浏览器检查 JSON 样本，并通过 Ingest 提取接口验证各解析类型。格式问题显示在对应样本下方。
 
-Chromium 验收使用独立运行目录。配置隔离的 `SPX_TEST_CLICKHOUSE_URL` 后可用 `pnpm --filter @secplexus/web test:e2e --clickhouse` 加跑ClickHouse 事件回读。已配置的测试 PostgreSQL、Redis 和 Kafka 继续复用，测试资源按本次 ID 回收。
+Chromium 验收使用独立运行目录。配置隔离的 `SPX_TEST_CLICKHOUSE_URL` 后可用 `pnpm --filter @secplexus/web test:e2e --clickhouse` 在独立 ClickHouse 库验证事件写入，并通过 Ingest 授权接口按 ID 和发生时间查回原事件。已配置的测试 PostgreSQL、Redis 和 Kafka 继续复用，测试资源按本次 ID 回收。
 
 
 ### 解析规则修订

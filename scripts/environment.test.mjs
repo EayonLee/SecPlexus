@@ -13,11 +13,34 @@ function workspace(t) {
   return root;
 }
 
-test('the root template leaves the standalone Kafka broker to the operator', (t) => {
+test('the root template uses the loopback broker for standalone Ingest', (t) => {
   const root = workspace(t);
   copyFileSync(fileURLToPath(new URL('../.env.example', import.meta.url)), path.join(root, '.env'));
   const ingest = moduleEnvironment(loadEnvironment(root, {}), 'ingest');
-  assert.equal(ingest.SPX_KAFKA_BROKERS, '');
+  assert.equal(ingest.SPX_KAFKA_BROKERS, '127.0.0.1:9092');
+});
+
+test('every public module setting has the same default in the root template', () => {
+  const template = readFileSync(new URL('../.env.example', import.meta.url), 'utf8');
+  const keys = [...template.matchAll(/^(?:# )?(SPX_\w+)=(.*)$/gm)].map(([, key, value]) => [key, value]);
+  const published = new Map(keys);
+  assert.equal(published.size, keys.length, 'duplicate public environment key');
+  const consumed = new Set();
+  for (const module of ['iam', 'console', 'ingest']) {
+    const yaml = readFileSync(new URL(`../src/apps/${module}/config.yaml`, import.meta.url), 'utf8');
+    for (const [, key] of yaml.matchAll(/\$\{(SPX_\w+)/g)) consumed.add(key);
+    for (const [, key, value] of yaml.matchAll(/\$\{(SPX_\w+)-([^}"]*)\}/g)) {
+      assert.equal(published.get(key), value, `${module}: ${key}`);
+    }
+  }
+  const web = readFileSync(new URL('../src/apps/web/.env.example', import.meta.url), 'utf8');
+  for (const [, key, value] of web.matchAll(/^(?:# )?(SPX_\w+)=(.*)$/gm)) {
+    consumed.add(key);
+    assert.equal(published.get(key), value, `web: ${key}`);
+  }
+  const fixtures = readFileSync(new URL('../tests/integration/dependencies.mjs', import.meta.url), 'utf8');
+  for (const [key] of fixtures.matchAll(/\bSPX_TEST_\w+/g)) consumed.add(key);
+  assert.deepEqual([...published.keys()].filter(key => !consumed.has(key)), [], 'unconsumed public setting');
 });
 
 for (const [script, args] of [['start.mjs', ['dev']], ['start.mjs', ['preview']], ['compose.mjs', []]]) {
@@ -87,8 +110,8 @@ test('startup reports a missing template instead of creating empty configuration
 test('web receives public settings without backend credentials', () => {
   assert.deepEqual(webEnvironment({
     PATH: '/usr/bin', SPX_WEB_BIND_HOST: '127.0.0.1', NEXT_PUBLIC_DEMO: 'false',
-    SPX_POSTGRESQL_URL: 'backend-only', SPX_POSTGRESQL_PASSWORD: 'test-only',
-    SPX_REDIS_URL: 'backend-only',
+    SPX_POSTGRESQL_HOST: 'backend-only', SPX_POSTGRESQL_PASSWORD: 'test-only',
+    SPX_REDIS_HOST: 'backend-only',
   }), { PATH: '/usr/bin', SPX_WEB_BIND_HOST: '127.0.0.1', NEXT_PUBLIC_DEMO: 'false' });
 });
 
@@ -149,11 +172,11 @@ test('quoted hash and comment-only lines load unchanged', (t) => {
 
 test('ingest receives both shared data connections without unrelated IAM credentials', () => {
   const environment = {
-    SPX_POSTGRESQL_URL: 'test-db', SPX_REDIS_URL: 'test-cache', SPX_KAFKA_BROKERS: 'broker:9092',
+    SPX_POSTGRESQL_HOST: 'test-db', SPX_REDIS_HOST: 'test-cache', SPX_KAFKA_BROKERS: 'broker:9092',
     SPX_IAM_BOOTSTRAP_PASSWORD: 'iam-only', SPX_INGEST_IAM_TOKEN: 'ingest-only',
   };
   assert.deepEqual(moduleEnvironment(environment, 'ingest'), {
-    SPX_POSTGRESQL_URL: 'test-db', SPX_REDIS_URL: 'test-cache', SPX_KAFKA_BROKERS: 'broker:9092',
+    SPX_POSTGRESQL_HOST: 'test-db', SPX_REDIS_HOST: 'test-cache', SPX_KAFKA_BROKERS: 'broker:9092',
     SPX_INGEST_IAM_TOKEN: 'ingest-only',
   });
 });

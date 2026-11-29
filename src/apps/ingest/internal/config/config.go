@@ -33,7 +33,7 @@ func (a App) Addr() string { return net.JoinHostPort(a.Host, strconv.Itoa(a.Port
 
 // Kafka 是平台 Kafka 集群的连接配置。发布、消费和主题初始化共用同一身份。
 type Kafka struct {
-	Brokers        []string `yaml:"brokers" validate:"dive,hostname_port"`
+	Brokers        []string `yaml:"brokers" validate:"-"`
 	kafka.Security `yaml:",squash"`
 	Namespace      string `yaml:"namespace"`
 	RetentionDays  int64  `yaml:"retention_days"`
@@ -101,7 +101,9 @@ type KafkaChannel struct {
 
 // ClickHouse 描述事件存储的连接和账号。
 type ClickHouse struct {
-	URL      string        `yaml:"url"`
+	Host     string        `yaml:"host" validate:"required,hostname_rfc1123|ip"`
+	Port     int           `yaml:"port" validate:"gte=1,lte=65535"`
+	TLS      bool          `yaml:"tls"`
 	Database string        `yaml:"database"`
 	Username string        `yaml:"username"`
 	Password string        `yaml:"password"`
@@ -149,7 +151,6 @@ func Load(filename string) (Config, error) {
 	}
 
 	c.IAM.BaseURL = (&url.URL{Scheme: "http", Host: net.JoinHostPort(c.IAM.Host, strconv.Itoa(c.IAM.Port))}).String()
-	c.Redis.URL = c.Redis.ResolveURL()
 	c.Events.Topic = c.Kafka.Namespace + ".ingest.events"
 	c.Events.FailureTopic = c.Kafka.Namespace + ".ingest.event-failures"
 	c.Events.ConsumerGroup = c.Kafka.Namespace + "-ingest-events"
@@ -165,6 +166,19 @@ var kafkaNamespace = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
 func (c Config) ValidateKafka() error {
 	if len(c.Kafka.Brokers) == 0 {
 		return errors.New("kafka.brokers (SPX_KAFKA_BROKERS) is required")
+	}
+	for _, broker := range c.Kafka.Brokers {
+		host, port, err := net.SplitHostPort(broker)
+		n, portErr := strconv.ParseUint(port, 10, 16)
+		endpoint := struct {
+			Host string `validate:"required,hostname_rfc1123|ip"`
+		}{host}
+		if err != nil || portErr != nil || n == 0 || configuration.Validate(endpoint) != nil {
+			return errors.New("kafka.brokers must contain host:port addresses")
+		}
+	}
+	if c.Kafka.Protocol == "" {
+		return errors.New("kafka.security_protocol is required")
 	}
 	if _, err := c.Kafka.RetentionMilliseconds(); err != nil {
 		return err
@@ -207,10 +221,8 @@ func (c Config) ValidateServe() (*tls.Config, error) {
 			return nil, fmt.Errorf("input.kafka.credentials.%s: %w", ref, err)
 		}
 	}
-	if c.ClickHouse.URL != "" {
-		if err := c.ClickHouse.Validate(); err != nil {
-			return nil, err
-		}
+	if err := c.ClickHouse.Validate(); err != nil {
+		return nil, err
 	}
 	if err := c.ValidateKafka(); err != nil {
 		return nil, err
@@ -232,13 +244,22 @@ func (c Config) ValidateServe() (*tls.Config, error) {
 	return &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS12}, nil
 }
 
+// Endpoint 返回 ClickHouse HTTP 客户端使用的端点。
+func (a ClickHouse) Endpoint() string {
+	scheme := "http"
+	if a.TLS {
+		scheme = "https"
+	}
+	return (&url.URL{Scheme: scheme, Host: net.JoinHostPort(a.Host, strconv.Itoa(a.Port))}).String()
+}
+
 // Validate 校验 ClickHouse 连接和事件写入时限。
 func (a ClickHouse) Validate() error {
 	if !clickhouse.DatabaseNameValid(a.Database) {
 		return errors.New("clickhouse.database must be a SQL identifier")
 	}
-	if _, err := clickhouse.ParseEndpoint(a.URL); err != nil {
-		return fmt.Errorf("clickhouse.url (SPX_CLICKHOUSE_URL): %w", err)
+	if err := configuration.Validate(a); err != nil {
+		return fmt.Errorf("clickhouse: %w", err)
 	}
 	if a.Timeout <= 0 || a.Timeout > time.Minute {
 		return errors.New("clickhouse.timeout must be positive and at most one minute")

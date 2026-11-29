@@ -76,7 +76,7 @@ func newCommand() *cobra.Command {
 			if err := options.Validate(); err != nil {
 				return err
 			}
-			store, err := event.NewStore(options.URL, options.Database, options.Username, options.Password, options.Timeout)
+			store, err := event.NewStore(options.Endpoint(), options.Database, options.Username, options.Password, options.Timeout)
 			if err != nil {
 				return err
 			}

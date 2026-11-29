@@ -212,6 +212,8 @@ make compose-up SERVICES="postgresql redis"
 make dev
 ```
 
+Application containers can also connect to existing infrastructure using the [external Compose configuration](docs/development/configuration.md#应用容器连接已有基础设施).
+
 For a source deployment, run `make event-store ACTION=store-events` in a separate terminal to persist Events from Kafka to ClickHouse.
 
 Open <http://127.0.0.1:5173> and sign in with `admin` / `secplexus123456` or the initial credentials supplied in `.env`. Change the password under Profile. Restarting preserves the current password.

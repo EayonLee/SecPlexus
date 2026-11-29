@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -37,11 +38,27 @@ func TestEventStorageWithKafkaAndClickHouse(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	httpClient := &http.Client{Timeout: 5 * time.Second}
+	endpoint, err := url.Parse(address)
+	if err != nil || endpoint.Host == "" {
+		t.Fatal("invalid ClickHouse test endpoint")
+	}
+	username := endpoint.User.Username()
+	password, _ := endpoint.User.Password()
+	endpoint.User = nil
+	address = endpoint.String()
+	suffix := uuid.NewString()
+	database := "spx_test_" + strings.ReplaceAll(suffix, "-", "")
+	restoredDatabase := database + "_restored"
 	sql := func(statement string) string {
 		t.Helper()
+		// GRANT 和 BACKUP 的对象名不支持查询参数。两个标识符均由本次测试生成。
+		statement = strings.NewReplacer("{db}", database, "{restored}", restoredDatabase).Replace(statement)
 		req, err := http.NewRequest(http.MethodPost, address, strings.NewReader(statement))
 		if err != nil {
 			t.Fatal(err)
+		}
+		if username != "" {
+			req.SetBasicAuth(username, password)
 		}
 		response, err := httpClient.Do(req)
 		if err != nil {
@@ -57,8 +74,8 @@ func TestEventStorageWithKafkaAndClickHouse(t *testing.T) {
 
 	const retentionMS = int64(7 * 24 * time.Hour / time.Millisecond)
 	// CREATE without IF NOT EXISTS prevents taking ownership of any existing data.
-	sql("CREATE DATABASE spx")
-	t.Cleanup(func() { sql("DROP DATABASE spx SYNC") })
+	sql("CREATE DATABASE {db}")
+	t.Cleanup(func() { sql("DROP DATABASE {db} SYNC") })
 
 	client := func(opts ...kgo.Opt) *kgo.Client {
 		t.Helper()
@@ -70,7 +87,6 @@ func TestEventStorageWithKafkaAndClickHouse(t *testing.T) {
 		return kafka
 	}
 	admin := client(kgo.RecordPartitioner(kgo.ManualPartitioner()))
-	suffix := uuid.NewString()
 	eventsTopic := "spx-test-event-store-events-" + suffix
 	failuresTopic := "spx-test-event-store-failures-" + suffix
 	for topic, partitions := range map[string]int32{eventsTopic: 2, failuresTopic: 1} {
@@ -87,7 +103,7 @@ func TestEventStorageWithKafkaAndClickHouse(t *testing.T) {
 		"spx-test-new-event-store-"+suffix, retentionMS); err != nil {
 		t.Fatalf("a new event store group on the broker should pass preflight: %v", err)
 	}
-	store, err := event.NewStore(address, "spx", "", "", 5*time.Second)
+	store, err := event.NewStore(address, database, username, password, 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,12 +184,13 @@ func TestEventStorageWithKafkaAndClickHouse(t *testing.T) {
 	offset := func(group string) int64 { return partitionOffset(group, 0) }
 
 	readOnlyUser := "spx_test_" + strings.ReplaceAll(suffix, "-", "_")
-	sql("CREATE USER " + readOnlyUser + " IDENTIFIED WITH no_password")
+	readPassword := uuid.NewString()
+	sql("CREATE USER " + readOnlyUser + " IDENTIFIED WITH sha256_password BY '" + readPassword + "'")
 	t.Cleanup(func() { sql("DROP USER " + readOnlyUser) })
 	sql("GRANT SELECT ON system.columns TO " + readOnlyUser)
 	sql("GRANT SELECT ON system.tables TO " + readOnlyUser)
-	sql("GRANT SELECT ON spx.events TO " + readOnlyUser)
-	readOnly, err := event.NewStore(address, "spx", readOnlyUser, "", 5*time.Second)
+	sql("GRANT SELECT ON {db}.events TO " + readOnlyUser)
+	readOnly, err := event.NewStore(address, database, readOnlyUser, readPassword, 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +238,7 @@ func TestEventStorageWithKafkaAndClickHouse(t *testing.T) {
 	runToCommit(group, store, 0, 4)
 	runToCommit(replay, store, 0, 4)
 	rows := sql(fmt.Sprintf(`SELECT event_json, toUnixTimestamp64Milli(event_time) AS time, toString(src_ip) AS source,
-		toString(dst_ip) AS destination, src_port, dst_port, product FROM spx.events FINAL
+		toString(dst_ip) AS destination, src_port, dst_port, product FROM {db}.events FINAL
 		WHERE class_uid=4001 AND event_time=fromUnixTimestamp64Milli(%d) AND event_id='%s'
 		FORMAT JSONEachRow`, now.UnixMilli(), suffix))
 	var got struct {
@@ -241,14 +258,15 @@ func TestEventStorageWithKafkaAndClickHouse(t *testing.T) {
 		got.SrcPort == nil || *got.SrcPort != 0 || got.DstPort != nil || got.Product != nil {
 		t.Fatalf("ClickHouse row differs from the published event: %+v", got)
 	}
-	if got := strings.TrimSpace(sql("SELECT class_uid, parse_outcome FROM spx.events FINAL WHERE event_id='" + fallbackID + "'")); got != "0\tpartial" {
+	if got := strings.TrimSpace(sql("SELECT class_uid, parse_outcome FROM {db}.events FINAL WHERE event_id='" + fallbackID + "'")); got != "0\tpartial" {
 		t.Fatalf("partial Base Event missing from event store: %s", got)
 	}
-	count := sql(`SELECT count() FROM spx.events FINAL WHERE src_ip=toIPv6('::ffff:192.0.2.1')`)
+	count := sql(`SELECT count() FROM {db}.events FINAL WHERE src_ip=toIPv6('::ffff:192.0.2.1')`)
 	if strings.TrimSpace(count) != "2" {
 		t.Fatalf("one logical event per source after replay: %s", count)
 	}
-	other := sql("SELECT severity_id, JSONExtractString(event_json, 'severity') FROM spx.events FINAL WHERE event_id='" + otherID + "'")
+	// 测试主机可以没有 SIMD 指令；核验存储值时使用通用 JSON 解析器。
+	other := sql("SELECT severity_id, JSONExtractString(event_json, 'severity') FROM {db}.events FINAL WHERE event_id='" + otherID + "' SETTINGS allow_simdjson=0")
 	if strings.TrimSpace(other) != "99\tvendor-priority" {
 		t.Fatalf("Other severity and its vendor label differ: %s", other)
 	}
@@ -288,7 +306,7 @@ func TestEventStorageWithKafkaAndClickHouse(t *testing.T) {
 	if err := store.Insert(ctx, encoded); err != nil {
 		t.Fatal(err)
 	}
-	if rows := strings.TrimSpace(sql("SELECT count() FROM spx.events FINAL")); rows != "4" {
+	if rows := strings.TrimSpace(sql("SELECT count() FROM {db}.events FINAL")); rows != "4" {
 		t.Fatalf("historical events are retained: %s", rows)
 	}
 	historicalTime := now.AddDate(-2, 0, 0)
@@ -300,47 +318,47 @@ func TestEventStorageWithKafkaAndClickHouse(t *testing.T) {
 	if err != nil || len(payload) != 0 {
 		t.Fatalf("lookup includes the exclusive end: bytes=%d, error=%v", len(payload), err)
 	}
-	if partitions := strings.TrimSpace(sql("SELECT uniqExact(_partition_id) FROM spx.events")); partitions == "1" {
+	if partitions := strings.TrimSpace(sql("SELECT uniqExact(_partition_id) FROM {db}.events")); partitions == "1" {
 		t.Fatal("historical events must use the partition for their occurrence month")
 	}
-	sql("ALTER TABLE spx.events MODIFY TTL event_time + INTERVAL 100 YEAR DELETE")
+	sql("ALTER TABLE {db}.events MODIFY TTL event_time + INTERVAL 100 YEAR DELETE")
 	if err := store.CheckSchema(ctx); err == nil || !strings.Contains(err.Error(), "TTL") {
 		t.Fatalf("TTL drift was not identified: %v", err)
 	}
-	sql("ALTER TABLE spx.events REMOVE TTL")
-	sql("ALTER TABLE spx.events COMMENT COLUMN src_ip 'drift'")
+	sql("ALTER TABLE {db}.events REMOVE TTL")
+	sql("ALTER TABLE {db}.events COMMENT COLUMN src_ip 'drift'")
 	if err := store.CheckSchema(ctx); err == nil || !strings.Contains(err.Error(), "src_ip") {
 		t.Fatalf("column drift was not identified: %v", err)
 	}
-	sql("ALTER TABLE spx.events COMMENT COLUMN src_ip 'src_endpoint.ip | 源 IP'")
+	sql("ALTER TABLE {db}.events COMMENT COLUMN src_ip 'src_endpoint.ip | 源 IP'")
 	if err := store.CheckSchema(ctx); err != nil {
 		t.Fatalf("correcting drift should restore schema validity: %v", err)
 	}
 	// 模拟同一次初始化在建表后、写迁移账本前中断。已有事件必须完整保留。
-	sql("DROP TABLE spx.event_schema_migrations SYNC")
+	sql("DROP TABLE {db}.event_schema_migrations SYNC")
 	for range 2 {
 		if err := store.Migrate(ctx); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if got := strings.TrimSpace(sql("SELECT count() FROM spx.event_schema_migrations FINAL")); got != "1" {
+	if got := strings.TrimSpace(sql("SELECT count() FROM {db}.event_schema_migrations FINAL")); got != "1" {
 		t.Fatalf("each migration must be recorded once: %s", got)
 	}
-	if got := strings.TrimSpace(sql("SELECT count() FROM spx.events FINAL")); got != "4" {
+	if got := strings.TrimSpace(sql("SELECT count() FROM {db}.events FINAL")); got != "4" {
 		t.Fatalf("adopting the existing table changed its contents: %s", got)
 	}
 	if os.Getenv("SPX_TEST_CLICKHOUSE_BACKUPS") == "1" {
 		backup := "File('event-recovery-" + suffix + "')"
-		sql("BACKUP TABLE spx.events, TABLE spx.event_schema_migrations TO " + backup)
-		sql("CREATE DATABASE spx_restored")
-		t.Cleanup(func() { sql("DROP DATABASE spx_restored SYNC") })
-		sql("RESTORE TABLE spx.events AS spx_restored.events, TABLE spx.event_schema_migrations AS spx_restored.event_schema_migrations FROM " + backup)
+		sql("BACKUP TABLE {db}.events, TABLE {db}.event_schema_migrations TO " + backup)
+		sql("CREATE DATABASE {restored}")
+		t.Cleanup(func() { sql("DROP DATABASE {restored} SYNC") })
+		sql("RESTORE TABLE {db}.events AS {restored}.events, TABLE {db}.event_schema_migrations AS {restored}.event_schema_migrations FROM " + backup)
 		compare := "SELECT event_id, event_json FROM %s.events FINAL ORDER BY event_id FORMAT JSONEachRow"
-		if got := sql(fmt.Sprintf(compare, "spx_restored")); got != sql(fmt.Sprintf(compare, "spx")) {
+		if got := sql(fmt.Sprintf(compare, restoredDatabase)); got != sql(fmt.Sprintf(compare, database)) {
 			t.Fatal("restored Event bodies differ from the backup source")
 		}
 		readLedger := "SELECT version, checksum FROM %s.event_schema_migrations FINAL ORDER BY version"
-		if got := sql(fmt.Sprintf(readLedger, "spx_restored")); got != sql(fmt.Sprintf(readLedger, "spx")) {
+		if got := sql(fmt.Sprintf(readLedger, restoredDatabase)); got != sql(fmt.Sprintf(readLedger, database)) {
 			t.Fatal("restored migration ledger differs from the backup source")
 		}
 
@@ -349,7 +367,7 @@ func TestEventStorageWithKafkaAndClickHouse(t *testing.T) {
 		if checkpoint != 4 {
 			t.Fatalf("unexpected backup checkpoint: %d", checkpoint)
 		}
-		restored, err := event.NewStore(address, "spx_restored", "", "", 5*time.Second)
+		restored, err := event.NewStore(address, restoredDatabase, username, password, 5*time.Second)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -363,7 +381,7 @@ func TestEventStorageWithKafkaAndClickHouse(t *testing.T) {
 		if partitionOffset(replay, 0) != checkpoint {
 			t.Fatal("recovery changed the saved partition checkpoint")
 		}
-		if count := strings.TrimSpace(sql("SELECT count() FROM spx_restored.events FINAL")); count != "5" {
+		if count := strings.TrimSpace(sql("SELECT count() FROM {restored}.events FINAL")); count != "5" {
 			t.Fatalf("wrong logical count after resuming recovery: %s", count)
 		}
 		if row, err := restored.ReadEvent(ctx, uuid.MustParse(resumedID), now, now.Add(time.Second)); err != nil || !strings.Contains(string(row), resumedID) {
@@ -443,7 +461,7 @@ func TestEventStorageWithKafkaAndClickHouse(t *testing.T) {
 			t.Fatalf("change to the first migration columns was not rejected: %v", err)
 		}
 	})
-	sql("INSERT INTO spx.event_schema_migrations (version, checksum) VALUES (1, 'unexpected')")
+	sql("INSERT INTO {db}.event_schema_migrations (version, checksum) VALUES (1, 'unexpected')")
 	if err := store.Migrate(ctx); err == nil || !strings.Contains(err.Error(), "checksum") {
 		t.Fatalf("expected migration checksum mismatch, got %v", err)
 	}

@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"net"
-	"net/url"
 	"os"
 	"strconv"
 	"testing"
@@ -16,6 +15,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/EayonLee/SecPlexus/src/apps/iam/internal/config"
+	redisconn "github.com/EayonLee/SecPlexus/src/packages/go/redis"
 )
 
 // TestCacheACLConnection 验证结构化配置确实以指定 ACL 用户认证，而非回落到 default。
@@ -41,8 +41,8 @@ func TestCacheACLConnection(t *testing.T) {
 		}
 	})
 
-	// 配置构造连接的用户名、密码和转义需完整传递到实际 Redis 客户端。
-	t.Setenv("SPX_REDIS_URL", "")
+	// ACL 用户名和密码中的特殊字符应原样传给 Redis 客户端。
+	t.Setenv("SPX_REDIS_TLS", strconv.FormatBool(options.TLSConfig != nil))
 	t.Setenv("SPX_REDIS_USER", username)
 	t.Setenv("SPX_REDIS_PASSWORD", password)
 	host, port, err := net.SplitHostPort(options.Addr)
@@ -69,15 +69,26 @@ func TestCacheACLConnection(t *testing.T) {
 		t.Fatal("没有使用配置的 ACL 用户")
 	}
 
-	connection, err := url.Parse(cfg.Redis.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	connection.User = url.UserPassword(username, "incorrect-password")
-	cfg.Redis.URL = connection.String()
+	cfg.Redis.Password = "incorrect-password"
 	if rejected, err := openRedis(ctx, cfg.Redis); err == nil {
 		_ = rejected.Close()
 		t.Fatal("错误 ACL 密码不应建立连接")
 	}
+}
+
+func testRedisConnection(t *testing.T, endpoint string) redisconn.Config {
+	t.Helper()
+	options, err := redis.ParseURL(endpoint)
+	if err != nil {
+		t.Fatal("invalid test Redis endpoint")
+	}
+	host, port, err := net.SplitHostPort(options.Addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := strconv.Atoi(port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return redisconn.Config{Host: host, Port: n, User: options.Username, Password: options.Password, DB: options.DB, TLS: options.TLSConfig != nil}
 }

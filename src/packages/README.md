@@ -9,7 +9,7 @@
 | [httpx/middleware](go/httpx/middleware/gin.go) | 请求标识、异常恢复和访问日志，保留流式能力 |
 | [configuration](go/configuration/load.go) | YAML 标量环境占位展开，不建立连接 |
 | [logging](go/logging/logging.go) | 结构化日志、请求上下文、安全错误诊断及可选轮转文件 |
-| [postgresql](go/postgresql/config.go) | PostgreSQL 连接配置、DSN 校验和 pgx 慢查询、失败查询诊断。IAM 和 Ingest 在各自的建池入口装配 |
+| [postgresql](go/postgresql/config.go) | PostgreSQL 主机、端口、凭据及 SSL 模式，驱动 DSN 构造与校验和 pgx 慢查询、失败查询诊断。IAM 和 Ingest 在各自的建池入口装配 |
 | [redis](go/redis/open.go) | Redis 连接配置、超时、建连和 Ping 检查；认证、超时等失败原因可由启动入口安全输出 |
 | [redis/key](go/redis/key/iam.go) | IAM 登录限流使用的来源与账号键模板，集成测试按相同模板清理自有数据 |
 | [iamclient](go/iamclient/client.go) | 通过内部协议验证原始身份与权限，不读取 IAM 私表 |

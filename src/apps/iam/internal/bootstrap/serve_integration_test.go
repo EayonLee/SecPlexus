@@ -6,10 +6,13 @@ import (
 	"context"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/EayonLee/SecPlexus/src/packages/go/postgresql"
 
 	"github.com/google/uuid"
 
@@ -24,8 +27,17 @@ func TestUnifiedHTTPListener(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.PostgreSQL.URL = store.Pool.Config().ConnConfig.ConnString()
-	cfg.Redis.URL = os.Getenv("SPX_TEST_REDIS_URL")
+	pg := store.Pool.Config().ConnConfig
+	endpoint, err := url.Parse(pg.ConnString())
+	if err != nil {
+		t.Fatal("invalid test database endpoint")
+	}
+	mode := endpoint.Query().Get("sslmode")
+	if mode == "" {
+		mode = "prefer"
+	}
+	cfg.PostgreSQL = postgresql.Config{Host: pg.Host, Port: int(pg.Port), User: pg.User, Password: pg.Password, Database: pg.Database, SSLMode: mode}
+	cfg.Redis = testRedisConnection(t, os.Getenv("SPX_TEST_REDIS_URL"))
 	cfg.Bootstrap.Username = "admin" + uuid.NewString()[:8]
 	cfg.Bootstrap.Password = "isolated administrator password"
 	if err := store.InitializeAdministrator(context.Background(), cfg.Bootstrap.Username, cfg.Bootstrap.Password); err != nil {

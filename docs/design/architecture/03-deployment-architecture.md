@@ -4,7 +4,7 @@
 
 | 范围 | 运行单元与依赖 |
 |---|---|
-| 本地源码启动 | Web、IAM、Console、Ingest。Ingest 连接 PostgreSQL、Redis、Kafka，通过 IAM 鉴权。 |
+| 本地源码启动 | Web、IAM、Console、Ingest。Ingest 连接 PostgreSQL、Redis、Kafka，按事件 ID 从 ClickHouse 回查，通过 IAM 鉴权。 |
 | 开发 Compose | Web、IAM、Console、Ingest、事件写入进程、PostgreSQL、Redis、Kafka、ClickHouse 与一次性初始化任务。 |
 | 独立事件存储 | Ingest 通过 `store-events` 命令运行独立消费组，将已校验的 Kafka 事件写入 ClickHouse。使用专用连接和已应用的事件表。 |
 | 规划中的告警处理 | correlator 在独立消费组处理标准 Event，生成 Alert 并写 PostgreSQL。 |
@@ -62,6 +62,8 @@ IAM单端口、统一 `/api/v1/iam` 前缀；用户接口与服务鉴权按路�
 Go配置按app、实际依赖、业务策略与logging分组，YAML 内声明环境参数及默认值，通过成熟组件逐值展开，再由 Viper/mapstructure 严格解码和校验。密码和凭证直接通过进程环境或部署Secret注入；只有TLS等实际文件材料保留文件形式。Web使用Next.js原生环境配置，NEXT_PUBLIC_*仅用于公开值。
 
 ## 开发 Compose
+
+应用容器复用已有 PostgreSQL、Redis、Kafka 和 ClickHouse 时，叠加 [外接覆盖](../../../deploy/compose/compose.external.yaml)。应用和初始化任务按根文件连接同一组外部服务。运行命令和证书挂载见[配置指南](../../development/configuration.md#应用容器连接已有基础设施)。
 
 `make compose-up` 启动全栈并等待就绪；`make compose-up SERVICES="postgresql redis"`仅启动基础组件。两者使用同一项目名和数据卷；可通过Docker原生COMPOSE_PROJECT_NAME管理部署命名，不引入应用instance_id。
 

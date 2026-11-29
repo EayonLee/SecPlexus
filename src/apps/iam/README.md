@@ -312,7 +312,7 @@ go run ./src/apps/iam/cmd reset-password --user-id <uuid> --config src/apps/iam/
 
 `check-config` 离线校验，不连数据库不建日志。改完配置先跑这个。
 
-端口、登录限流、锁定策略、会话与留存都在根 `.env.example`。整栈 Compose 使用 Docker 日志轮转，独立运行的文件日志选项在 IAM 分组中以注释展示。 [配置指南](../../../docs/development/configuration.md)
+PG 和 Redis 的分项连接配置由 IAM 迁移、初始化和常驻服务按需读取。端口、登录限流、锁定策略、会话与留存都在根 `.env.example`。整栈 Compose 使用 Docker 日志轮转，独立运行的文件日志选项在 IAM 分组中以注释展示。 [配置指南](../../../docs/development/configuration.md)
 
 
 `status` 只读，不因状态查询隐式建表。

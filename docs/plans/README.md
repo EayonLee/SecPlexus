@@ -6,6 +6,7 @@
 
 | 计划 ID | 需求名称 | 范围 | 状态 | Spec | Plan |
 |---|---|---|---|---|---|
+| [infrastructure-connections](infrastructure-connections/spec.md) | 基础设施连接配置 | 四种组件的分项配置、模块 YAML、源码与容器部署、真实读写验收 | 已实施，已验证自带整栈、容器外接和事件回查 | [spec](infrastructure-connections/spec.md) | [plan](infrastructure-connections/plan.md) |
 | [deployment-credentials](deployment-credentials/spec.md) | 部署账号 | 基础设施连接和首次管理员初始化 | 已实施 | [spec](deployment-credentials/spec.md) | [plan](deployment-credentials/plan.md) |
 | [service-diagnostics](service-diagnostics/spec.md) | 核心处理链路日志 | IAM 管理事务、Console 依赖诊断、Ingest 接收至入库的故障定位与降噪 | 已实施并通过故障注入与隔离集成验收 | [spec](service-diagnostics/spec.md) | [plan](service-diagnostics/plan.md) |
 | [flat-authorization](flat-authorization/spec.md) | 扁平授权：权限只由用户与角色表达 | 用户→角色→权限单一路径；扁平权限键 7 项；`/api/v1/iam` 扁平路由；内置数据启动幂等写入；Console 与审计无范围维度；单基线迁移 | 已实施（封板待人工验收） | [spec](flat-authorization/spec.md) | [plan](flat-authorization/plan.md) |

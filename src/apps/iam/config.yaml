@@ -30,37 +30,27 @@ service_clients:
     actions: [ingest.events.read, ingest.input.read, ingest.input.write, ingest.parsing_rule.read, ingest.parsing_rule.write, iam.audit.write, iam.permissions.read]
 
 # PostgreSQL
-# 自带实例共用一组连接参数，并按模块 schema 管理数据。外接实例使用完整连接 URL。
 postgresql:
-  # 自带实例地址。Compose 通过服务名注入。
+  # 数据库地址，支持 IP 或域名。
   host: "${SPX_POSTGRESQL_HOST-127.0.0.1}"
-  # 数据库端口，PG 默认 5432。
   port: "${SPX_POSTGRESQL_PORT-5432}"
-  # 数据库名。默认 secplexus，全平台所有模块共用一个库。
   database: "${SPX_POSTGRESQL_DATABASE-secplexus}"
-  # 数据库账号。需要能建表、建索引、执行迁移。
   user: "${SPX_POSTGRESQL_USER-secplexus}"
-  # 数据库密码。生产环境必须通过环境变量或 .env 覆盖。
   password: "${SPX_POSTGRESQL_PASSWORD-secplexus}"
-  # 独立运行连接外部实例时填写。TLS 模式使用 URL 的 sslmode 参数。
-  url: "${SPX_POSTGRESQL_URL-}"
+  # TLS 模式。校验证书和域名时使用 verify-full。
+  sslmode: "${SPX_POSTGRESQL_SSLMODE-disable}"
 
 # Redis
-# 全平台共用一个 Redis，用 key 前缀（spx:iam:...）区分模块，不靠第二个实例。
-# IAM 主要用它做登录限流；限流计数丢了会让暴力破解防护短暂失效，所以 Redis 挂了登录写操作要拒绝（不是放行）。
 redis:
-  # Redis 地址。
+  # Redis 地址，支持 IP 或域名。
   host: "${SPX_REDIS_HOST-127.0.0.1}"
-  # Redis 端口，默认 6379。
   port: "${SPX_REDIS_PORT-6379}"
-  # 平台 Redis ACL 用户名，外部实例须预先创建并授权。
   user: "${SPX_REDIS_USER-secplexus}"
-  # Redis 密码。
   password: "${SPX_REDIS_PASSWORD-secplexus}"
-  # Redis 逻辑库编号（0-15）。不同平台部署可以用不同库号隔离，但同一部署内所有模块用同一个。
+  # 全平台共用的逻辑库编号。
   db: "${SPX_REDIS_DB-0}"
-  # 完整 Redis 连接串（redis://用户:密码@主机:端口/库号）。填了就替代上面的分项字段。
-  url: "${SPX_REDIS_URL-}"
+  # 服务端要求加密连接时启用 TLS。
+  tls: "${SPX_REDIS_TLS-false}"
 
 # 托管管理员
 # 首次部署创建，重复启动保留现有账号和密码。

@@ -7,6 +7,7 @@ import { randomBytes } from "node:crypto";
 const environment = z
   .object({
     SPX_E2E_BASE_URL: z.url(),
+    SPX_E2E_VERIFY_EVENT_STORE: z.literal("1").optional(),
     SPX_E2E_USERNAME: z.string().min(1),
     SPX_E2E_PASSWORD: z.string().min(1),
     SPX_E2E_KAFKA_BROKERS: z.string().min(1),
@@ -14,9 +15,6 @@ const environment = z
   })
   .parse(process.env);
 const baseURL = environment.SPX_E2E_BASE_URL;
-const clickhouseURL = process.env.SPX_E2E_CLICKHOUSE_URL;
-const clickhouseDatabase = process.env.SPX_E2E_CLICKHOUSE_DATABASE ?? "secplexus";
-
 const cases = [
   {
     name: "HTTP 薄日志",
@@ -190,27 +188,19 @@ for (const scenario of cases) {
         metadata: { spx: { input_id: input.id, parsing_rule_id: rule.id, "parse.outcome": "ok" } },
       });
       expect(Number.isSafeInteger(event.time)).toBe(true);
-      if (!clickhouseURL) {
+      if (!environment.SPX_E2E_VERIFY_EVENT_STORE) {
         test.info().annotations.push({ type: "ClickHouse", description: "未启用 ClickHouse 回读" });
         return;
       }
-      expect(clickhouseDatabase).toMatch(/^[a-zA-Z_][a-zA-Z0-9_]*$/);
-      let stored: string | undefined;
+      const params = { from: new Date(event.time).toISOString(), to: new Date(event.time + 1).toISOString() };
       await expect
-        .poll(
-          async () => {
-            const sql = `SELECT event_json FROM ${clickhouseDatabase}.events FINAL WHERE event_time = fromUnixTimestamp64Milli(${event.time}) AND event_id='${event.metadata.uid}' FORMAT JSONEachRow`;
-            const response = await fetch(clickhouseURL, { method: "POST", body: sql });
-            if (!response.ok) throw new Error(`ClickHouse query failed: ${response.status}`);
-            const text = await response.text();
-            stored = text.trim() ? JSON.parse(text.trim()).event_json : undefined;
-            return Boolean(stored);
-          },
-          { timeout: 30000, intervals: [250, 500, 1000] },
-        )
-        .toBe(true);
-      if (!stored) throw new Error("Event not found in ClickHouse");
-      expect(JSON.parse(stored)).toEqual(event);
+        .poll(async () => {
+          const response = await admin.get(`/api/v1/ingest/events/${event.metadata.uid}`, { params });
+          if (response.status() === 404) return null;
+          expect(response.status()).toBe(200);
+          return (await response.json()).data;
+        }, { timeout: 30_000 })
+        .toEqual(event);
     } finally {
       await device.dispose();
       await admin.dispose();

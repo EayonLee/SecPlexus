@@ -192,6 +192,8 @@ make compose-up SERVICES="postgresql redis"
 make dev
 ```
 
+已有基础设施时，可以只启动应用容器，连接地址沿用根 `.env`。[容器外接部署](docs/development/configuration.md#应用容器连接已有基础设施)
+
 源码模式需另开终端运行 `make event-store ACTION=store-events`，将 Kafka 中的事件写入 ClickHouse。
 
 打开 <http://127.0.0.1:5173>，使用 `admin` / `secplexus123456` 或首次部署时设置的凭据登录。可在个人资料中修改密码。重复启动保留当前密码。

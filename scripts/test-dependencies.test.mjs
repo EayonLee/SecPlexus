@@ -9,7 +9,7 @@ const endpoints = {
 };
 
 test('external suites use only explicit test endpoints and prefer process overrides', () => {
-  const local = { ...endpoints, SPX_POSTGRESQL_URL: 'postgres://dev', SPX_IAM_TOKEN: 'private' };
+  const local = { ...endpoints, SPX_POSTGRESQL_HOST: 'postgres://dev', SPX_IAM_TOKEN: 'private' };
   assert.deepEqual(testDependencies({}, local, { SPX_TEST_REDIS_URL: 'redis://another/0' }), {
     ...endpoints, SPX_TEST_REDIS_URL: 'redis://another/0',
   });

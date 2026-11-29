@@ -20,6 +20,23 @@ const systemEnv = Object.fromEntries(
 );
 let ownsRootEnv = false;
 let ownedDatabase;
+let ownedEventDatabase;
+const eventDatabase = `spx_e2e_${randomBytes(12).toString("hex")}`;
+async function clickhouseDDL(sql) {
+  const endpoint = new URL(external.SPX_TEST_CLICKHOUSE_URL);
+  const user = decodeURIComponent(endpoint.username || "default");
+  const password = decodeURIComponent(endpoint.password);
+  const credentials = Buffer.from(user + ":" + password).toString("base64");
+  endpoint.username = "";
+  endpoint.password = "";
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers: { Authorization: `Basic ${credentials}` },
+    body: sql,
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok) throw new Error(`ClickHouse test database operation failed (HTTP ${response.status})`);
+}
 const useDocker = process.argv.includes("--docker");
 const withClickHouse = process.argv.includes("--clickhouse");
 
@@ -227,22 +244,72 @@ try {
   command("go", ["build", "-o", consoleBinary, "./src/apps/console/cmd"]);
   const ingestBinary = path.join(directory, `ingest${executableSuffix}`);
   command("go", ["build", "-o", ingestBinary, "./src/apps/ingest/cmd"]);
+  const postgresEndpoint = new URL(databaseURL);
+  const redisEndpoint = new URL(redisURL);
+  if (
+    !["postgres:", "postgresql:"].includes(postgresEndpoint.protocol) ||
+    [...postgresEndpoint.searchParams.keys()].some((key) => key !== "sslmode") ||
+    !["redis:", "rediss:"].includes(redisEndpoint.protocol) ||
+    redisEndpoint.search
+  ) {
+    throw new Error("Unsupported test connection options");
+  }
+  const hostname = (url) => url.hostname.replace(/^\[|\]$/g, "");
+  const pgEnv = {
+    SPX_POSTGRESQL_HOST: hostname(postgresEndpoint),
+    SPX_POSTGRESQL_PORT: postgresEndpoint.port || "5432",
+    SPX_POSTGRESQL_DATABASE: decodeURIComponent(postgresEndpoint.pathname.slice(1)),
+    SPX_POSTGRESQL_SSLMODE: postgresEndpoint.searchParams.get("sslmode") ?? "prefer",
+    SPX_POSTGRESQL_USER: decodeURIComponent(postgresEndpoint.username),
+    SPX_POSTGRESQL_PASSWORD: decodeURIComponent(postgresEndpoint.password),
+  };
+  const redisEnv = {
+    SPX_REDIS_HOST: hostname(redisEndpoint),
+    SPX_REDIS_PORT: redisEndpoint.port || "6379",
+    SPX_REDIS_USER: decodeURIComponent(redisEndpoint.username),
+    SPX_REDIS_PASSWORD: decodeURIComponent(redisEndpoint.password),
+    SPX_REDIS_DB: redisEndpoint.pathname.slice(1) || "0",
+    SPX_REDIS_TLS: String(redisEndpoint.protocol === "rediss:"),
+  };
+  // 未启用事件存储测试时，避免测试请求访问本机的默认事件库。
+  let chEnv = {
+    SPX_CLICKHOUSE_HOST: "127.0.0.1",
+    SPX_CLICKHOUSE_PORT: "1",
+    SPX_CLICKHOUSE_DATABASE: eventDatabase,
+  };
+  if (withClickHouse) {
+    const ch = new URL(external.SPX_TEST_CLICKHOUSE_URL);
+    if (!["http:", "https:"].includes(ch.protocol) || ch.pathname !== "/" || ch.search || ch.hash) {
+      throw new Error("Expected a ClickHouse HTTP(S) origin");
+    }
+    chEnv = {
+      SPX_CLICKHOUSE_HOST: hostname(ch),
+      SPX_CLICKHOUSE_PORT: ch.port || (ch.protocol === "https:" ? "443" : "80"),
+      SPX_CLICKHOUSE_TLS: String(ch.protocol === "https:"),
+      SPX_CLICKHOUSE_DATABASE: eventDatabase,
+      SPX_CLICKHOUSE_USERNAME: decodeURIComponent(ch.username || "default"),
+      SPX_CLICKHOUSE_PASSWORD: decodeURIComponent(ch.password),
+    };
+    await clickhouseDDL("CREATE DATABASE " + eventDatabase);
+    ownedEventDatabase = true;
+  }
   command(iamBinary, ["migrate", "--config", "src/apps/iam/config.yaml"], {
-    env: { ...systemEnv, SPX_POSTGRESQL_URL: databaseURL, SPX_IAM_LOG_FILE: "" },
+    env: { ...systemEnv, ...pgEnv, SPX_IAM_LOG_FILE: "" },
   });
   command(iamBinary, ["initialize-administrator", "--config", "src/apps/iam/config.yaml"], {
     env: {
       ...systemEnv,
-      SPX_POSTGRESQL_URL: databaseURL,
+      ...pgEnv,
       SPX_IAM_BOOTSTRAP_PASSWORD: password,
       SPX_IAM_BOOTSTRAP_USERNAME: adminUsername,
       SPX_IAM_LOG_FILE: "",
     },
   });
   const ingestEnv = {
+    ...chEnv,
     ...systemEnv,
-    SPX_POSTGRESQL_URL: databaseURL,
-    SPX_REDIS_URL: redisURL,
+    ...pgEnv,
+    ...redisEnv,
     SPX_INGEST_IAM_TOKEN: ingestCredential,
     SPX_INGEST_HOST: "127.0.0.1",
     SPX_INGEST_PORT: String(ingestPort),
@@ -262,8 +329,8 @@ try {
   const iamEnv = {
     ...systemEnv,
     SPX_WEB_ORIGIN: publicURL,
-    SPX_POSTGRESQL_URL: databaseURL,
-    SPX_REDIS_URL: redisURL,
+    ...pgEnv,
+    ...redisEnv,
     SPX_IAM_BOOTSTRAP_USERNAME: adminUsername,
     SPX_IAM_BOOTSTRAP_PASSWORD: password,
     SPX_IAM_CSRF_KEY: csrf,
@@ -355,10 +422,6 @@ try {
   if (withClickHouse) {
     const eventStoreEnv = {
       ...ingestEnv,
-      SPX_CLICKHOUSE_URL: external.SPX_TEST_CLICKHOUSE_URL,
-      // 专用测试实例启用默认测试用户，浏览器断言也使用该身份。
-      SPX_CLICKHOUSE_USERNAME: "default",
-      SPX_CLICKHOUSE_PASSWORD: "",
       SPX_INGEST_LOG_FILE: path.join(directory, "event-store.log"),
     };
     command(ingestBinary, ["migrate-event-store", "--config", "src/apps/ingest/config.yaml"], { env: eventStoreEnv });
@@ -438,7 +501,7 @@ try {
           SPX_E2E_KAFKA_BROKERS: kafkaBrokers,
           SPX_E2E_EVENT_TOPIC: eventTopic,
           SPX_E2E_INPUT_TOPIC: inputTopic,
-          ...(withClickHouse ? { SPX_E2E_CLICKHOUSE_URL: external.SPX_TEST_CLICKHOUSE_URL } : {}),
+          ...(withClickHouse ? { SPX_E2E_VERIFY_EVENT_STORE: "1" } : {}),
         },
         stdio: "inherit",
       },
@@ -497,7 +560,7 @@ try {
       throw new Error("Application logs must carry structured service metadata.");
   }
   command(iamBinary, ["maintain", "--config", "src/apps/iam/config.yaml"], {
-    env: { ...systemEnv, SPX_POSTGRESQL_URL: databaseURL, SPX_IAM_LOG_FILE: "" },
+    env: { ...systemEnv, ...pgEnv, SPX_IAM_LOG_FILE: "" },
   });
   console.log("Structured file logs and secret exclusion verified across both replicas.");
 
@@ -567,6 +630,7 @@ try {
   }
   if (eventStoreStarted) await cleanup(() => kafkaOperation("delete-group", eventStoreGroup));
   for (const topic of ownedTopics) await cleanup(() => kafkaOperation("delete-topic", topic));
+  if (ownedEventDatabase) await cleanup(() => clickhouseDDL("DROP DATABASE " + eventDatabase + " SYNC"));
   if (ownedDatabase) {
     await cleanup(() =>
       command("go", ["run", "./tests/integration/database", "drop", ownedDatabase], {

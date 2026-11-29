@@ -10,7 +10,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
 
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/channel/httpchannel"
@@ -230,17 +229,14 @@ func Serve(ctx context.Context, cfg config.Config) (outcome error) {
 	push := httpchannel.New(registry, limiter, line)
 	push.MaxBodyBytes = maxBodyBytes(cfg.Input.HTTP.MaxBodyBytes)
 	push.MaxConcurrentRequests = cfg.Input.HTTP.MaxConcurrentRequests
-	var readEvent gin.HandlerFunc
-	if ch := cfg.ClickHouse; ch.URL != "" {
-		reader, err := event.NewStore(ch.URL, ch.Database, ch.Username, ch.Password, ch.Timeout)
-		if err != nil {
-			return err
-		}
-		defer reader.Close()
-		readEvent = handler.ReadEvent(reader)
+	ch := cfg.ClickHouse
+	reader, err := event.NewStore(ch.Endpoint(), ch.Database, ch.Username, ch.Password, ch.Timeout)
+	if err != nil {
+		return err
 	}
+	defer reader.Close()
 	routes := router.Deps{
-		EventRead:   readEvent,
+		EventRead:   handler.ReadEvent(reader),
 		Push:        handler.DevicePush(push),
 		EventSchema: &handler.EventSchema{Catalog: catalog},
 		Admin: &handler.Admin{Store: adminStore, Observations: observations, KafkaCredentialAllowed: func(name string, brokers []string) bool {

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 
-function composeConfig(t, settings, services = []) {
+function composeConfig(t, settings, services = [], external = false) {
   const directory = mkdtempSync(path.join(tmpdir(), 'spx-compose-config-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const envFile = path.join(directory, 'settings.env');
@@ -16,6 +16,7 @@ function composeConfig(t, settings, services = []) {
   const system = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('SPX_')));
   const result = spawnSync('docker', [
     'compose', '--project-directory', root, '--env-file', envFile, '-f', 'deploy/compose/compose.yaml',
+    ...(external ? ['-f', 'deploy/compose/compose.external.yaml'] : []),
     'config', '--format', 'json', ...services,
   ], {
     cwd: root, env: { ...system, ...settings }, encoding: 'utf8',
@@ -79,7 +80,7 @@ test('overridden infrastructure credentials reach each service that connects', (
   const services = composeConfig(t, {
     SPX_KAFKA_USERNAME: 'platform-client', SPX_KAFKA_PASSWORD: 'override-kafka',
     SPX_CLICKHOUSE_USERNAME: 'platform-store', SPX_CLICKHOUSE_PASSWORD: 'override-clickhouse',
-    SPX_INGEST_CLICKHOUSE_DATABASE: 'customer_events', SPX_KAFKA_NAMESPACE: 'customer',
+    SPX_CLICKHOUSE_DATABASE: 'customer_events', SPX_KAFKA_NAMESPACE: 'customer',
   });
   for (const name of ['kafka', 'event-topics', 'ingest', 'store-events']) {
     assert.equal(services[name].environment.SPX_KAFKA_USERNAME, 'platform-client');
@@ -91,7 +92,7 @@ test('overridden infrastructure credentials reach each service that connects', (
   for (const name of ['clickhouse-migrate', 'ingest', 'store-events']) {
     assert.equal(services[name].environment.SPX_CLICKHOUSE_USERNAME, 'platform-store');
     assert.equal(services[name].environment.SPX_CLICKHOUSE_PASSWORD, 'override-clickhouse');
-    assert.equal(services[name].environment.SPX_INGEST_CLICKHOUSE_DATABASE, 'customer_events');
+    assert.equal(services[name].environment.SPX_CLICKHOUSE_DATABASE, 'customer_events');
   }
   for (const name of ['web', 'console', 'iam']) {
     assert.equal(services[name].environment.SPX_CLICKHOUSE_PASSWORD, undefined);
@@ -125,7 +126,7 @@ test('Compose applies supported Ingest capacity overrides to its server', (t) =>
 
 test('the Ingest log level reaches the server and event writer', (t) => {
   const services = composeConfig(t, { SPX_INGEST_LOG_LEVEL: 'warn' });
-  for (const service of ['ingest', 'store-events']) {
+  for (const service of ['ingest', 'store-events', 'ingest-migrate']) {
     assert.equal(services[service].environment.SPX_INGEST_LOG_LEVEL, 'warn');
     assert.equal(services[service].environment.SPX_INGEST_LOG_FILE, '');
   }
@@ -133,20 +134,20 @@ test('the Ingest log level reaches the server and event writer', (t) => {
 
 test('built-in Compose keeps service discovery, TLS termination and container logging', (t) => {
   const services = composeConfig(t, {
-    SPX_POSTGRESQL_URL: 'postgresql://external.example/secplexus',
-    SPX_REDIS_URL: 'rediss://external.example/0',
+    SPX_POSTGRESQL_HOST: 'external.example', SPX_POSTGRESQL_PORT: '15432',
+    SPX_REDIS_HOST: 'external.example', SPX_REDIS_PORT: '16379',
     SPX_KAFKA_BROKERS: 'external.example:9093',
     SPX_INGEST_TLS_CERT_FILE: '/path/to/test.pem',
-    SPX_CLICKHOUSE_URL: 'https://external.example:8123',
+    SPX_CLICKHOUSE_HOST: 'external.example',
     SPX_INGEST_LOG_FILE: 'logs/test.log',
   });
   const { environment } = services.ingest;
   assert.equal(environment.SPX_POSTGRESQL_HOST, 'postgresql');
   assert.equal(environment.SPX_REDIS_HOST, 'redis');
   assert.equal(environment.SPX_KAFKA_BROKERS, 'kafka:9092');
-  assert.equal(environment.SPX_CLICKHOUSE_URL, 'http://clickhouse:8123');
-  assert.equal(environment.SPX_POSTGRESQL_URL, undefined);
-  assert.equal(environment.SPX_REDIS_URL, undefined);
+  assert.equal(environment.SPX_CLICKHOUSE_HOST, 'clickhouse');
+  assert.equal(services.postgresql.ports[0].published, '5432');
+  assert.equal(services.redis.ports[0].published, '6379');
   assert.equal(environment.SPX_INGEST_TLS_CERT_FILE, undefined);
   assert.equal(environment.SPX_INGEST_LOG_FILE, '');
 });
@@ -162,4 +163,40 @@ test('IAM authentication policy and the Kafka namespace reach their Compose cons
   for (const service of ['event-topics', 'store-events', 'ingest']) {
     assert.equal(services[service].environment.SPX_KAFKA_NAMESPACE, 'compose-test');
   }
+});
+
+test('external Compose excludes infrastructure and forwards connection settings to all consumers', (t) => {
+  const settings = {
+    SPX_POSTGRESQL_HOST: 'pg.example', SPX_POSTGRESQL_PORT: '15432', SPX_POSTGRESQL_SSLMODE: 'verify-full',
+    SPX_REDIS_HOST: 'redis.example', SPX_REDIS_PORT: '16379', SPX_REDIS_TLS: 'true',
+    SPX_KAFKA_BROKERS: 'a.example:9093,b.example:9093', SPX_KAFKA_SECURITY_PROTOCOL: 'sasl_ssl',
+    SPX_CLICKHOUSE_HOST: 'ck.example', SPX_CLICKHOUSE_PORT: '8443', SPX_CLICKHOUSE_TLS: 'true',
+    SPX_CLICKHOUSE_DATABASE: 'customer_events',
+  };
+  const services = composeConfig(t, settings, [], true);
+  for (const name of ['postgresql', 'redis', 'kafka', 'clickhouse']) assert.equal(services[name], undefined);
+  const consumers = {
+    POSTGRESQL: ['iam-migrate', 'iam-initialize', 'iam', 'ingest-migrate', 'ingest'],
+    REDIS: ['iam-initialize', 'iam', 'ingest'],
+    KAFKA: ['event-topics', 'store-events', 'ingest'],
+    CLICKHOUSE: ['clickhouse-migrate', 'store-events', 'ingest'],
+  };
+  for (const [key, value] of Object.entries(settings)) {
+    for (const [name, service] of Object.entries(services)) {
+      assert.equal(service.environment[key], consumers[key.split('_')[1]].includes(name) ? value : undefined, name + ' ' + key);
+    }
+  }
+  assert.equal(services.iam.depends_on['iam-initialize'].condition, 'service_completed_successfully');
+  assert.equal(services['store-events'].depends_on['clickhouse-migrate'].condition, 'service_completed_successfully');
+});
+
+test('the bundled stack preserves explicit empty connection settings', (t) => {
+  const settings = {
+    SPX_POSTGRESQL_DATABASE: '', SPX_POSTGRESQL_USER: '', SPX_REDIS_USER: '',
+    SPX_KAFKA_PASSWORD: '', SPX_CLICKHOUSE_DATABASE: '', SPX_CLICKHOUSE_PASSWORD: '',
+  };
+  const services = composeConfig(t, settings);
+  for (const key of Object.keys(settings)) assert.equal(services.ingest.environment[key], '');
+  assert.equal(services.kafka.environment.SPX_KAFKA_PASSWORD, '');
+  assert.equal(services.clickhouse.environment.CLICKHOUSE_PASSWORD, '');
 });

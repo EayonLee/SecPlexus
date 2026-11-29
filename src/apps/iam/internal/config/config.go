@@ -88,8 +88,6 @@ func Load(filename string) (Config, error) {
 		return c, err
 	}
 
-	c.Redis.URL = c.Redis.ResolveURL()
-
 	return c, c.Validate()
 }
 
