@@ -20,6 +20,13 @@ import (
 // queryStartedAt 是查询开始时间的上下文键，由 TraceQueryStart 写入。
 type queryStartedAt struct{}
 
+type callerReportsQueryErrors struct{}
+
+// WithCallerReportedQueryErrors 仅供自行记录故障与恢复的轮询查询使用；慢查询仍由驱动记录。
+func WithCallerReportedQueryErrors(ctx context.Context) context.Context {
+	return context.WithValue(ctx, callerReportsQueryErrors{}, true)
+}
+
 // QueryTracer 只记录失败和慢查询。
 // TraceQueryStartData 含 SQL 与参数，钩子只保存开始时间；
 // 保留的只有 SQLSTATE、约束名和代码位置。
@@ -43,6 +50,9 @@ func (QueryTracer) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, data pgx.Trac
 		return
 	}
 
+	if data.Err != nil && ctx.Value(callerReportsQueryErrors{}) == true {
+		return
+	}
 	elapsed := time.Since(started)
 	if data.Err == nil && elapsed < time.Second {
 		return

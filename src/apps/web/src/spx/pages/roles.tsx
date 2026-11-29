@@ -63,7 +63,7 @@ function useResourceLabels() {
     ["events", t("eventResource")],
     ["permissions", t("permissionCatalog")],
     ["input", t("inputResource")],
-    ["mapping", t("mappingResource")],
+    ["parsing_rule", t("parsingRuleResource")],
   ]);
 }
 

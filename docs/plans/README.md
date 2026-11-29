@@ -6,6 +6,7 @@
 
 | 计划 ID | 需求名称 | 范围 | 状态 | Spec | Plan |
 |---|---|---|---|---|---|
+| [backend-resource-ownership](backend-resource-ownership/spec.md) | 后端业务资源归属与契约修正 | IAM、Ingest、Console 分层命名，跨服务审计、接入更新、服务权限预检及验证 | 已实施 | [spec](backend-resource-ownership/spec.md) | [plan](backend-resource-ownership/plan.md) |
 | [infrastructure-connections](infrastructure-connections/spec.md) | 基础设施连接配置 | 四种组件的分项配置、模块 YAML、源码与容器部署、真实读写验收 | 已实施，已验证自带整栈、容器外接和事件回查 | [spec](infrastructure-connections/spec.md) | [plan](infrastructure-connections/plan.md) |
 | [deployment-credentials](deployment-credentials/spec.md) | 部署账号 | 基础设施连接和首次管理员初始化 | 已实施 | [spec](deployment-credentials/spec.md) | [plan](deployment-credentials/plan.md) |
 | [service-diagnostics](service-diagnostics/spec.md) | 核心处理链路日志 | IAM 管理事务、Console 依赖诊断、Ingest 接收至入库的故障定位与降噪 | 已实施并通过故障注入与隔离集成验收 | [spec](service-diagnostics/spec.md) | [plan](service-diagnostics/plan.md) |
@@ -33,6 +34,7 @@
 | [ingest-rule-wizard](ingest-rule-wizard/spec.md) | 样本驱动的解析规则与统一字段目录 | 四步向导、字段全集、逐条分类、常用 OCSF 类、术语审核、单一 v1 契约与共享 | 已实施，核心流程已验收，持续容量待验证 | [spec](ingest-rule-wizard/spec.md) | [plan](ingest-rule-wizard/plan.md) |
 | [ingest-rule-validation](ingest-rule-validation/spec.md) | 解析规则基础字段校验 | 名称去重、字符与长度、前后端一致、字段级错误、数据库约束 | 已实施 | [spec](ingest-rule-validation/spec.md) | [plan](ingest-rule-validation/plan.md) |
 | [ingest-rule-field-workflow](ingest-rule-field-workflow/spec.md) | 按事件类型配置解析规则与字段映射 | 基础配置选类型、标准字段优先、类型化默认值、处理预览和事件结果 | 向导、详情与管理列表已实施 | [spec](ingest-rule-field-workflow/spec.md) | [plan](ingest-rule-field-workflow/plan.md) |
+| [parsing-rule-naming](parsing-rule-naming/spec.md) | 解析规则命名 | 业务资源、存储、审计、接口及字段映射的命名边界 | 已实施 | [spec](parsing-rule-naming/spec.md) | [plan](parsing-rule-naming/plan.md) |
 | [event-field-coverage](event-field-coverage/spec.md) | 事件字段覆盖与映射要求 | OCSF 逐类必填与条件、公共字段来源、运营推荐、术语和发布校验 | 已实现，待运营复核术语 | [spec](event-field-coverage/spec.md) | [plan](event-field-coverage/plan.md) |
 | [ingest-audit-fixes](ingest-audit-fixes/spec.md) | 接入与解析规则走查修复 | 分隔符报文边界、规则详情刷新和验证摘要、Syslog 监听与部署说明 | 已实施并通过浏览器及真实链路验收 | [spec](ingest-audit-fixes/spec.md) | [plan](ingest-audit-fixes/plan.md) |
 | [configuration-entrypoints](configuration-entrypoints/spec.md) | 配置入口一致性 | 根配置、服务监听、Compose、Web 代理、归档与测试入口 | 已实施并通过隔离配置验收 | [spec](configuration-entrypoints/spec.md) | [plan](configuration-entrypoints/plan.md) |

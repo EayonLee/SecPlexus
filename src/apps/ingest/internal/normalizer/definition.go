@@ -14,8 +14,8 @@ import (
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/schema/events"
 )
 
-// mappingSpec 是 mappings.definition 的 JSON 契约。
-type mappingSpec struct {
+// parsingRuleSpec 是 ingest.parsing_rules.definition 的 JSON 契约。
+type parsingRuleSpec struct {
 	Extraction
 	ContractVersion string          `json:"contract_version"`
 	CatalogRevision string          `json:"catalog_revision,omitempty"`
@@ -35,7 +35,7 @@ func ExecutionDigest(raw []byte, vendor, product string) (string, error) {
 		spec.Branches[index].Name = ""
 	}
 	canonical, err := json.Marshal(struct {
-		Definition mappingSpec
+		Definition parsingRuleSpec
 		Vendor     string
 		Product    string
 	}{spec, vendor, product})
@@ -52,7 +52,7 @@ func BranchesToVerify(previous, proposed []byte) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var prior mappingSpec
+	var prior parsingRuleSpec
 	if len(previous) != 0 {
 		prior, err = decodeDefinition(previous)
 		if err != nil {
@@ -84,7 +84,7 @@ func BranchesToVerify(previous, proposed []byte) ([]string, error) {
 }
 
 // CompileDefinition 将规则 JSON 编译为不可变的解析计划。
-func CompileDefinition(raw []byte) (*Compiled, error) {
+func CompileDefinition(raw []byte) (*CompiledParsingRule, error) {
 	spec, err := decodeDefinition(raw)
 	if err != nil {
 		return nil, err
@@ -93,7 +93,7 @@ func CompileDefinition(raw []byte) (*Compiled, error) {
 }
 
 // PrepareDefinition 校验管理写入，返回归一化定义与预览可复用的解析计划。
-func PrepareDefinition(raw json.RawMessage) (json.RawMessage, *Compiled, error) {
+func PrepareDefinition(raw json.RawMessage) (json.RawMessage, *CompiledParsingRule, error) {
 	spec, err := decodeDefinition(raw)
 	if err != nil {
 		return nil, nil, err
@@ -101,13 +101,13 @@ func PrepareDefinition(raw json.RawMessage) (json.RawMessage, *Compiled, error) 
 	var description string
 	if len(spec.Description) != 0 {
 		if spec.Description[0] != '"' {
-			return nil, nil, fmt.Errorf("%w: %w", ErrInvalidRule, &validation.Issue{Field: validation.Description, Code: "invalid_type"})
+			return nil, nil, fmt.Errorf("%w: %w", ErrInvalidParsingRule, &validation.Issue{Field: validation.Description, Code: "invalid_type"})
 		}
 		if err := json.Unmarshal(spec.Description, &description); err != nil {
 			return nil, nil, err
 		}
 	}
-	clean, err := validation.RuleText(validation.Description, description)
+	clean, err := validation.ParsingRuleText(validation.Description, description)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -141,7 +141,7 @@ func PrepareDefinition(raw json.RawMessage) (json.RawMessage, *Compiled, error) 
 }
 
 // CompileDraft 对完整规则预览执行与保存一致的字段和事件类校验。
-func CompileDraft(raw []byte) (*Compiled, error) {
+func CompileDraft(raw []byte) (*CompiledParsingRule, error) {
 	spec, err := decodeDefinition(raw)
 	if err != nil {
 		return nil, err
@@ -149,7 +149,7 @@ func CompileDraft(raw []byte) (*Compiled, error) {
 	return compileAuthoring(spec)
 }
 
-func compileAuthoring(spec mappingSpec) (*Compiled, error) {
+func compileAuthoring(spec parsingRuleSpec) (*CompiledParsingRule, error) {
 	engine, err := compileBranches(spec)
 	if err != nil {
 		return nil, err
@@ -200,12 +200,12 @@ func compileAuthoring(spec mappingSpec) (*Compiled, error) {
 		}
 	}
 	for _, branch := range engine.branches {
-		mapping := branch.mapping
-		shape := make(map[string]any, len(mapping.projections)+len(mapping.constants))
-		for _, plan := range mapping.projections {
+		parsingRule := branch.parsingRule
+		shape := make(map[string]any, len(parsingRule.projections)+len(parsingRule.constants))
+		for _, plan := range parsingRule.projections {
 			writePath(shape, plan.segments, "mapped")
 		}
-		for _, fixed := range mapping.constants {
+		for _, fixed := range parsingRule.constants {
 			writePath(shape, fixed.segments, fixed.value)
 		}
 		for _, path := range []string{"src_endpoint", "dst_endpoint"} {
@@ -213,7 +213,7 @@ func compileAuthoring(spec mappingSpec) (*Compiled, error) {
 				delete(shape, path)
 			}
 		}
-		if missing := missingClassFields(shape, mapping.constraints); len(missing) > 0 {
+		if missing := missingClassFields(shape, parsingRule.constraints); len(missing) > 0 {
 			return nil, &validation.Issue{
 				Field: validation.Field("branches." + branch.id + "." + missing[0]), Code: "required_mapping",
 			}
@@ -222,19 +222,19 @@ func compileAuthoring(spec mappingSpec) (*Compiled, error) {
 	return engine, nil
 }
 
-func decodeDefinition(raw []byte) (mappingSpec, error) {
-	var spec mappingSpec
+func decodeDefinition(raw []byte) (parsingRuleSpec, error) {
+	var spec parsingRuleSpec
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	decoder.UseNumber()
 	if err := decoder.Decode(&spec); err != nil {
-		return mappingSpec{}, fmt.Errorf("%w: %w", ErrInvalidRule, err)
+		return parsingRuleSpec{}, fmt.Errorf("%w: %w", ErrInvalidParsingRule, err)
 	}
 	if decoder.Decode(new(json.RawMessage)) != io.EOF {
-		return mappingSpec{}, fmt.Errorf("%w: trailing data in the rule definition", ErrInvalidRule)
+		return parsingRuleSpec{}, fmt.Errorf("%w: trailing data in the rule definition", ErrInvalidParsingRule)
 	}
 	if len(spec.Description) > 0 && spec.Description[0] != '"' && !bytes.Equal(spec.Description, []byte("null")) {
-		return mappingSpec{}, fmt.Errorf("%w: %w", ErrInvalidRule, &validation.Issue{Field: validation.Description, Code: "invalid_type"})
+		return parsingRuleSpec{}, fmt.Errorf("%w: %w", ErrInvalidParsingRule, &validation.Issue{Field: validation.Description, Code: "invalid_type"})
 	}
 	return spec, nil
 }

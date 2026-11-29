@@ -121,11 +121,17 @@ func (s *Security) Protect(next http.Handler) http.Handler {
 
 // ServiceClient 验证调用凭证和调用方允许的操作。
 func (s *Security) ServiceClient(r *http.Request, action string) bool {
+	_, ok := s.AllowedActions(r, action)
+	return ok
+}
+
+// AllowedActions 验证调用凭据及所需权限，返回该服务可执行的动作。
+func (s *Security) AllowedActions(r *http.Request, action string) ([]string, bool) {
 
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok || len(token) < 32 || len(token) > 512 {
 		logging.From(r.Context()).Warn("Service credential format is invalid", "event", "security.client_rejected", "reason", "credential_invalid")
-		return false
+		return nil, false
 	}
 
 	digest := sha256.Sum256([]byte(token))
@@ -136,12 +142,12 @@ func (s *Security) ServiceClient(r *http.Request, action string) bool {
 			if !allowed {
 				logging.From(r.Context()).Warn("Service client is not allowed to run this action", "event", "security.client_action_rejected", "client_id", client.ID, "action", action)
 			}
-			return allowed
+			return client.Actions, allowed
 		}
 	}
 
 	logging.From(r.Context()).Warn("Service credential did not match", "event", "security.client_rejected", "reason", "credential_unknown")
-	return false
+	return nil, false
 }
 
 // ClearCSRF 清除浏览器中的 CSRF Cookie。

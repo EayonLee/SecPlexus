@@ -59,7 +59,7 @@ func (f *fakePublisher) entry() []pipeline.Event {
 }
 
 // newRule 编译一条最小 JSON 规则。
-func newRule(t *testing.T) *normalizer.Compiled {
+func newRule(t *testing.T) *normalizer.CompiledParsingRule {
 	t.Helper()
 
 	engine, err := normalizer.CompileDefinition([]byte(`{"contract_version":"v1","parse":{"mode":"json"},"branches":[{"id":"network","name":"Network","class_uid":4001,"field_map":{"src":"src_endpoint.ip"}}]}`))
@@ -76,10 +76,10 @@ func harness(t *testing.T, limiter httpchannel.Limiter) (*httptest.Server, *pipe
 
 	registry := input.NewMemory()
 	registry.Replace([]input.Entry{{
-		ID:       "conn-1",
-		Protocol: input.ProtocolHTTP,
-		Mapping:  newRule(t),
-		Token:    input.DigestToken(testToken),
+		ID:          "conn-1",
+		Protocol:    input.ProtocolHTTP,
+		ParsingRule: newRule(t),
+		Token:       input.DigestToken(testToken),
 	}})
 
 	if limiter == nil {
@@ -374,10 +374,10 @@ func TestMalformedPayloadStillPublishesErrorEvent(t *testing.T) {
 func TestInputWithoutRulePublishesDiagnostic(t *testing.T) {
 	registry := input.NewMemory()
 	registry.Replace([]input.Entry{{
-		ID:       "conn-generic",
-		Protocol: input.ProtocolHTTP,
-		Mapping:  nil,
-		Token:    input.DigestToken(testToken),
+		ID:          "conn-generic",
+		Protocol:    input.ProtocolHTTP,
+		ParsingRule: nil,
+		Token:       input.DigestToken(testToken),
 	}})
 
 	publisher := &fakePublisher{}
@@ -410,7 +410,7 @@ func TestInputWithoutRulePublishesDiagnostic(t *testing.T) {
 func TestNoAcceptedReturns503(t *testing.T) {
 	registry := input.NewMemory()
 	registry.Replace([]input.Entry{{
-		ID: "conn-1", Protocol: input.ProtocolHTTP, Mapping: newRule(t),
+		ID: "conn-1", Protocol: input.ProtocolHTTP, ParsingRule: newRule(t),
 		Token: input.DigestToken(testToken),
 	}})
 
@@ -439,7 +439,7 @@ func TestHTTPDoesNotAcknowledgeBeforeBrokerConfirmation(t *testing.T) {
 	checkDeliveryLog(t, "ingest.delivery_unconfirmed", map[string]any{"input_id": "conn-1", "queued": float64(1), "confirmed_prefix": float64(0), "status": float64(503)})
 	registry := input.NewMemory()
 	registry.Replace([]input.Entry{{
-		ID: "conn-1", Protocol: input.ProtocolHTTP, Mapping: newRule(t),
+		ID: "conn-1", Protocol: input.ProtocolHTTP, ParsingRule: newRule(t),
 		Token: input.DigestToken(testToken),
 	}})
 	line := pipeline.New(pipeline.Options{Workers: 1, BatchSize: 1}, unavailablePublisher{})
@@ -469,7 +469,7 @@ func TestHTTPReportsOnlyConfirmedPrefix(t *testing.T) {
 	checkDeliveryLog(t, "ingest.delivery_unconfirmed", map[string]any{"input_id": "conn-1", "queued": float64(2), "confirmed_prefix": float64(1), "status": float64(202)})
 	registry := input.NewMemory()
 	registry.Replace([]input.Entry{{
-		ID: "conn-1", Protocol: input.ProtocolHTTP, Mapping: newRule(t),
+		ID: "conn-1", Protocol: input.ProtocolHTTP, ParsingRule: newRule(t),
 		Token: input.DigestToken(testToken),
 	}})
 	line := pipeline.New(pipeline.Options{

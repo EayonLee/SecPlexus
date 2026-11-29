@@ -147,7 +147,6 @@ func (c Config) Validate() error {
 	return c.Logging.Validate()
 }
 
-// ValidateSecurity 校验已提供的安全值；required 仅在运行认证服务时要求完整配置。
 // ValidateTrustedProxies 拒绝"信任任意来源"的配置。
 // Gin 官方文档 Trusted proxies 指出：可信代理列表决定 X-Forwarded-For 里哪些段可信；
 // 写成 0.0.0.0/0 或 ::/0 等于信任任意客户端伪造的来源地址，按来源分桶的登录限流随即失效。
@@ -166,6 +165,7 @@ func (c Config) ValidateTrustedProxies() error {
 	return nil
 }
 
+// ValidateSecurity 校验已提供的安全值；required 仅在运行认证服务时要求完整配置。
 func (c Config) ValidateSecurity(required bool) error {
 	if (required || c.Auth.CSRFKey != "") && len(c.Auth.CSRFKey) != 32 {
 		return errors.New("auth.csrf_key (SPX_IAM_CSRF_KEY) must contain exactly 32 bytes")

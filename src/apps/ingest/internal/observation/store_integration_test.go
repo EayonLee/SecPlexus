@@ -75,17 +75,17 @@ func TestActivationWaitsForEveryUnexpiredCredentialGeneration(t *testing.T) {
 	a.prefix, b.prefix = prefix, prefix
 
 	const id = "source"
-	current := input.SourceVersion{Revision: 2, CredentialGeneration: 2, ParsingRuleVersion: 4, Enabled: true}
+	current := input.Version{Revision: 2, CredentialGeneration: 2, ParsingRuleVersion: 4, Enabled: true}
 	old := current
 	old.Revision, old.CredentialGeneration = 1, 1
-	desired := map[string]input.SourceVersion{id: current}
+	desired := map[string]input.Version{id: current}
 	expires := time.Now().Add(10 * time.Second)
-	acknowledge := func(store *Store, version input.SourceVersion, online bool, until time.Time) {
+	acknowledge := func(store *Store, version input.Version, online bool, until time.Time) {
 		t.Helper()
 		if err := store.Participate(ctx, until); err != nil {
 			t.Fatal(err)
 		}
-		if err := store.Acknowledge(ctx, map[string]input.SourceActivation{id: {SourceVersion: version, Online: online}}, until); err != nil {
+		if err := store.Acknowledge(ctx, map[string]input.Activation{id: {Version: version, Online: online}}, until); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -94,7 +94,7 @@ func TestActivationWaitsForEveryUnexpiredCredentialGeneration(t *testing.T) {
 	if got := a.Activations(ctx, []string{id}, desired)[id].State; got != "applying" {
 		t.Fatalf("old credential was still eligible but state was %q", got)
 	}
-	if err := b.Acknowledge(ctx, map[string]input.SourceActivation{id: {SourceVersion: current, Draining: true}}, expires); err != nil {
+	if err := b.Acknowledge(ctx, map[string]input.Activation{id: {Version: current, Draining: true}}, expires); err != nil {
 		t.Fatal(err)
 	}
 	if got := a.Activations(ctx, []string{id}, desired)[id].State; got != "applying" {

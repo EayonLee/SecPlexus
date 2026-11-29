@@ -30,7 +30,7 @@ func (allowAll) Allow(context.Context, string) error { return nil }
 func benchHandler(b *testing.B, body []byte) http.Handler {
 	b.Helper()
 
-	engine, err := normalizer.Compile(normalizer.Mapping{
+	engine, err := normalizer.Compile(normalizer.ParsingRule{
 		ID:        "bench",
 		Name:      "bench",
 		Parse:     parser.Spec{Mode: parser.ModeJSON},
@@ -45,7 +45,7 @@ func benchHandler(b *testing.B, body []byte) http.Handler {
 
 	registry := input.NewMemory()
 	registry.Replace([]input.Entry{{
-		ID: "bench", Protocol: input.ProtocolHTTP, Mapping: engine, Token: input.DigestToken(token),
+		ID: "bench", Protocol: input.ProtocolHTTP, ParsingRule: engine, Token: input.DigestToken(token),
 	}})
 
 	line := pipeline.New(pipeline.Options{Workers: 4, BatchSize: 256, FlushInterval: 50 * time.Millisecond}, discardPublisher{})

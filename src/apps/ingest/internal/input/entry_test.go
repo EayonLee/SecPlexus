@@ -15,7 +15,7 @@ func TestExpiredSnapshotFencesAllReceiveChannels(t *testing.T) {
 		{ID: "syslog", Protocol: input.ProtocolSyslog, Port: 1514},
 		{ID: "kafka", Protocol: input.ProtocolKafka, Kafka: input.KafkaBinding{Brokers: []string{"broker"}, Topic: "logs"}},
 	}, time.Now().Add(-time.Second))
-	if registry.Loaded() || len(registry.SyslogBindings()) != 0 || len(registry.KafkaSources()) != 0 {
+	if registry.Loaded() || len(registry.SyslogBindings()) != 0 || len(registry.KafkaInputs()) != 0 {
 		t.Fatal("expired snapshot remained available")
 	}
 	if _, ok := registry.ByTokenDigest(token); ok {

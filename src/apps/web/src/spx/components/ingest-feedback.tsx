@@ -69,9 +69,9 @@ export function IngestConfirm({
 }
 
 export function MappingPreview({ result }: { result: SampleResult }) {
-  const t = useTranslations("Mappings");
+  const t = useTranslations("ParsingRules");
   const format = useFormatter();
-  const mixed = useTranslations("MixedRule");
+  const mixed = useTranslations("ParsingRuleEditor");
   const locale = useLocale();
   const catalog = useQuery({
     queryKey: ["ingest", "event-schema"],

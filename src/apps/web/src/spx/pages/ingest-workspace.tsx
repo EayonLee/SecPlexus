@@ -14,7 +14,7 @@ import { ListSurface } from "../components/toolbar";
 import { visibleIngestPages } from "../iam/navigation";
 import { useIdentity } from "../iam/session";
 import { IngestPage } from "./ingest";
-import { MappingsPage } from "./mappings";
+import { ParsingRulesPage } from "./parsing-rules";
 
 export function IngestWorkspace({ section, id }: { section?: string; id?: string }) {
   const params = useSearchParams();
@@ -25,7 +25,7 @@ export function IngestWorkspace({ section, id }: { section?: string; id?: string
   if (!section && pages[0]) redirect(pages[0].path);
   const active = pages.find((page) => page.path === `/ingest/${section}`);
   if (!active || (id === "new" && !canCreate)) return <AccessDenied />;
-  const content = section === "inputs" ? <IngestPage key={id ?? "list"} id={id} /> : <MappingsPage id={id} />;
+  const content = section === "inputs" ? <IngestPage key={id ?? "list"} id={id} /> : <ParsingRulesPage id={id} />;
   if (id) return content;
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -36,7 +36,7 @@ export function IngestWorkspace({ section, id }: { section?: string; id?: string
             <Button size="sm" asChild>
               <Link href={`${active.path}/new${params.size ? `?${params}` : ""}`}>
                 <PlusIcon data-icon="inline-start" />
-                {section === "inputs" ? labels("Ingest.createInput") : labels("Mappings.createMapping")}
+                {section === "inputs" ? labels("Ingest.createInput") : labels("ParsingRules.createParsingRule")}
               </Link>
             </Button>
           )

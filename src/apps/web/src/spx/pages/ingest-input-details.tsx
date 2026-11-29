@@ -22,11 +22,11 @@ import { IngestSection, SourceIdentityFields } from "../components/ingest-sectio
 import { IngestWorkflow } from "../components/ingest-workflow";
 import {
   DetailFields,
-  RulePicker,
+  ParsingRulePicker,
   SampleTrial,
-  unboundRule,
-  useMappingDetail,
-  useMappingTrial,
+  unboundParsingRule,
+  useParsingRuleDetail,
+  useParsingRuleTrial,
 } from "./ingest-input-controls";
 import { inputEndpoint } from "./ingest-model";
 
@@ -56,9 +56,9 @@ export function InputDetails({
   onChange: (body: UpdateInputBody, onSuccess?: () => void) => void;
 }) {
   const t = useTranslations("Ingest");
-  const mixed = useTranslations("MixedRule");
+  const mixed = useTranslations("ParsingRuleEditor");
   const format = useFormatter();
-  const mappingText = useTranslations("Mappings");
+  const mappingText = useTranslations("ParsingRules");
   const detailParams = useSearchParams();
   const editing = canWrite && detailParams.get("edit") === "1";
   const editButton = useRef<HTMLButtonElement>(null);
@@ -70,8 +70,8 @@ export function InputDetails({
     if (!open) requestAnimationFrame(() => editButton.current?.focus());
   }
   const firstMessage = { http: "firstHttp", syslog: "firstSyslog", kafka: "firstKafka" } as const;
-  const unlistedMapping = input.parsing_rule_id ? t("bound") : t("mappingNone");
-  const { data: boundMapping } = useMappingDetail(input.parsing_rule_id ?? undefined);
+  const unlistedParsingRule = input.parsing_rule_id ? t("bound") : t("parsingRuleNone");
+  const { data: boundParsingRule } = useParsingRuleDetail(input.parsing_rule_id ?? undefined);
   const endpoint = inputEndpoint(input);
   const isSyslog = input.protocol === "syslog";
   const syslogListener = isSyslog && input.activation?.state === "applied"
@@ -81,7 +81,7 @@ export function InputDetails({
     return (
       <InputEditor
         input={input}
-        boundMappingName={boundMapping?.name ?? unlistedMapping}
+        boundParsingRuleName={boundParsingRule?.name ?? unlistedParsingRule}
         pending={pending}
         error={error}
         onReturn={onClose}
@@ -165,17 +165,17 @@ export function InputDetails({
                   { label: mappingText("vendor"), value: input.vendor || "—" },
                   { label: mappingText("product"), value: input.product || "—" },
                   {
-                    label: t("mapping"),
-                    value: boundMapping ? (
-                      <Link className="text-primary hover:underline" href={`/ingest/parsing-rules/${boundMapping.id}`}>
-                        {boundMapping.name}
+                    label: t("parsingRule"),
+                    value: boundParsingRule ? (
+                      <Link className="text-primary hover:underline" href={`/ingest/parsing-rules/${boundParsingRule.id}`}>
+                        {boundParsingRule.name}
                       </Link>
                     ) : (
-                      unlistedMapping
+                      unlistedParsingRule
                     ),
                   },
-                  ...(boundMapping
-                    ? [{ label: mappingText("version"), value: format.number(boundMapping.version) }]
+                  ...(boundParsingRule
+                    ? [{ label: mappingText("version"), value: format.number(boundParsingRule.version) }]
                     : []),
                 ]}
               />
@@ -259,7 +259,7 @@ export function InputDetails({
                   {input.stats ? mixed("diagnosticWindow") : t(firstMessage[input.protocol])}
                 </p>
               ) : null}
-              {input.stats && input.stats.parse_failed > 0 && <p className="text-sm">{t("inspectMapping")}</p>}
+              {input.stats && input.stats.parse_failed > 0 && <p className="text-sm">{t("inspectParsingRule")}</p>}
             </IngestSection>
             <IngestSection title={t("basicInfo")}>
               <DetailFields
@@ -288,7 +288,7 @@ export function InputDetails({
 
 function InputEditor({
   input,
-  boundMappingName,
+  boundParsingRuleName,
   pending,
   error,
   onReturn,
@@ -296,7 +296,7 @@ function InputEditor({
   onChange,
 }: {
   input: ApiInput;
-  boundMappingName: string;
+  boundParsingRuleName: string;
   pending: boolean;
   error: boolean;
   onReturn: () => void;
@@ -313,24 +313,24 @@ function InputEditor({
     document.addEventListener("keydown", leaveEditor);
     return () => document.removeEventListener("keydown", leaveEditor);
   }, [onDetail, pending]);
-  const [mappingID, setParsingRuleID] = useState(initial.parsing_rule_id ?? unboundRule);
+  const [parsingRuleID, setParsingRuleID] = useState(initial.parsing_rule_id ?? unboundParsingRule);
   const form = useForm({ defaultValues: { name: initial.name, vendor: initial.vendor, product: initial.product } });
   const [name, vendor, product] = useWatch({ control: form.control, name: ["name", "vendor", "product"] });
-  const canReadRules = useCan(permissions.IngestParsingRuleRead);
-  const canWriteRules = useCan(permissions.IngestParsingRuleWrite);
-  const canVerify = canReadRules && canWriteRules;
-  const { data: selected } = useMappingDetail(mappingID);
-  const trial = useMappingTrial(selected);
-  const mappingChanged = canVerify && mappingID !== (initial.parsing_rule_id ?? unboundRule);
-  const needsTrial = mappingChanged && mappingID !== unboundRule;
+  const canReadParsingRules = useCan(permissions.IngestParsingRuleRead);
+  const canWriteParsingRules = useCan(permissions.IngestParsingRuleWrite);
+  const canVerify = canReadParsingRules && canWriteParsingRules;
+  const { data: selected } = useParsingRuleDetail(parsingRuleID);
+  const trial = useParsingRuleTrial(selected);
+  const parsingRuleChanged = canVerify && parsingRuleID !== (initial.parsing_rule_id ?? unboundParsingRule);
+  const needsTrial = parsingRuleChanged && parsingRuleID !== unboundParsingRule;
   const changes: UpdateInputBody = {};
   if (name.trim() !== initial.name) changes.name = name.trim();
   if (vendor.trim() !== initial.vendor) changes.vendor = vendor.trim();
   if (product.trim() !== initial.product) changes.product = product.trim();
-  if (mappingChanged && mappingID === unboundRule) changes.unbind_rule = true;
+  if (parsingRuleChanged && parsingRuleID === unboundParsingRule) changes.unbind_parsing_rule = true;
   if (needsTrial && selected) {
     changes.parsing_rule_id = selected.id;
-    changes.expected_rule_version = selected.version;
+    changes.expected_parsing_rule_version = selected.version;
   }
   return (
     <IngestWorkflow
@@ -353,9 +353,9 @@ function InputEditor({
         </IngestSection>
         <IngestSection title={t("parseConfig")}>
           {canVerify ? (
-            <RulePicker value={mappingID} selected={selected} onChange={setParsingRuleID} disabled={pending} />
+            <ParsingRulePicker value={parsingRuleID} selected={selected} onChange={setParsingRuleID} disabled={pending} />
           ) : (
-            <DetailFields rows={[{ label: t("mapping"), value: boundMappingName }]} />
+            <DetailFields rows={[{ label: t("parsingRule"), value: boundParsingRuleName }]} />
           )}
           {needsTrial && <SampleTrial trial={trial} />}
         </IngestSection>

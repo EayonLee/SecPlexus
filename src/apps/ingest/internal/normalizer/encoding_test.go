@@ -13,7 +13,7 @@ import (
 
 // 回归：GBK 报文必须在解析前转成 UTF-8，否则中文字段是乱码。
 func TestGBKPayloadIsDecodedBeforeParsing(t *testing.T) {
-	engine, err := normalizer.Compile(normalizer.Mapping{
+	engine, err := normalizer.Compile(normalizer.ParsingRule{
 		ID:        "gbk-kv",
 		Name:      "gbk-kv",
 		Parse:     parser.Spec{Mode: parser.ModeKV},
@@ -45,7 +45,7 @@ func TestGBKPayloadIsDecodedBeforeParsing(t *testing.T) {
 
 // 未配置字符集时按 UTF-8 原样处理，不能引入任何额外转换。
 func TestUTF8PayloadPassesThrough(t *testing.T) {
-	engine, err := normalizer.Compile(normalizer.Mapping{
+	engine, err := normalizer.Compile(normalizer.ParsingRule{
 		ID:        "utf8-kv",
 		Name:      "utf8-kv",
 		Parse:     parser.Spec{Mode: parser.ModeKV},
@@ -67,7 +67,7 @@ func TestUTF8PayloadPassesThrough(t *testing.T) {
 
 // 未知字符集必须在加载期拒绝，不能等运行期每条报文才失败。
 func TestUnknownEncodingIsRejectedAtCompile(t *testing.T) {
-	_, err := normalizer.Compile(normalizer.Mapping{
+	_, err := normalizer.Compile(normalizer.ParsingRule{
 		ID:        "bad-enc",
 		Name:      "bad-enc",
 		Parse:     parser.Spec{Mode: parser.ModeKV},
@@ -75,7 +75,7 @@ func TestUnknownEncodingIsRejectedAtCompile(t *testing.T) {
 		Encoding:  "koi8-r",
 		Constants: map[string]any{"class_uid": 2004},
 	})
-	if !errors.Is(err, normalizer.ErrInvalidRule) {
-		t.Fatalf("错误 = %v，期望 ErrInvalidRule", err)
+	if !errors.Is(err, normalizer.ErrInvalidParsingRule) {
+		t.Fatalf("错误 = %v，期望 ErrInvalidParsingRule", err)
 	}
 }

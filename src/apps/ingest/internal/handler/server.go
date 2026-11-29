@@ -16,7 +16,7 @@ import (
 // 同一依赖只保留一条装配路径，避免改一处忘另一处。
 type Server struct {
 	AuditOutboxHealth    func(context.Context) (int64, int64, error)
-	SourceSnapshotAge    func() time.Duration
+	InputSnapshotAge     func() time.Duration
 	KafkaOffsetsRejected func() uint64
 	// Ready 报告外部依赖是否可用；nil 表示当前没有需要检查的依赖。
 	Ready func(ctx context.Context) error

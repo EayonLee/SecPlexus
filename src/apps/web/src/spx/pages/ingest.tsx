@@ -24,7 +24,7 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { APIError } from "@/spx/api/client";
 import { deleteInput, getInput, listInputPage, updateInput } from "@/spx/api/ingest/inputs";
-import { listMappingPage, mappingKey } from "@/spx/api/ingest/mappings";
+import { listParsingRulePage, parsingRuleKey } from "@/spx/api/ingest/parsing-rules";
 import type { ApiInput, UpdateInputBody } from "@/spx/api/ingest/schemas";
 
 import { useCan } from "../components/access";
@@ -35,7 +35,7 @@ import { SearchField } from "../components/search-field";
 import { SheetPanel } from "../components/sheet-panel";
 import { Toolbar } from "../components/toolbar";
 import { useListLocation } from "../components/use-list-location";
-import { channelIcons, protocols, RulePicker, useMappingDetail } from "./ingest-input-controls";
+import { channelIcons, protocols, ParsingRulePicker, useParsingRuleDetail } from "./ingest-input-controls";
 import { InputDetails } from "./ingest-input-details";
 import { InputWizard } from "./ingest-input-wizard";
 
@@ -52,10 +52,10 @@ export function IngestPage({ id }: { id?: string }) {
   const canVerify = useCan(permissions.IngestParsingRuleWrite);
   const t = useTranslations("Ingest");
   const navigation = useTranslations("Navigation");
-  const mappingText = useTranslations("Mappings");
+  const mappingText = useTranslations("ParsingRules");
   const canWrite = useCan(permissions.IngestInputWrite);
   const client = useQueryClient();
-  const canReadRules = useCan(permissions.IngestParsingRuleRead);
+  const canReadParsingRules = useCan(permissions.IngestParsingRuleRead);
   const [created, setCreated] = useState<ApiInput>();
   const resultPage = id === "new" && !!created;
   const wizard = id === "new" && !created;
@@ -68,15 +68,15 @@ export function IngestPage({ id }: { id?: string }) {
     return `/ingest/inputs${value ? `/${value}` : ""}${search.size ? `?${search}` : ""}`;
   }
   const setDetails = (value?: string) => router.push(inputHref(value));
-  const rule = params.get("rule") || undefined;
-  const boundaryRule = useMappingDetail(rule);
+  const rule = params.get("parsing_rule_id") || undefined;
+  const boundaryRule = useParsingRuleDetail(rule);
   const filters = {
     limit,
     offset,
     q: query.slice(0, 255),
     protocol: protocolFilter === "all" ? undefined : protocolFilter,
     status: statusFilter === "all" ? undefined : statusFilter,
-    rule,
+    parsing_rule_id: rule,
   };
   const inputs = useQuery({
     queryKey: [...inputKey, filters],
@@ -95,10 +95,10 @@ export function IngestPage({ id }: { id?: string }) {
   const current = detail.data ?? (resultPage && detail.isPending ? created : undefined);
   const rows = inputs.data?.items;
   const ruleIDs = [...new Set((rows ?? []).flatMap((row) => (row.parsing_rule_id ? [row.parsing_rule_id] : [])))].sort();
-  const pageRules = useQuery({
-    queryKey: [...mappingKey, "input-rows", ruleIDs],
-    queryFn: ({ signal }) => listMappingPage({ limit: ruleIDs.length, id: ruleIDs }, signal),
-    enabled: canReadRules && ruleIDs.length > 0 && !id,
+  const pageParsingRules = useQuery({
+    queryKey: [...parsingRuleKey, "input-rows", ruleIDs],
+    queryFn: ({ signal }) => listParsingRulePage({ limit: ruleIDs.length, id: ruleIDs }, signal),
+    enabled: canReadParsingRules && ruleIDs.length > 0 && !id,
   });
   const hasFilters = Boolean(rule || query || protocolFilter !== "all" || statusFilter !== "all");
   const refresh = () => client.invalidateQueries({ queryKey: inputKey });
@@ -230,12 +230,12 @@ export function IngestPage({ id }: { id?: string }) {
             ]}
             onChange={(v) => update("status", v === "all" ? "" : v)}
           />
-          {canReadRules && (
-            <RulePicker
+          {canReadParsingRules && (
+            <ParsingRulePicker
               filterMode
               value={rule ?? ""}
               selected={boundaryRule.data}
-              onChange={(id) => update("rule", id)}
+              onChange={(id) => update("parsing_rule_id", id)}
             />
           )}
           {hasFilters && !!rows?.length && (
@@ -319,7 +319,7 @@ export function IngestPage({ id }: { id?: string }) {
                     <TableHead className="hidden @min-[60rem]/list:table-cell">{mappingText("vendor")}</TableHead>
                     <TableHead className="hidden @min-[60rem]/list:table-cell">{mappingText("product")}</TableHead>
                     <TableHead className="hidden sm:table-cell">{t("protocol")}</TableHead>
-                    <TableHead className="hidden lg:table-cell">{t("mapping")}</TableHead>
+                    <TableHead className="hidden lg:table-cell">{t("parsingRule")}</TableHead>
                     <TableHead>{t("status")}</TableHead>
                     <TableHead className="hidden @min-[74rem]/list:table-cell">{t("received")}</TableHead>
                     <TableHead className="hidden @min-[74rem]/list:table-cell">{t("parseFailed")}</TableHead>
@@ -385,18 +385,18 @@ export function IngestPage({ id }: { id?: string }) {
                       <TableCell className="hidden @min-[60rem]/list:table-cell">{input.product || "—"}</TableCell>
                       <TableCell className="hidden sm:table-cell">{t(input.protocol)}</TableCell>
                       <TableCell className="hidden lg:table-cell">
-                        {input.parsing_rule_id && canReadRules ? (
+                        {input.parsing_rule_id && canReadParsingRules ? (
                           <ListRecordLink
                             href={`/ingest/parsing-rules/${input.parsing_rule_id}`}
                             name={
-                              pageRules.data?.items.find((mapping) => mapping.id === input.parsing_rule_id)?.name ??
+                              pageParsingRules.data?.items.find((parsingRule) => parsingRule.id === input.parsing_rule_id)?.name ??
                               t("bound")
                             }
                           />
                         ) : input.parsing_rule_id ? (
                           t("bound")
                         ) : (
-                          t("mappingNone")
+                          t("parsingRuleNone")
                         )}
                       </TableCell>
                       <TableCell>
@@ -450,7 +450,7 @@ export function IngestPage({ id }: { id?: string }) {
       )}
       {wizard && !issued && (
         <InputWizard
-          canVerify={canReadRules && canVerify}
+          canVerify={canReadParsingRules && canVerify}
           onClose={() => setDetails()}
           onCreated={(input, token) => {
             client.setQueryData([...inputKey, "detail", input.id], input);

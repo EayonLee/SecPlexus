@@ -11,10 +11,10 @@
     "usersReset": "Reset user passwords",
     "usersRoles": "Assign roles to users",
     "ingestEventsRead": "Read stored security events",
-    "inputRead": "View data inputs and parsing rules",
+    "inputRead": "View data inputs",
     "inputWrite": "Create, update and delete data inputs, and rotate tokens",
-    "mappingRead": "View parsing rules",
-    "mappingWrite": "Create, update and delete parsing rules"
+    "parsingRuleRead": "View parsing rules",
+    "parsingRuleWrite": "Create, update and delete parsing rules"
   },
   "Common": {
     "filterLabel": "{label}:",
@@ -85,7 +85,7 @@
     "audit": "Audit log",
     "users": "Users",
     "ingest": "Data ingestion",
-    "mappings": "Parsing rules",
+    "parsingRules": "Parsing rules",
     "inputs": "Data ingestion",
     "console": "Console"
   },
@@ -155,7 +155,7 @@
   },
   "Management": {
     "inputResource": "Data ingestion",
-    "mappingResource": "Parsing rules",
+    "parsingRuleResource": "Parsing rules",
     "columns": "Columns",
     "exportUsers": "Export CSV",
     "allRoles": "All roles",
@@ -394,7 +394,7 @@
     "connection": "Connection settings",
     "review": "Review configuration",
     "step": "{current} of {total} · {title}",
-    "selectMapping": "Select a rule",
+    "selectParsingRule": "Select a rule",
     "nameRequired": "Enter an input name.",
     "portInvalid": "Enter a port between 1024 and 65535.",
     "topicRequired": "Enter the Kafka topic.",
@@ -438,9 +438,9 @@
     "save": "Save",
     "cancel": "Cancel",
     "toggle": "Enable or disable",
-    "mapping": "Parsing rule",
+    "parsingRule": "Parsing rule",
     "loadingRule": "Loading the parsing rule",
-    "mappingNone": "No rule assigned",
+    "parsingRuleNone": "No rule assigned",
     "search": "Search name, vendor, or product",
     "all": "All",
     "clear": "Clear filters",
@@ -453,14 +453,14 @@
     "firstHttp": "Send a request to the device endpoint using its bearer token.",
     "firstSyslog": "Check the destination host, port and UDP/TCP settings on the device.",
     "firstKafka": "Check that the producer sends messages to this cluster and topic.",
-    "inspectMapping": "Test the current rule using a redacted sample.",
+    "inspectParsingRule": "Test the current rule using a redacted sample.",
     "updated": "Last updated",
     "pauseWarning": "Disabling this input stops new logs from being received.",
     "createInput": "Create input",
     "retry": "Retry",
     "logSource": "Log source",
     "genericSource": "Generic input",
-    "customMapping": "Custom rule",
+    "customParsingRule": "Custom rule",
     "refresh": "Refresh",
     "useGeneric": "Remove parsing rule",
     "allInputs": "All inputs",
@@ -505,7 +505,7 @@
     "nameTaken": "This name is already in use. Choose another name.",
     "portTaken": "This listener port is already in use. Choose another port."
   },
-  "MixedRule": {
+  "ParsingRuleEditor": {
     "branchName": "Branch name",
     "eventType": "Event type",
     "chooseType": "Choose an event type",
@@ -557,7 +557,7 @@
     "unboundNotice": "This input will store records as unclassified until a rule is assigned.",
     "diagnosticWindow": "Counts cover the last five minutes."
   },
-  "RuleWizard": {
+  "ParsingRuleWizard": {
     "revisionHistory": "Revision history",
     "revisionNumber": "Revision {version, number}",
     "currentRevision": "Current revision",
@@ -729,7 +729,7 @@
     "receiptTime": "Receipt time",
     "sourceOrDefault": "Choose a source field or set a default value"
   },
-  "Mappings": {
+  "ParsingRules": {
     "savedRule": "Saved parsing rule “{name}”",
     "parserType": "Parser type",
     "fieldMap": "Field mappings",
@@ -745,12 +745,12 @@
     "targetField": "OCSF field path",
     "addField": "Add field",
     "removeField": "Remove field",
-    "copyMapping": "Copy to custom rule",
+    "copyParsingRule": "Copy to custom rule",
     "copyName": "Copy of {name}",
     "builtin": "Built-in",
     "view": "View details",
     "empty": "No parsing rules yet.",
-    "deleteWarning": "Deleting {name} permanently removes its mapping definition.",
+    "deleteWarning": "Deleting {name} permanently removes its parsing rule definition.",
     "linkedInputs": "Unbind {name} from these inputs before deleting it: {inputs}.",
     "inUse": "{name} is still used by a data input.",
     "json": "JSON",
@@ -772,12 +772,12 @@
     "name": "Name",
     "version": "Version",
     "loadFailed": "Could not load parsing rules",
-    "mappings": "Parsing rules",
+    "parsingRules": "Parsing rules",
     "samples": "Log samples",
     "samplesPlaceholder": "One raw message per line, exactly as the device sends it",
     "verify": "Verify samples",
     "samplesRequired": "Add at least one log sample.",
-    "createMapping": "Create rule",
+    "createParsingRule": "Create rule",
     "sampleTest": "Sample test",
     "fullEvent": "Full OCSF event",
     "search": "Search rule name, description, vendor, or product",

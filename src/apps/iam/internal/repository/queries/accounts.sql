@@ -60,3 +60,30 @@ WHERE user_id = sqlc.arg('user_id')::uuid;
 
 -- name: DeleteUser :exec
 DELETE FROM iam.users WHERE id = sqlc.arg('id')::uuid;
+
+-- name: ListUsers :many
+SELECT u.id, u.username, u.display_name, u.email, u.status, u.configured, u.auth_epoch, u.created_at,
+       count(*) OVER() AS total
+FROM iam.users u
+WHERE (sqlc.arg('query')::text = ''
+    OR u.username ILIKE sqlc.arg('query')::text ESCAPE E'\\'
+    OR u.display_name ILIKE sqlc.arg('query')::text ESCAPE E'\\'
+    OR COALESCE(u.email, '') ILIKE sqlc.arg('query')::text ESCAPE E'\\')
+  AND (sqlc.arg('status')::text = '' OR u.status = sqlc.arg('status')::text)
+  AND (sqlc.arg('role_id')::text = '' OR EXISTS (
+      SELECT 1 FROM iam.user_roles ur WHERE ur.user_id = u.id AND ur.role_id = NULLIF(sqlc.arg('role_id')::text, '')::uuid
+  ))
+ORDER BY u.username, u.id
+LIMIT sqlc.arg('page_limit')::integer OFFSET sqlc.arg('page_offset')::integer;
+
+-- name: UserRolesByUserIDs :many
+SELECT ur.user_id, r.id AS role_id, r.name AS role_name
+FROM iam.user_roles ur
+JOIN iam.roles r ON r.id = ur.role_id
+WHERE ur.user_id IN (SELECT value::uuid FROM jsonb_array_elements_text(sqlc.arg('user_ids')::jsonb))
+ORDER BY r.name, r.id;
+
+-- name: GetUserSummary :one
+SELECT id, username, display_name, email, status, configured, auth_epoch, created_at
+FROM iam.users
+WHERE id = sqlc.arg('id')::uuid;

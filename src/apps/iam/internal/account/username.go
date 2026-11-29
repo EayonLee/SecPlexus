@@ -41,8 +41,8 @@ func NormalizeUsername(username string) (string, error) {
 	return strings.ToLower(username), nil
 }
 
-// ValidateUsernameAvailable 校验新账号名未占用保留标识；仅用于创建路径。
-func ValidateUsernameAvailable(normalized string) error {
+// RejectReservedUsername 校验新账号名未占用保留标识；仅用于创建路径。
+func RejectReservedUsername(normalized string) error {
 	if _, reserved := reservedUsernames[normalized]; reserved {
 		return errors.New("username is reserved")
 	}

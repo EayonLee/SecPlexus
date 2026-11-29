@@ -126,9 +126,9 @@ done
 
 管理 API 使用 `/api/v1/ingest`，写入需通过 IAM 授权与 CSRF 校验。
 
-- `/inputs` 管理数据接入、绑定和设备令牌。`/inputs/counts-by-rule` 按规则 ID 统计绑定的数据接入数量。
+- `/inputs` 管理数据接入、绑定和设备令牌。列表按 `parsing_rule_id` 筛选。绑定提交 `parsing_rule_id` 与 `expected_parsing_rule_version`，解绑提交 `unbind_parsing_rule`。`/inputs/counts-by-parsing-rule` 按规则 ID 统计绑定的数据接入数量。
 - `/parsing-rules` 管理解析规则，`parse_type` 用于筛选和摘要，具体配置来自 `definition.parse.mode`。编辑提交 `expected_version`。
-- `/parsing-rules/extract` 提取字段与类型，`/parsing-rules/validate` 返回各样本的 Event、字段诊断、待覆盖分支 `required_branches` 和整批结论 `verified`。每条样本的状态均为 `ok`，且每个待验证分支都被成功样本覆盖时，`verified` 才为真。新建和编辑提交的样本在写入前按相同条件重新试算。仅修改已验证规则的名称或描述时，可沿用验证记录。编辑预览传入 `parsing_rule_id` 与 `expected_version`，由服务端按同一修订判断待验证分支。试算和保存传请求顶层 `samples`，最多 20 条，每条最多 64 KiB。样本由当前表单持有，数据库定义和修订保存验证摘要。摘要包含定义校验值、覆盖分支、时间及通过数。规则详情展示最近一次通过数和验证时间。
+- `/parsing-rules/extract` 提取字段与类型，`/parsing-rules/validate` 返回各样本的 Event、字段诊断、待覆盖分支 `required_branches` 和整批结论 `verified`。每条样本的状态均为 `ok`，且每个待验证分支都被成功样本覆盖时，`verified` 才为真。新建和编辑提交的样本在写入前按相同条件重新试算。仅修改已验证规则的名称或描述时，可沿用验证记录。编辑预览传入 `parsing_rule_id` 与 `expected_parsing_rule_version`，由服务端按同一修订判断待验证分支。试算和保存传请求顶层 `samples`，最多 20 条，每条最多 64 KiB。样本由当前表单持有，数据库定义和修订保存验证摘要。摘要包含定义校验值、覆盖分支、时间及通过数。规则详情展示最近一次通过数和验证时间。
 - `/parsing-rules/:id/revisions` 按修订倒序读取，`/parsing-rules/:id/revisions/:version` 返回指定修订的详情。用 `/parsing-rules/:id/revisions/:version/restore` 将已验证定义恢复为新修订。恢复仍需当前版本，审计保留来源修订。
 - `/event-schema` 提供分类与事件类，`/event-schema/classes/:class_uid` 提供类内字段和条件组，`/event-schema/fields` 提供完整字段目录。规则编辑和试算使用同一目录修订。
 
@@ -180,15 +180,15 @@ input:
 | 请求未确认或返回 `503` | 查看数据接入状态、Kafka 确认时延、`spx_ingest_queue_depth`、`spx_ingest_publish_retry_total` 和 `spx_ingest_dropped_total`。 |
 | 样本通过，实际解析失败 | 核对协议、编码、规则绑定与修订。用 `metadata.spx["parse.error"]`、`metadata.spx["parse.issues"]` 定位。配置刷新失败时数据面继续使用最近一次成功快照。 |
 | Kafka 有数据，ClickHouse 查不到 | 核对消费位移、写入失败主题、实库结构与写入权限，用事件 ID 和时间窗回查。 |
-| 配置已更新，审计暂缺 | 检查 `audit.delivery_failed`、IAM 服务权限和 `ingest.audit_outbox`。 |
+| 配置已更新，审计暂缺 | 按 `dependency=audit_delivery`（IAM 确认）或 `audit_outbox.list`、`audit_outbox.reject`、`audit_outbox.delete`（队列读写）检查 `dependency.unready` 与 `dependency.recovered`、IAM 服务权限和 `ingest.audit_outbox`。 |
 
 管理操作与待投递审计由同一个 PostgreSQL 事务写入。重投沿用出箱记录的事件 ID 和入队时间，IAM 确认后方可移除待投递记录。
 
-`GET /health/ready` 检查就绪，`GET /metrics` 查看运行指标。升级前验证在用规则与代表性样本，记录源位移。首发 PostgreSQL 模式由 [建库基线](migrations/postgresql/00001_init.sql) 定义。规则保存与修订恢复使用同一套校验和归一化定义。样本验证复用保存时生成的解析计划，规则与修订按预期版本写入。[容量与资源预算](../../../docs/plans/event-contract/performance.md)
+`GET /health/ready` 检查就绪，`GET /metrics` 查看运行指标。启动时 IAM 拒绝目录请求或凭据缺少必需动作会导致启动失败。IAM 暂不可达时，服务可以启动，就绪返回 503 并在后续探测中重试。首次确认权限后，设备接入的就绪检查仅依赖 Redis 与有效接入快照。升级解析规则审计命名时，先暂停旧版 Ingest 写入和审计投递，执行 IAM 和 Ingest 的 PostgreSQL 迁移，再启动新版服务。Ingest 迁移 00002 同步待投递记录的目标类型，保留事件 ID 和队列状态。升级前验证在用规则与代表性样本，记录源位移。首发 PostgreSQL 模式由 [建库基线](migrations/postgresql/00001_init.sql) 定义。规则保存与修订恢复使用同一套校验和归一化定义。样本验证复用保存时生成的解析计划，规则与修订按预期版本写入。[容量与资源预算](../../../docs/plans/event-contract/performance.md)
 
 设备推送未获完整确认时，先用请求号查 `ingest.receive_rejected` 或 `ingest.delivery_unconfirmed`。后者分别记录入队数、已确认数和可向设备报告的连续确认数。用接入 ID、规则修订和时间段查 `parse.degraded` 及每分钟的异常摘要。追查入库时转到 `store-events` 进程，按主题、分区和位移核对 `ingest.events.batch_failed`。例如 `phase=commit_offsets` 且 `stored_confirmed>0` 表示写入已获确认，这批数据可能重放。
 
-监控 `spx_ingest_source_snapshot_age_seconds` 检查配置刷新，若刷新持续失败，[15 秒的快照租期](internal/bootstrap/sources.go)届满后，旧配置停止受理。`spx_ingest_kafka_offsets_rejected_total` 增长时，从 `kafka.partition.offset_unavailable` 日志定位数据接入和分区，再核对消费组提交位移、主题 UUID 和保留范围。`spx_ingest_audit_outbox_available` 为 0 时检查数据库连接，为 1 时可按最老等待时长和积压定位投递故障。指标按 [Prometheus 文本格式](https://prometheus.io/docs/instrumenting/exposition_formats/#text-based-format) 输出。
+监控 `spx_ingest_input_snapshot_age_seconds` 检查配置刷新，若刷新持续失败，[15 秒的快照租期](internal/bootstrap/input_refresh.go)届满后，旧配置停止受理。`spx_ingest_kafka_offsets_rejected_total` 增长时，从 `kafka.partition.offset_unavailable` 日志定位数据接入和分区，再核对消费组提交位移、主题 UUID 和保留范围。`spx_ingest_audit_outbox_available` 为 0 时检查数据库连接，为 1 时可按最老等待时长和积压定位投递故障。指标按 [Prometheus 文本格式](https://prometheus.io/docs/instrumenting/exposition_formats/#text-based-format) 输出。
 
 创建 Kafka 数据接入时填写 `kafka_start_position`。`earliest` 读取最早可用消息，`since_created` 按 Kafka 记录时间从接入创建时刻开始。两种选项都沿用已有提交位移，位移超出保留范围时暂停对应分区。按创建时间开始时，重启仍使用原时间下界。[franz-go 消费位移](https://pkg.go.dev/github.com/twmb/franz-go@v1.22.3/pkg/kgo#ConsumeStartOffset)
 
@@ -196,7 +196,7 @@ input:
 
 - 管理与启动：[router](internal/router) · [handler](internal/handler) · [cmd](cmd) · [config.yaml](config.yaml)
 - 接收与解析：[channel](internal/channel) · [parser](internal/parser) · [normalizer](internal/normalizer) · [pipeline](internal/pipeline)
-- 发布与事件存储：[publish](internal/publish) · [consumer](internal/consumer) · [repository/event](internal/repository/event) · [数据库迁移](migrations)
+- 发布与事件存储：[publish](internal/publish) · [事件写入器](internal/eventwriter) · [repository/event](internal/repository/event) · [数据库迁移](migrations)
 
 ```sh
 go test -race ./src/apps/ingest/...
@@ -219,3 +219,5 @@ make test-e2e ARGS="ingest.spec.ts"
 字段目录按 OCSF 类和对象发布必填及择一条件。缺少推荐项可以保存规则。时间和严重度允许使用平台回退，事件 ID 由平台生成。来源记录编号使用 `metadata.original_event_uid`，设备事件代码使用 `metadata.event_code`。用户管理的新规则使用 3007，3001 仅用于解释已有记录。
 
 HTTP 请求或响应至少一侧有值，只有响应时需提供状态码。DNS 应答、漏洞与资源支持结构化数组；每个成员单独校验。来源报告 CVE、CWE 或厂商公告时，每条漏洞选取其中一种身份。发布校验在独立的上游编译产物上验证组合条件。维护入口和逐类推荐见[字段清单](../../../docs/plans/event-field-coverage/spec.md)。
+
+接入 PATCH 至少包含一个变更指令。绑定解析规则时同时提交规则 ID 与预期修订；解绑单独提交。只有 HTTP 接入支持轮换推送令牌，其他协议返回请求错误。接入、解析规则、事件字段目录分别在 internal/router 中注册。

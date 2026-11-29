@@ -57,7 +57,7 @@ func TestLoadInputsCompilesRule(t *testing.T) {
 		}
 
 		found = true
-		if entry.Mapping == nil {
+		if entry.ParsingRule == nil {
 			t.Fatal("接入点没有编译出解析规则")
 		}
 		if entry.Protocol != "http" {

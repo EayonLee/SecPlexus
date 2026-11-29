@@ -7,6 +7,9 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/enum"
+	"github.com/google/uuid"
+
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/repository"
 )
 
@@ -142,5 +145,31 @@ func TestUpdateAndDeleteInput(t *testing.T) {
 
 	if err = repository.DeleteInput(ctx, pool, created.ID); !errors.Is(err, repository.ErrNotFound) {
 		t.Fatalf("重复删除错误 = %v，期望 ErrNotFound", err)
+	}
+}
+
+func TestTokenRotationDistinguishesUnsupportedProtocolFromMissingInput(t *testing.T) {
+	pool := openPool(t)
+	ctx := t.Context()
+	port := int32(6514)
+	topic := "rotation"
+	for _, params := range []repository.CreateInputParams{
+		{Name: "rotate-syslog", Protocol: "syslog", SyslogPort: &port},
+		{Name: "rotate-kafka", Protocol: "kafka", KafkaBrokers: []string{"localhost:9092"}, KafkaTopic: &topic, KafkaStartPosition: enum.KafkaStartEarliest},
+	} {
+		input, _, err := repository.CreateInput(ctx, pool, params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err = repository.UpdateInput(ctx, pool, input.ID, repository.UpdateInputParams{RotateToken: true}); !errors.Is(err, repository.ErrInvalidCombination) {
+			t.Fatalf("%s: %v", params.Protocol, err)
+		}
+		current, err := repository.NewAdminStore(pool).ReadInput(ctx, input.ID)
+		if err != nil || current.Revision != input.Revision || current.CredentialGeneration != input.CredentialGeneration {
+			t.Fatalf("rotation changed input or lookup failed: %v", err)
+		}
+	}
+	if _, _, err := repository.UpdateInput(ctx, pool, uuid.NewString(), repository.UpdateInputParams{RotateToken: true}); !errors.Is(err, repository.ErrNotFound) {
+		t.Fatalf("missing input: %v", err)
 	}
 }

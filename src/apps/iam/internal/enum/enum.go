@@ -79,8 +79,10 @@ const (
 	TargetTypePlatform TargetType = "platform"
 	// TargetTypeInput 表示操作作用于数据接入点。
 	TargetTypeInput TargetType = "input"
-	// TargetTypeMapping 表示操作作用于解析映射。
-	TargetTypeMapping TargetType = "mapping"
+	// TargetTypeParsingRule 表示操作作用于解析规则。
+	TargetTypeParsingRule TargetType = "parsing_rule"
+	// TargetTypeEvent 表示查询的标准事件。
+	TargetTypeEvent TargetType = "event"
 )
 
 // AuditOutcome 是 iam.audit_events.outcome 的取值：操作结果。
@@ -94,3 +96,12 @@ const (
 	// AuditOutcomeFailure 表示操作执行失败。
 	AuditOutcomeFailure AuditOutcome = "failure"
 )
+
+// Valid 判断审计目标是否属于 IAM 接受的资源类别。
+func (t TargetType) Valid() bool {
+	switch t {
+	case TargetTypeUser, TargetTypeRole, TargetTypeSession, TargetTypePlatform, TargetTypeInput, TargetTypeParsingRule, TargetTypeEvent:
+		return true
+	}
+	return false
+}

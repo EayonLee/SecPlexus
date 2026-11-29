@@ -9,8 +9,8 @@ import (
 	"github.com/EayonLee/SecPlexus/src/packages/go/iamclient"
 )
 
-// Roles 按名称读取全局角色列表；实际写入时仍须在 Manage 中重新鉴权。
-func (s *Service) Roles(ctx context.Context, limit, offset int, query string, builtin *bool) (repository.RolePage, error) {
+// ListRoles 按名称读取全局角色列表；实际写入时仍须在 Manage 中重新鉴权。
+func (s *Service) ListRoles(ctx context.Context, limit, offset int, query string, builtin *bool) (repository.RolePage, error) {
 	if _, err := s.Authorize(ctx, iamclient.PermissionIAMRolesRead); err != nil {
 		return repository.RolePage{}, err
 	}
@@ -18,8 +18,8 @@ func (s *Service) Roles(ctx context.Context, limit, offset int, query string, bu
 	return repository.ListRoles(ctx, s.Store.DB, limit, offset, query, builtin)
 }
 
-// Role 返回单个角色的公开投影。
-func (s *Service) Role(ctx context.Context, roleID string) (repository.Role, error) {
+// GetRole 返回单个角色的公开投影。
+func (s *Service) GetRole(ctx context.Context, roleID string) (repository.Role, error) {
 	if _, err := s.Authorize(ctx, iamclient.PermissionIAMRolesRead); err != nil {
 		return repository.Role{}, err
 	}
@@ -29,5 +29,5 @@ func (s *Service) Role(ctx context.Context, roleID string) (repository.Role, err
 		return repository.Role{}, repository.ErrInvalid
 	}
 
-	return repository.RoleByID(ctx, s.Store.DB, id)
+	return repository.GetRole(ctx, s.Store.DB, id)
 }

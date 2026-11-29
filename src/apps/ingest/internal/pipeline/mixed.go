@@ -23,9 +23,9 @@ func (j Job) mixedResult() (mapped normalizer.Result, fields map[string]any, out
 			fields = nil
 		}
 	}()
-	engine := j.Source.Mapping
+	engine := j.Input.ParsingRule
 	if engine == nil {
-		mapped = failed(StageClassify, ReasonNoRule)
+		mapped = failed(StageClassify, ReasonNoParsingRule)
 		return
 	}
 	var err error
@@ -37,7 +37,7 @@ func (j Job) mixedResult() (mapped normalizer.Result, fields map[string]any, out
 		fields, err = engine.ParseDecodedFields(j.Raw)
 	case j.Fields == nil:
 		fields, err = engine.ParseFields(j.Raw)
-	case j.Source.Protocol == input.ProtocolSyslog && engine.Mapping().Parse.Mode == parser.ModeCEF:
+	case j.Input.Protocol == input.ProtocolSyslog && engine.Definition().Parse.Mode == parser.ModeCEF:
 		fields = make(map[string]any, len(j.Fields))
 		for key, value := range j.Fields {
 			if name, ok := strings.CutPrefix(key, "cef."); ok {
@@ -48,7 +48,7 @@ func (j Job) mixedResult() (mapped normalizer.Result, fields map[string]any, out
 			mapped = failed(StageDecode, ReasonFormatMismatch)
 			return
 		}
-	case j.Source.Protocol == input.ProtocolSyslog:
+	case j.Input.Protocol == input.ProtocolSyslog:
 		message, _ := j.Fields["message"].(string)
 		fields, err = engine.ParseDecodedFields([]byte(message))
 	default:
@@ -107,7 +107,7 @@ func (j Job) mixedEvent(event Event) (Event, map[string]any, error) {
 // PreviewSource 用接入点上下文和实际解析路径试算已为 UTF-8 的样本文本。
 func PreviewSource(source input.Entry, sample string, received time.Time) (Event, map[string]any, error) {
 	raw := []byte(sample)
-	job := Job{Source: source, Raw: raw, Received: received, Meta: Meta{Decoded: true}}
+	job := Job{Input: source, Raw: raw, Received: received, Meta: Meta{Decoded: true}}
 	event, fields, err := job.mixedEvent(Event{EventID: normalizer.EventID(source.ID, [16]byte{}, 0, raw)})
 	event.Body = normalizer.PreviewEvent(event.Body)
 	return event, normalizer.PreviewFields(fields), err

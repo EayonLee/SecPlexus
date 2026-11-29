@@ -18,7 +18,8 @@ import (
 
 // AdminStore 将管理变更与对应的待投递审计写入同一事务。
 type AdminStore struct {
-	pool *pgxpool.Pool
+	pool                                   *pgxpool.Pool
+	outboxRead, outboxReject, outboxDelete logging.DependencyState
 }
 
 type writer = sqlcgen.DBTX
@@ -49,7 +50,7 @@ func (s *AdminStore) write(ctx context.Context, change func(pgx.Tx) (string, err
 			if errors.Is(err, context.Canceled) {
 				level = slog.LevelDebug
 			}
-			if errors.Is(err, ErrInvalidCombination) || errors.Is(err, ErrParsingRuleVersion) || errors.Is(err, ErrNotFound) || errors.Is(err, ErrMappingInUse) || errors.Is(err, ErrDuplicateName) || errors.Is(err, ErrPortTaken) || errors.Is(err, ErrTransportImmutable) {
+			if errors.Is(err, ErrInvalidCombination) || errors.Is(err, ErrParsingRuleVersion) || errors.Is(err, ErrNotFound) || errors.Is(err, ErrParsingRuleInUse) || errors.Is(err, ErrDuplicateName) || errors.Is(err, ErrPortTaken) || errors.Is(err, ErrTransportImmutable) {
 				level, outcome = slog.LevelDebug, "rejected"
 			}
 		}
@@ -91,46 +92,4 @@ func (s *AdminStore) write(ctx context.Context, change func(pgx.Tx) (string, err
 	err = tx.Commit(ctx)
 	committed = err == nil
 	return err
-}
-
-// DeliverAudit 发送一批已提交的审计事实，收到确认后才删除待投递记录。
-func (s *AdminStore) DeliverAudit(ctx context.Context, send func(context.Context, iamclient.AuditEvent) error) error {
-	queries := sqlcgen.New(s.pool)
-	rows, err := queries.ListAuditOutbox(ctx)
-	if err != nil {
-		return err
-	}
-	for _, row := range rows {
-		var event iamclient.AuditEvent
-		if err = json.Unmarshal(row.Event, &event); err == nil {
-			occurredAt := row.QueuedAt.UTC()
-			event.EventID = row.ID
-			event.OccurredAt = &occurredAt
-			err = send(ctx, event)
-		} else {
-			err = iamclient.ErrInvalidAuditEvent
-		}
-		if errors.Is(err, iamclient.ErrInvalidAuditEvent) {
-			if markErr := queries.RejectAuditOutbox(ctx, row.ID); markErr != nil {
-				return markErr
-			}
-			logging.From(ctx).Warn("Audit event needs review", "event", "audit.delivery_rejected", "audit_id", row.ID, "error", logging.Error(err))
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		// 确认后删除失败或多个进程同时发送时，IAM 仍按同一个事件标识入账一次。
-		if err = queries.DeleteAuditOutbox(ctx, row.ID); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-// AuditOutboxHealth 只读取索引前 10001 条，避免投递故障反过来拖慢监控。
-func (s *AdminStore) AuditOutboxHealth(ctx context.Context) (depth, oldestSeconds int64, err error) {
-	bounds, err := sqlcgen.New(s.pool).AuditOutboxHealth(ctx)
-	return bounds.Depth, bounds.OldestSeconds, err
 }

@@ -16,8 +16,8 @@ import (
 	"github.com/EayonLee/SecPlexus/src/packages/go/result"
 )
 
-// TestErrorMappingKeepsHTTPAndPublicCode 校验真实状态语义，未知错误和数据库 Detail 不能返回前端。
-func TestErrorMappingKeepsHTTPAndPublicCode(t *testing.T) {
+// TestErrorParsingRuleKeepsHTTPAndPublicCode 校验真实状态语义，未知错误和数据库 Detail 不能返回前端。
+func TestErrorParsingRuleKeepsHTTPAndPublicCode(t *testing.T) {
 	cases := []struct {
 		err    error
 		status int

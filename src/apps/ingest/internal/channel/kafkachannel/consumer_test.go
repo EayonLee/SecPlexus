@@ -28,7 +28,7 @@ func (c *countingPublisher) Publish(context.Context, []pipeline.Event) error {
 }
 
 // 只绑定完整的 Kafka 接入点才会被消费；不完整的被跳过。
-func TestKafkaSourcesOnlyReturnsUsableBindings(t *testing.T) {
+func TestKafkaInputsOnlyReturnsUsableBindings(t *testing.T) {
 	registry := input.NewMemory()
 	registry.Replace([]input.Entry{
 		{ID: "complete", Protocol: input.ProtocolKafka, Kafka: input.KafkaBinding{
@@ -40,7 +40,7 @@ func TestKafkaSourcesOnlyReturnsUsableBindings(t *testing.T) {
 		{ID: "http", Protocol: input.ProtocolHTTP, Token: input.DigestToken("t")},
 	})
 
-	sources := registry.KafkaSources()
+	sources := registry.KafkaInputs()
 	if len(sources) != 1 || sources[0].ID != "complete" {
 		t.Fatalf("sources = %#v", sources)
 	}
@@ -48,7 +48,7 @@ func TestKafkaSourcesOnlyReturnsUsableBindings(t *testing.T) {
 
 // 不可达的 broker 不会让 Start 卡死：消费循环启动失败只记日志。
 func TestStartToleratesUnreachableBroker(t *testing.T) {
-	engine, err := normalizer.Compile(normalizer.Mapping{
+	engine, err := normalizer.Compile(normalizer.ParsingRule{
 		ID:        "kafka-test",
 		Parse:     parser.Spec{Mode: parser.ModeJSON},
 		FieldMap:  map[string]string{"src": "src_endpoint.ip"},
@@ -60,7 +60,7 @@ func TestStartToleratesUnreachableBroker(t *testing.T) {
 
 	registry := input.NewMemory()
 	registry.Replace([]input.Entry{{
-		ID: "conn-1", Protocol: input.ProtocolKafka, Mapping: engine,
+		ID: "conn-1", Protocol: input.ProtocolKafka, ParsingRule: engine,
 		Kafka: input.KafkaBinding{Brokers: []string{"127.0.0.1:1"}, Topic: "t"},
 	}})
 

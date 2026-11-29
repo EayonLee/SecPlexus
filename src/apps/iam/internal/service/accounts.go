@@ -21,7 +21,7 @@ func (s *Service) CreateUser(ctx context.Context, input UserCreate, requestID st
 		return "", repository.ErrInvalid
 	}
 
-	if err = account.ValidateUsernameAvailable(normalized); err != nil {
+	if err = account.RejectReservedUsername(normalized); err != nil {
 		return "", repository.ErrInvalid
 	}
 

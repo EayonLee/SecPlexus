@@ -15,8 +15,8 @@ import (
 var receivedAt = time.Unix(1762986541, 0).UTC()
 
 // cefRule 是供应商规则的典型形态：CEF 解析 + 字段映射 + 级别值表 + 常量 + 样本。
-func cefRule() normalizer.Mapping {
-	return normalizer.Mapping{
+func cefRule() normalizer.ParsingRule {
+	return normalizer.ParsingRule{
 		ID:    "fortinet-fortigate",
 		Name:  "FortiGate 攻击日志",
 		Parse: parser.Spec{Mode: parser.ModeCEF},
@@ -138,7 +138,7 @@ func TestUnmappedSeverityWarnsAndFallsBack(t *testing.T) {
 
 // 时间字段按声明格式解析成 epoch 毫秒。
 func TestTimeStampsEpochMillis(t *testing.T) {
-	rule := normalizer.Mapping{
+	rule := normalizer.ParsingRule{
 		ID:        "json-time",
 		Parse:     parser.Spec{Mode: parser.ModeJSON},
 		FieldMap:  map[string]string{"ts": "metadata.event_ts"},
@@ -165,7 +165,7 @@ func TestTimeStampsEpochMillis(t *testing.T) {
 // 时间解析失败记 warning 并回退到接收时间：事件必须带时间，
 // 否则保留期与窗口聚合对它失效。
 func TestUnparsableTimeWarnsAndFallsBackToReceivedAt(t *testing.T) {
-	rule := normalizer.Mapping{
+	rule := normalizer.ParsingRule{
 		ID:        "json-time",
 		Parse:     parser.Spec{Mode: parser.ModeJSON},
 		FieldMap:  map[string]string{"ts": "metadata.event_ts"},
@@ -193,7 +193,7 @@ func TestUnparsableTimeWarnsAndFallsBackToReceivedAt(t *testing.T) {
 
 // 常量最后写入，不能被设备字段覆盖。
 func TestConstantsOverrideMappedFields(t *testing.T) {
-	rule := normalizer.Mapping{
+	rule := normalizer.ParsingRule{
 		ID:        "const-override",
 		Parse:     parser.Spec{Mode: parser.ModeJSON},
 		FieldMap:  map[string]string{"kind": "kind"},
@@ -226,7 +226,7 @@ func TestCompileRejectsRuleWhoseSampleFails(t *testing.T) {
 }
 
 func TestCompileRejectsInvalidRules(t *testing.T) {
-	tests := map[string]normalizer.Mapping{
+	tests := map[string]normalizer.ParsingRule{
 		"missing id": {Parse: parser.Spec{Mode: parser.ModeJSON}},
 		"unknown mode": {
 			ID:    "x",
@@ -301,7 +301,7 @@ func TestEventIDIsDeterministicPerConnector(t *testing.T) {
 // 回归：unmapped 里的凭证字段必须替换为 [REDACTED]，
 // 否则设备日志里的口令与 API Key 会进入事件存储与查询界面。
 func TestUnmappedRedactsSensitiveFields(t *testing.T) {
-	rule := normalizer.Mapping{
+	rule := normalizer.ParsingRule{
 		ID:        "redact",
 		Parse:     parser.Spec{Mode: parser.ModeKV},
 		FieldMap:  map[string]string{"src": "src_endpoint.ip"},
@@ -331,7 +331,7 @@ func TestUnmappedRedactsSensitiveFields(t *testing.T) {
 
 // 回归：每条事件必须带 severity_id 与 time（OCSF 最小字段）。
 func TestEventsAlwaysCarrySeverityAndTime(t *testing.T) {
-	rule := normalizer.Mapping{
+	rule := normalizer.ParsingRule{
 		ID:        "minimal",
 		Parse:     parser.Spec{Mode: parser.ModeJSON},
 		FieldMap:  map[string]string{"a": "activity_name"},
@@ -358,34 +358,34 @@ func TestEventsAlwaysCarrySeverityAndTime(t *testing.T) {
 
 // 回归：规则必须声明 class_uid——下游按它路由，缺失即伪 OCSF。
 func TestCompileRejectsRuleWithoutClassUID(t *testing.T) {
-	rule := normalizer.Mapping{
+	rule := normalizer.ParsingRule{
 		ID:       "no-class",
 		Parse:    parser.Spec{Mode: parser.ModeJSON},
 		FieldMap: map[string]string{"a": "activity_name"},
 	}
 
-	if _, err := normalizer.Compile(rule); !errors.Is(err, normalizer.ErrInvalidRule) {
+	if _, err := normalizer.Compile(rule); !errors.Is(err, normalizer.ErrInvalidParsingRule) {
 		t.Fatalf("rule without class_uid accepted: %v", err)
 	}
 }
 
 // 回归：常量目标与映射目标互为前缀会让树形写入覆盖标量，加载即拒绝。
 func TestCompileRejectsConstantPrefixConflict(t *testing.T) {
-	rule := normalizer.Mapping{
+	rule := normalizer.ParsingRule{
 		ID:        "const-prefix",
 		Parse:     parser.Spec{Mode: parser.ModeJSON},
 		FieldMap:  map[string]string{"a": "x"},
 		Constants: map[string]any{"class_uid": 2004, "x.y": "deep"},
 	}
 
-	if _, err := normalizer.Compile(rule); !errors.Is(err, normalizer.ErrInvalidRule) {
+	if _, err := normalizer.Compile(rule); !errors.Is(err, normalizer.ErrInvalidParsingRule) {
 		t.Fatalf("constant prefix conflict accepted: %v", err)
 	}
 }
 
 // 回归：设备时区用于解析无时区的时间串——北京 10:00 不能被当成 UTC 10:00。
 func TestTimeHonorsDeviceTimezone(t *testing.T) {
-	rule := normalizer.Mapping{
+	rule := normalizer.ParsingRule{
 		ID:        "tz",
 		Parse:     parser.Spec{Mode: parser.ModeJSON},
 		FieldMap:  map[string]string{"ts": "raw_ts"},
@@ -411,14 +411,14 @@ func TestTimeHonorsDeviceTimezone(t *testing.T) {
 
 // 时区名非法时加载即拒绝。
 func TestCompileRejectsInvalidTimezone(t *testing.T) {
-	rule := normalizer.Mapping{
+	rule := normalizer.ParsingRule{
 		ID:        "bad-tz",
 		Parse:     parser.Spec{Mode: parser.ModeJSON},
 		Time:      normalizer.TimeSpec{Field: "ts", Formats: []string{"2006"}, Location: "Mars/Olympus"},
 		Constants: map[string]any{"class_uid": 2004},
 	}
 
-	if _, err := normalizer.Compile(rule); !errors.Is(err, normalizer.ErrInvalidRule) {
+	if _, err := normalizer.Compile(rule); !errors.Is(err, normalizer.ErrInvalidParsingRule) {
 		t.Fatalf("invalid timezone accepted: %v", err)
 	}
 }
@@ -428,14 +428,14 @@ func TestCompileRejectsInvalidTimezone(t *testing.T) {
 func TestCompileRejectsFieldMapWritingEngineOwnedKeys(t *testing.T) {
 	for _, target := range []string{"severity_id", "time"} {
 		t.Run(target, func(t *testing.T) {
-			rule := normalizer.Mapping{
+			rule := normalizer.ParsingRule{
 				ID:        "engine-owned",
 				Parse:     parser.Spec{Mode: parser.ModeJSON},
 				FieldMap:  map[string]string{"src": target},
 				Constants: map[string]any{"class_uid": 2004},
 			}
 
-			if _, err := normalizer.Compile(rule); !errors.Is(err, normalizer.ErrInvalidRule) {
+			if _, err := normalizer.Compile(rule); !errors.Is(err, normalizer.ErrInvalidParsingRule) {
 				t.Fatalf("field_map to %q accepted: %v", target, err)
 			}
 		})
@@ -445,16 +445,16 @@ func TestCompileRejectsFieldMapWritingEngineOwnedKeys(t *testing.T) {
 func TestCompileRejectsPlatformMetadataTargets(t *testing.T) {
 	for _, target := range []string{"metadata", "metadata.uid", "metadata.version", "metadata.spx.vendor"} {
 		t.Run(target, func(t *testing.T) {
-			mapping := normalizer.Mapping{
+			parsingRule := normalizer.ParsingRule{
 				ID: "platform", Parse: parser.Spec{Mode: parser.ModeJSON},
 				Constants: map[string]any{"class_uid": 4001, target: "bad"},
 			}
-			if _, err := normalizer.Compile(mapping); err == nil {
+			if _, err := normalizer.Compile(parsingRule); err == nil {
 				t.Fatal("常量不应覆盖平台元数据")
 			}
-			mapping.Constants = map[string]any{"class_uid": 4001}
-			mapping.FieldMap = map[string]string{"value": target}
-			if _, err := normalizer.Compile(mapping); err == nil {
+			parsingRule.Constants = map[string]any{"class_uid": 4001}
+			parsingRule.FieldMap = map[string]string{"value": target}
+			if _, err := normalizer.Compile(parsingRule); err == nil {
 				t.Fatal("映射不应覆盖平台元数据")
 			}
 		})
@@ -463,7 +463,7 @@ func TestCompileRejectsPlatformMetadataTargets(t *testing.T) {
 
 // 常量是"最后盖章"机制：severity_id 常量覆盖引擎默认——固定级别源的唯一写法，必须保留。
 func TestConstantSeverityOverridesEngineDefault(t *testing.T) {
-	rule := normalizer.Mapping{
+	rule := normalizer.ParsingRule{
 		ID:        "const-severity",
 		Parse:     parser.Spec{Mode: parser.ModeJSON},
 		FieldMap:  map[string]string{"src": "src_endpoint.ip"},
@@ -487,7 +487,7 @@ func TestConstantSeverityOverridesEngineDefault(t *testing.T) {
 
 // 回归（二轮审查）：值表键与事件值同样归一化——表键 "HIGH" 要能匹配事件值 "high"。
 func TestSeverityTableKeysAreCaseInsensitive(t *testing.T) {
-	rule := normalizer.Mapping{
+	rule := normalizer.ParsingRule{
 		ID:        "table-case",
 		Parse:     parser.Spec{Mode: parser.ModeJSON},
 		Severity:  normalizer.SeveritySpec{Field: "level", Values: map[string]int{"HIGH": normalizer.SeverityHigh}},
@@ -511,7 +511,7 @@ func TestSeverityTableKeysAreCaseInsensitive(t *testing.T) {
 
 // 回归（二轮审查）：归一化后冲突的值表键必须拒绝——否则 map 迭代顺序决定谁赢。
 func TestCompileRejectsCollidingSeverityKeys(t *testing.T) {
-	rule := normalizer.Mapping{
+	rule := normalizer.ParsingRule{
 		ID:    "collide",
 		Parse: parser.Spec{Mode: parser.ModeJSON},
 		Severity: normalizer.SeveritySpec{Field: "level", Values: map[string]int{
@@ -521,20 +521,20 @@ func TestCompileRejectsCollidingSeverityKeys(t *testing.T) {
 		Constants: map[string]any{"class_uid": 2004},
 	}
 
-	if _, err := normalizer.Compile(rule); !errors.Is(err, normalizer.ErrInvalidRule) {
+	if _, err := normalizer.Compile(rule); !errors.Is(err, normalizer.ErrInvalidParsingRule) {
 		t.Fatalf("colliding keys accepted: %v", err)
 	}
 }
 
 // 回归（二轮审查）：class_uid 显式为 nil 是伪 OCSF，必须拒绝。
 func TestCompileRejectsNilClassUID(t *testing.T) {
-	rule := normalizer.Mapping{
+	rule := normalizer.ParsingRule{
 		ID:        "nil-class",
 		Parse:     parser.Spec{Mode: parser.ModeJSON},
 		Constants: map[string]any{"class_uid": nil},
 	}
 
-	if _, err := normalizer.Compile(rule); !errors.Is(err, normalizer.ErrInvalidRule) {
+	if _, err := normalizer.Compile(rule); !errors.Is(err, normalizer.ErrInvalidParsingRule) {
 		t.Fatalf("nil class_uid accepted: %v", err)
 	}
 }

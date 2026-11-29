@@ -89,7 +89,7 @@
   },
   {
     "key": "ingest.input.read",
-    "description": "查看数据接入点与解析映射",
+    "description": "查看数据接入",
     "risk_level": "normal",
     "delegable": true,
     "requires_recent_auth": false,
@@ -97,7 +97,7 @@
   },
   {
     "key": "ingest.input.write",
-    "description": "创建、修改、删除数据接入点与轮换令牌",
+    "description": "创建、修改、删除数据接入及轮换设备令牌",
     "risk_level": "high",
     "delegable": true,
     "requires_recent_auth": true,
@@ -105,7 +105,7 @@
   },
   {
     "key": "ingest.parsing_rule.read",
-    "description": "查看解析映射",
+    "description": "查看解析规则",
     "risk_level": "normal",
     "delegable": true,
     "requires_recent_auth": false,
@@ -113,7 +113,7 @@
   },
   {
     "key": "ingest.parsing_rule.write",
-    "description": "创建、修改、删除解析映射",
+    "description": "创建、修改、删除解析规则",
     "risk_level": "sensitive",
     "delegable": true,
     "requires_recent_auth": false,

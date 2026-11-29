@@ -18,17 +18,17 @@ import (
 
 // LoadInputs 提供有效的运行配置、停用版本和每个接入的独立错误。
 func LoadInputs(ctx context.Context, pool *pgxpool.Pool) (input.Snapshot, error) {
-	rows, err := sqlcgen.New(pool).LoadSources(ctx)
+	rows, err := sqlcgen.New(pool).LoadInputs(ctx)
 	if err != nil {
 		return input.Snapshot{}, fmt.Errorf("could not read sources: %w", err)
 	}
 
-	snapshot := input.Snapshot{Targets: make(map[string]input.SourceActivation, len(rows))}
+	snapshot := input.Snapshot{Targets: make(map[string]input.Activation, len(rows))}
 
-	compiled := make(map[[sha256.Size]byte]*normalizer.Compiled)
+	compiled := make(map[[sha256.Size]byte]*normalizer.CompiledParsingRule)
 
 	for _, row := range rows {
-		target := input.SourceActivation{SourceVersion: input.SourceVersion{
+		target := input.Activation{Version: input.Version{
 			Revision: row.Revision, CredentialGeneration: row.CredentialGeneration,
 			ParsingRuleVersion: int(row.ParsingRuleVersion), Enabled: row.Enabled,
 		}}
@@ -84,7 +84,7 @@ func LoadInputs(ctx context.Context, pool *pgxpool.Pool) (input.Snapshot, error)
 				compiled[digest] = engine
 			}
 
-			entry.Mapping = engine
+			entry.ParsingRule = engine
 			entry.ParsingRuleID = *row.ParsingRuleID
 			entry.ParsingRuleVersion = int(row.ParsingRuleVersion)
 		}

@@ -12,19 +12,19 @@ import (
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/schema/events"
 )
 
-func (e *Compiled) bindContract() error {
-	catalog, err := events.LoadVersion(e.mapping.ContractVersion)
+func (e *CompiledParsingRule) bindContract() error {
+	catalog, err := events.LoadVersion(e.definition.ContractVersion)
 	if err != nil {
 		return err
 	}
-	uid, integral := integralValue(e.mapping.Constants["class_uid"])
+	uid, integral := integralValue(e.definition.Constants["class_uid"])
 	// 事件类型 ID 在不同位宽的平台上使用同一取值范围。
 	if !integral || uid < 0 || uid > math.MaxInt32 {
-		return fmt.Errorf("%w: unsupported event class", ErrInvalidRule)
+		return fmt.Errorf("%w: unsupported event class", ErrInvalidParsingRule)
 	}
 	class, supported := catalog.Class(int(uid))
 	if !supported {
-		return fmt.Errorf("%w: unsupported event class", ErrInvalidRule)
+		return fmt.Errorf("%w: unsupported event class", ErrInvalidParsingRule)
 	}
 	fields := make(map[string]*events.Field, len(class.Fields))
 	for i := range class.Fields {
@@ -36,7 +36,7 @@ func (e *Compiled) bindContract() error {
 		path := strings.Join(plan.segments, ".")
 		field := fields[path]
 		if field == nil || field.Owner != "mapping" {
-			return fmt.Errorf("%w: mapping target %q is unavailable in class %d", ErrInvalidRule, path, uid)
+			return fmt.Errorf("%w: field mapping target %q is unavailable in class %d", ErrInvalidParsingRule, path, uid)
 		}
 		plan.field = field
 	}
@@ -45,11 +45,11 @@ func (e *Compiled) bindContract() error {
 		path := strings.Join(plan.segments, ".")
 		field := fields[path]
 		if field == nil || (field.Owner != "mapping" && path != "class_uid") {
-			return fmt.Errorf("%w: constant target %q is unavailable in class %d", ErrInvalidRule, path, uid)
+			return fmt.Errorf("%w: constant target %q is unavailable in class %d", ErrInvalidParsingRule, path, uid)
 		}
 		converted, ok := convertField(*field, plan.value)
 		if !ok {
-			return fmt.Errorf("%w: constant %q violates the field type or allowed values", ErrInvalidRule, path)
+			return fmt.Errorf("%w: constant %q violates the field type or allowed values", ErrInvalidParsingRule, path)
 		}
 		plan.value = converted
 	}

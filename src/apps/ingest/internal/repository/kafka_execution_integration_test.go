@@ -35,7 +35,7 @@ func TestKafkaExecutionRetryUsesOriginalBoundaryUntilCommitted(t *testing.T) {
 	// 新进程读了新配置，但 broker 尚未确认上一次发布的位移。
 	restarted := repository.NewKafkaExecutionStore(pool)
 	retry, err := restarted.Bind(ctx, next, topicID, initial)
-	if err != nil || len(retry) != 1 || retry[0].Source.Name != old.Name || retry[0].Offset != 20 {
+	if err != nil || len(retry) != 1 || retry[0].Input.Name != old.Name || retry[0].Offset != 20 {
 		t.Fatalf("retried batch changed revision: %#v %v", retry, err)
 	}
 	following := input.KafkaWindow{Partition: 0, First: 26, Last: 30, Committed: -1}
@@ -44,7 +44,7 @@ func TestKafkaExecutionRetryUsesOriginalBoundaryUntilCommitted(t *testing.T) {
 	}
 	following.Committed = 26
 	bound, err := restarted.Bind(ctx, next, topicID, following)
-	if err != nil || len(bound) != 1 || bound[0].Source.Name != next.Name || bound[0].Offset != 26 {
+	if err != nil || len(bound) != 1 || bound[0].Input.Name != next.Name || bound[0].Offset != 26 {
 		t.Fatalf("confirmed boundary did not activate: %#v %v", bound, err)
 	}
 	if _, err := restarted.Bind(ctx, next, uuid.NewString(), following); !errors.Is(err, input.ErrKafkaPosition) {
@@ -54,7 +54,7 @@ func TestKafkaExecutionRetryUsesOriginalBoundaryUntilCommitted(t *testing.T) {
 	// 即使客户端按授权恢复原来的消费位置，已存在的分区边界不会被改写。
 	both := input.KafkaWindow{Partition: 0, First: 20, Last: 30, Committed: 20}
 	history, err := restarted.Bind(ctx, next, topicID, both)
-	if err != nil || len(history) != 2 || history[0].Source.Name != old.Name || history[1].Source.Name != next.Name {
+	if err != nil || len(history) != 2 || history[0].Input.Name != old.Name || history[1].Input.Name != next.Name {
 		t.Fatalf("recorded history changed: %#v %v", history, err)
 	}
 }

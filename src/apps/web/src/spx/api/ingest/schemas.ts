@@ -1,11 +1,11 @@
 import { z } from "zod";
 
-import { ruleMetadata } from "./rule-validation";
+import { parsingRuleMetadata } from "./parsing-rule-validation";
 
-// zMapping 描述解析映射；definition 是规则的 JSON 形态，页面只展示版本与名称。
+// zParsingRule 描述解析规则；definition 是规则的 JSON 形态，页面只展示版本与名称。
 const sourceIdentity = { vendor: z.string().trim().max(120), product: z.string().trim().max(120) };
 
-export const zMapping = z.object({
+export const zParsingRule = z.object({
   vendor: z.string(),
   product: z.string(),
   id: z.string(),
@@ -17,18 +17,18 @@ export const zMapping = z.object({
   updated_at: z.string(),
 });
 
-export type ApiMapping = z.infer<typeof zMapping>;
+export type ApiParsingRule = z.infer<typeof zParsingRule>;
 
-export const zMappingSummary = zMapping.extend({
+export const zParsingRuleSummary = zParsingRule.extend({
   description: z.string().optional(),
   parse_type: z.string().optional(),
 });
 
-export type ApiMappingSummary = z.infer<typeof zMappingSummary>;
+export type ApiParsingRuleSummary = z.infer<typeof zParsingRuleSummary>;
 
-// zMappingDetail 在列表字段之外带上 definition：编辑页需要完整规则。
+// zParsingRuleDetail 在列表字段之外带上 definition：编辑页需要完整规则。
 // definition 用 unknown 承接，页面按 JSON 文本编辑，形状由服务端编译校验。
-export const zRuleVerification = z.object({
+export const zParsingRuleVerification = z.object({
   definition_digest: z.string().regex(/^[0-9a-f]{64}$/),
   verified_at: z.string(),
   sample_count: z.int().nonnegative(),
@@ -36,26 +36,26 @@ export const zRuleVerification = z.object({
   covered_branches: z.array(z.string()),
 });
 
-export const zMappingDetail = zMapping.extend({
+export const zParsingRuleDetail = zParsingRule.extend({
   definition: z.unknown(),
-  verification: zRuleVerification.optional(),
+  verification: zParsingRuleVerification.optional(),
 });
 
-export type ApiMappingDetail = z.infer<typeof zMappingDetail>;
+export type ApiParsingRuleDetail = z.infer<typeof zParsingRuleDetail>;
 
-// zMappingBody 是创建或修改映射的请求体。
-export const zMappingBody = z
+// zParsingRuleBody 是创建或修改解析规则的请求体。
+export const zParsingRuleBody = z
   .object({
-    name: ruleMetadata.shape.name,
-    vendor: ruleMetadata.shape.vendor,
-    product: ruleMetadata.shape.product,
-    definition: z.object({ description: ruleMetadata.shape.description }).catchall(z.unknown()),
+    name: parsingRuleMetadata.shape.name,
+    vendor: parsingRuleMetadata.shape.vendor,
+    product: parsingRuleMetadata.shape.product,
+    definition: z.object({ description: parsingRuleMetadata.shape.description }).catchall(z.unknown()),
     samples: z.array(z.string()).max(20).optional(),
     expected_version: z.int().positive().optional(),
   })
   .strict();
 
-export type MappingBody = z.infer<typeof zMappingBody>;
+export type ParsingRuleBody = z.infer<typeof zParsingRuleBody>;
 
 // zInput 描述接入点。字段与 ingest 管理 API 的响应一一对应。
 export const zInput = z.object({
@@ -102,7 +102,7 @@ const inputFields = {
   product: sourceIdentity.product.default(""),
   name: z.string().trim().min(1).max(100),
   parsing_rule_id: z.string().optional(),
-  expected_rule_version: z.int().positive().optional(),
+  expected_parsing_rule_version: z.int().positive().optional(),
 };
 export const zCreateInputBody = z.discriminatedUnion("protocol", [
   z.object({ ...inputFields, protocol: z.literal("http") }),
@@ -126,12 +126,18 @@ export const zUpdateInputBody = z
     vendor: sourceIdentity.vendor.optional(),
     product: sourceIdentity.product.optional(),
     enabled: z.boolean().optional(),
-    parsing_rule_id: z.string().optional(),
-    expected_rule_version: z.int().positive().optional(),
-    unbind_rule: z.boolean().optional(),
+    parsing_rule_id: z.uuid().optional(),
+    expected_parsing_rule_version: z.int().positive().optional(),
+    unbind_parsing_rule: z.boolean().optional(),
     rotate_token: z.boolean().optional(),
   })
-  .strict();
+  .strict()
+  .refine((value) => value.name !== undefined || value.vendor !== undefined || value.product !== undefined ||
+    value.enabled !== undefined || value.parsing_rule_id !== undefined || value.unbind_parsing_rule === true ||
+    value.rotate_token === true)
+  .refine((value) => (value.parsing_rule_id !== undefined) === (value.expected_parsing_rule_version !== undefined),
+    { path: ["expected_parsing_rule_version"] })
+  .refine((value) => !(value.unbind_parsing_rule && value.parsing_rule_id), { path: ["parsing_rule_id"] });
 
 export type UpdateInputBody = z.infer<typeof zUpdateInputBody>;
 

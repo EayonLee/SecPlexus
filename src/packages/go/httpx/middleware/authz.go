@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 
 	"github.com/EayonLee/SecPlexus/src/packages/go/iamclient"
 	"github.com/EayonLee/SecPlexus/src/packages/go/logging"
@@ -22,16 +23,16 @@ import (
 //
 // 放在中间件包而不是协议客户端：共享库停在 net/http 层，
 // 与 Web 框架的适配属于使用方的基础设施。
-func Guard(client *iamclient.Client, action, targetType string) gin.HandlerFunc {
-	return guard(client, action, targetType, false)
+func Guard(client *iamclient.Client, action, targetType, idParam string) gin.HandlerFunc {
+	return guard(client, action, targetType, idParam, false)
 }
 
 // GuardWithDurableAudit 将成功写入的审计事实交由业务事务持久化；拒绝与失败仍由守卫记录。
-func GuardWithDurableAudit(client *iamclient.Client, action, targetType string) gin.HandlerFunc {
-	return guard(client, action, targetType, true)
+func GuardWithDurableAudit(client *iamclient.Client, action, targetType, idParam string) gin.HandlerFunc {
+	return guard(client, action, targetType, idParam, true)
 }
 
-func guard(client *iamclient.Client, action, targetType string, durableAudit bool) gin.HandlerFunc {
+func guard(client *iamclient.Client, action, targetType, idParam string, durableAudit bool) gin.HandlerFunc {
 	return func(ctx *gin.Context) {
 		request := ctx.Request
 
@@ -59,13 +60,13 @@ func guard(client *iamclient.Client, action, targetType string, durableAudit boo
 			if errors.As(err, &failure) {
 				switch failure.Status {
 				case http.StatusUnauthorized:
-					recordAudit(client, request.Context(), request, action, targetType, ctx.Param("id"), string(iamclient.AuditOutcomeDenied), "")
+					recordAudit(client, request.Context(), request, action, targetType, ctx.Param(idParam), string(iamclient.AuditOutcomeDenied), "")
 					result.Fail(ctx.Writer, result.CodeUnauthenticated)
 					ctx.Abort()
 
 					return
 				case http.StatusForbidden:
-					recordAudit(client, request.Context(), request, action, targetType, ctx.Param("id"), string(iamclient.AuditOutcomeDenied), "")
+					recordAudit(client, request.Context(), request, action, targetType, ctx.Param(idParam), string(iamclient.AuditOutcomeDenied), "")
 					result.Fail(ctx.Writer, result.CodePermissionDenied)
 					ctx.Abort()
 
@@ -102,14 +103,9 @@ func guard(client *iamclient.Client, action, targetType string, durableAudit boo
 		}
 
 		if (unsafeMethod(request.Method) && !durableAudit) || outcome != string(iamclient.AuditOutcomeSuccess) {
-			recordAudit(client, request.Context(), request, action, targetType, ctx.Param("id"), outcome, decision.DecisionID)
+			recordAudit(client, request.Context(), request, action, targetType, ctx.Param(idParam), outcome, decision.DecisionID)
 		}
 	}
-}
-
-// Session 只校验会话，不校验具体权限。
-func Session(client *iamclient.Client) gin.HandlerFunc {
-	return Guard(client, iamclient.PermissionIAMUsersRead, "user")
 }
 
 // unsafeMethod 判断是否需要 CSRF 防护。
@@ -129,6 +125,12 @@ func unsafeMethod(method string) bool {
 func recordAudit(client *iamclient.Client, ctx context.Context, request *http.Request, action, targetType, targetID, outcome, decisionID string) {
 	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
+
+	if id, err := uuid.Parse(targetID); err == nil && id != uuid.Nil {
+		targetID = id.String()
+	} else {
+		targetID = ""
+	}
 
 	err := client.RecordAudit(recordCtx, iamclient.AuditEvent{
 		Action:     action,

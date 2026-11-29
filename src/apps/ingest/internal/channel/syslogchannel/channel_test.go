@@ -45,7 +45,7 @@ func (c *collector) count() int {
 }
 
 // syslogRule 映射 syslog 信封里的主机与消息。
-func syslogRule(t *testing.T) *normalizer.Compiled {
+func syslogRule(t *testing.T) *normalizer.CompiledParsingRule {
 	t.Helper()
 
 	engine, err := normalizer.CompileDefinition([]byte(`{"contract_version":"v1","parse":{"mode":"kv"},"branches":[{"id":"network","name":"Network","class_uid":4001,"field_map":{"host":"src_endpoint.hostname"}}]}`))
@@ -102,15 +102,15 @@ func harness(t *testing.T, port int) (*collector, *pipeline.Pipeline, func()) {
 	return harnessWithRule(t, port, syslogRule(t))
 }
 
-func harnessWithRule(t *testing.T, port int, rule *normalizer.Compiled) (*collector, *pipeline.Pipeline, func()) {
+func harnessWithRule(t *testing.T, port int, rule *normalizer.CompiledParsingRule) (*collector, *pipeline.Pipeline, func()) {
 	t.Helper()
 
 	registry := input.NewMemory()
 	registry.Replace([]input.Entry{{
-		ID:       "syslog-1",
-		Protocol: input.ProtocolSyslog,
-		Port:     port,
-		Mapping:  rule,
+		ID:          "syslog-1",
+		Protocol:    input.ProtocolSyslog,
+		Port:        port,
+		ParsingRule: rule,
 	}})
 
 	publisher := &collector{}
@@ -212,7 +212,7 @@ func TestReloadBindsNewConnector(t *testing.T) {
 
 	registry := input.NewMemory()
 	registry.Replace([]input.Entry{{
-		ID: "syslog-1", Protocol: input.ProtocolSyslog, Port: firstPort, Mapping: syslogRule(t),
+		ID: "syslog-1", Protocol: input.ProtocolSyslog, Port: firstPort, ParsingRule: syslogRule(t),
 	}})
 
 	publisher := &collector{}
@@ -244,8 +244,8 @@ func TestReloadBindsNewConnector(t *testing.T) {
 
 	// 修改已有接入点，并追加第二个接入点。原 TCP 连接也应使用新的来源。
 	registry.Replace([]input.Entry{
-		{ID: "syslog-1", Protocol: input.ProtocolSyslog, Port: firstPort, Mapping: syslogRule(t), Vendor: "New vendor", Product: "Live edge"},
-		{ID: "syslog-2", Protocol: input.ProtocolSyslog, Port: secondPort, Mapping: syslogRule(t)},
+		{ID: "syslog-1", Protocol: input.ProtocolSyslog, Port: firstPort, ParsingRule: syslogRule(t), Vendor: "New vendor", Product: "Live edge"},
+		{ID: "syslog-2", Protocol: input.ProtocolSyslog, Port: secondPort, ParsingRule: syslogRule(t)},
 	})
 
 	var bound bool

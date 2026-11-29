@@ -9,6 +9,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -59,4 +60,88 @@ func (q *Queries) InsertAuditEvent(ctx context.Context, arg InsertAuditEventPara
 		arg.OccurredAt,
 	)
 	return err
+}
+
+const listAuditEvents = `-- name: ListAuditEvents :many
+
+SELECT id, occurred_at, actor_type, actor_name, action, target_type, target_id,
+       outcome, reason_code, request_id, metadata
+FROM iam.audit_events
+WHERE ($1::text = '' OR actor_name ILIKE $1::text ESCAPE E'\\')
+  AND ($2::text = '' OR outcome = $2::text)
+  AND occurred_at >= COALESCE($3::timestamptz, '-infinity'::timestamptz)
+  AND occurred_at < COALESCE($4::timestamptz, 'infinity'::timestamptz)
+  AND ($5::text = ''
+       OR (occurred_at, id) < ($6::timestamptz, $5::text::uuid))
+ORDER BY occurred_at DESC, id DESC
+LIMIT $7::integer
+`
+
+type ListAuditEventsParams struct {
+	Actor     string
+	Outcome   string
+	FromTime  sql.NullTime
+	ToTime    sql.NullTime
+	CursorID  string
+	CursorAt  time.Time
+	PageLimit int32
+}
+
+type ListAuditEventsRow struct {
+	ID         uuid.UUID
+	OccurredAt time.Time
+	ActorType  string
+	ActorName  sql.NullString
+	Action     string
+	TargetType string
+	TargetID   *uuid.UUID
+	Outcome    string
+	ReasonCode sql.NullString
+	RequestID  string
+	Metadata   json.RawMessage
+}
+
+// ListAuditEvents 用 (occurred_at,id) 键集分页：审计行数随时间增长，只提供向前游标。
+// 可空的时间参数表示 UTC 半开区间，NULL 表示该方向不筛选。
+func (q *Queries) ListAuditEvents(ctx context.Context, arg ListAuditEventsParams) ([]ListAuditEventsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAuditEvents,
+		arg.Actor,
+		arg.Outcome,
+		arg.FromTime,
+		arg.ToTime,
+		arg.CursorID,
+		arg.CursorAt,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAuditEventsRow{}
+	for rows.Next() {
+		var i ListAuditEventsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OccurredAt,
+			&i.ActorType,
+			&i.ActorName,
+			&i.Action,
+			&i.TargetType,
+			&i.TargetID,
+			&i.Outcome,
+			&i.ReasonCode,
+			&i.RequestID,
+			&i.Metadata,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

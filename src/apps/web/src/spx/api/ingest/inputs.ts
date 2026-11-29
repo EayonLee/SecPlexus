@@ -12,7 +12,7 @@ export function listInputPage(
     q?: string;
     protocol?: string;
     status?: string;
-    rule?: string;
+    parsing_rule_id?: string;
     name?: string;
     syslog_port?: number;
   },
@@ -24,10 +24,10 @@ export function listInputPage(
 export const getInput = (id: string, signal?: AbortSignal) =>
   request({ url: `/api/v1/ingest/inputs/${encodeURIComponent(id)}`, signal }, zInput);
 
-export const mappingInputCounts = (ids: string[], signal?: AbortSignal) =>
+export const parsingRuleInputCounts = (ids: string[], signal?: AbortSignal) =>
   request(
     {
-      url: "/api/v1/ingest/inputs/counts-by-rule",
+      url: "/api/v1/ingest/inputs/counts-by-parsing-rule",
       params: { id: ids },
       paramsSerializer: { indexes: null },
       signal,

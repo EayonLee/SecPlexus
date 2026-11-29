@@ -16,7 +16,7 @@ import (
 // 而它们是由管道补齐的，任何一处漏补都只会在消费方暴露。
 func TestEveryEventSatisfiesOcsfBaseContract(t *testing.T) {
 	line := pipeline.New(pipeline.Options{Workers: 1, BatchSize: 1, FlushInterval: 10 * time.Millisecond}, &nullPublisher{})
-	entry := input.Entry{ID: "conn-1", Protocol: input.ProtocolHTTP, Mapping: jsonRule(t)}
+	entry := input.Entry{ID: "conn-1", Protocol: input.ProtocolHTTP, ParsingRule: jsonRule(t)}
 
 	for _, payload := range []string{
 		`{"src":"10.0.0.7"}`,

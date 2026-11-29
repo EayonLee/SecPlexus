@@ -25,7 +25,7 @@ var (
 	ErrNotFound           = errors.New("not found")
 	ErrDuplicateName      = errors.New("name already exists")
 	ErrPortTaken          = errors.New("syslog port already in use")
-	ErrMappingInUse       = errors.New("a data input uses this parsing rule")
+	ErrParsingRuleInUse   = errors.New("a data input uses this parsing rule")
 	ErrInvalidCombination = errors.New("fields do not match the protocol")
 	ErrTransportImmutable = errors.New("protocol cannot be changed")
 )
@@ -144,17 +144,17 @@ func decodeInput(row sqlcgen.IngestInput) (Input, error) {
 
 // CreateInputParams 是创建接入点的入参。
 type CreateInputParams struct {
-	ExpectedRuleVersion int32
-	Vendor              string
-	Product             string
-	Name                string                  `json:"name"`
-	Protocol            string                  `json:"protocol"`
-	ParsingRuleID       *string                 `json:"parsing_rule_id"`
-	SyslogPort          *int32                  `json:"syslog_port"`
-	KafkaBrokers        []string                `json:"kafka_brokers"`
-	KafkaCredential     string                  `json:"kafka_credential"`
-	KafkaTopic          *string                 `json:"kafka_topic"`
-	KafkaStartPosition  enum.KafkaStartPosition `json:"kafka_start_position"`
+	ExpectedParsingRuleVersion int32
+	Vendor                     string
+	Product                    string
+	Name                       string                  `json:"name"`
+	Protocol                   string                  `json:"protocol"`
+	ParsingRuleID              *string                 `json:"parsing_rule_id"`
+	SyslogPort                 *int32                  `json:"syslog_port"`
+	KafkaBrokers               []string                `json:"kafka_brokers"`
+	KafkaCredential            string                  `json:"kafka_credential"`
+	KafkaTopic                 *string                 `json:"kafka_topic"`
+	KafkaStartPosition         enum.KafkaStartPosition `json:"kafka_start_position"`
 }
 
 // CreateInput 创建接入点；http 传输会同时生成令牌，明文只在本函数返回时出现一次。
@@ -186,7 +186,7 @@ func CreateInput(ctx context.Context, pool writer, params CreateInputParams) (In
 	}
 
 	queries := sqlcgen.New(pool)
-	if err := checkInputRuleVersion(ctx, queries, params.ParsingRuleID, params.ExpectedRuleVersion); err != nil {
+	if err := checkInputParsingRuleVersion(ctx, queries, params.ParsingRuleID, params.ExpectedParsingRuleVersion); err != nil {
 		return Input{}, "", err
 	}
 	row, err := queries.CreateInput(ctx, sqlcgen.CreateInputParams{
@@ -202,13 +202,13 @@ func CreateInput(ctx context.Context, pool writer, params CreateInputParams) (In
 //
 // Transport 不在入参里：改协议意味着换一条接入点，这是刻意留不出的能力。
 type UpdateInputParams struct {
-	ExpectedRuleVersion int32
-	Vendor              *string
-	Product             *string
-	Name                *string  `json:"name"`
-	ParsingRuleID       **string `json:"parsing_rule_id"`
-	Enabled             *bool    `json:"enabled"`
-	RotateToken         bool     `json:"rotate_token"`
+	ExpectedParsingRuleVersion int32
+	Vendor                     *string
+	Product                    *string
+	Name                       *string  `json:"name"`
+	ParsingRuleID              **string `json:"parsing_rule_id"`
+	Enabled                    *bool    `json:"enabled"`
+	RotateToken                bool     `json:"rotate_token"`
 }
 
 // UpdateInput 修改接入点；rotate_token 为真时换发新令牌并返回明文。
@@ -228,14 +228,24 @@ func UpdateInput(ctx context.Context, pool writer, id string, params UpdateInput
 	}
 
 	queries := sqlcgen.New(pool)
-	if err := checkInputRuleVersion(ctx, queries, deref(params.ParsingRuleID), params.ExpectedRuleVersion); err != nil {
+	if err := checkInputParsingRuleVersion(ctx, queries, deref(params.ParsingRuleID), params.ExpectedParsingRuleVersion); err != nil {
 		return Input{}, "", err
 	}
 	row, err := queries.UpdateInput(ctx, sqlcgen.UpdateInputParams{
 		ID: id, Name: params.Name, Vendor: params.Vendor, Product: params.Product,
-		Enabled: params.Enabled, ChangeMapping: params.ParsingRuleID != nil,
+		Enabled: params.Enabled, ChangeParsingRule: params.ParsingRuleID != nil,
 		ParsingRuleID: deref(params.ParsingRuleID), Digest: digest,
 	})
+	if errors.Is(err, pgx.ErrNoRows) && params.RotateToken {
+		exists, lookupErr := queries.InputExists(ctx, id)
+		if lookupErr != nil {
+			return Input{}, "", classify(lookupErr)
+		}
+		if !exists {
+			return Input{}, "", ErrNotFound
+		}
+		return Input{}, "", ErrInvalidCombination
+	}
 	if err != nil {
 		return Input{}, "", classify(err)
 	}
@@ -247,15 +257,15 @@ func UpdateInput(ctx context.Context, pool writer, id string, params UpdateInput
 	return updated, token, nil
 }
 
-// checkInputRuleVersion 将试算所用修订锁定到接入变更提交。
-func checkInputRuleVersion(ctx context.Context, queries *sqlcgen.Queries, id *string, expected int32) error {
+// checkInputParsingRuleVersion 将试算所用修订锁定到接入变更提交。
+func checkInputParsingRuleVersion(ctx context.Context, queries *sqlcgen.Queries, id *string, expected int32) error {
 	if expected == 0 {
 		return nil
 	}
 	if id == nil {
 		return ErrInvalidCombination
 	}
-	version, err := queries.LockInputRuleVersion(ctx, *id)
+	version, err := queries.LockInputParsingRuleVersion(ctx, *id)
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && version != expected) {
 		return ErrParsingRuleVersion
 	}
@@ -267,12 +277,12 @@ func checkInputRuleVersion(ctx context.Context, queries *sqlcgen.Queries, id *st
 
 // DeleteInput 物理删除接入点；运行期下一次刷新即释放端口。
 func DeleteInput(ctx context.Context, pool writer, id string) error {
-	tag, err := pool.Exec(ctx, `DELETE FROM ingest.inputs WHERE id = $1`, id)
+	rows, err := sqlcgen.New(pool).DeleteInput(ctx, id)
 	if err != nil {
 		return classify(err)
 	}
 
-	if tag.RowsAffected() == 0 {
+	if rows == 0 {
 		return ErrNotFound
 	}
 
@@ -309,7 +319,7 @@ func classify(err error) error {
 			return ErrDuplicateName
 		}
 	case "23503":
-		return ErrMappingInUse
+		return ErrParsingRuleInUse
 	case "23514":
 		return ErrInvalidCombination
 	}

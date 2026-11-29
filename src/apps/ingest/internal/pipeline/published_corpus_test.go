@@ -88,7 +88,7 @@ func TestPublishedContractCorpus(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				source.Mapping, err = normalizer.CompileDefinition(definition)
+				source.ParsingRule, err = normalizer.CompileDefinition(definition)
 				if err != nil {
 					t.Fatalf("class %d could not compile: %v", class.UID, err)
 				}

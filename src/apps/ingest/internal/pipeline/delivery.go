@@ -29,7 +29,7 @@ func PublishPending(ctx context.Context, publisher Publisher, events []Event) ([
 			continue
 		}
 		if event.observer != nil {
-			event.observer.Confirm(event.SourceID, time.Now())
+			event.observer.Confirm(event.InputID, time.Now())
 		}
 		if event.confirmed != nil {
 			close(event.confirmed)

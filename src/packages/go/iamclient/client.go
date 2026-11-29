@@ -31,7 +31,7 @@ type Error struct {
 
 // Error 返回不包含凭据的授权失败说明。
 func (e *Error) Error() string {
-	if errors.Is(e.Cause, ErrCatalogDrift) {
+	if errors.Is(e.Cause, ErrServicePermissions) {
 		return e.Cause.Error()
 	}
 	return "IAM request failed: " + e.Reason

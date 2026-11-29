@@ -39,7 +39,7 @@ func resolveEncoding(name string) (encoding.Encoding, error) {
 
 	decoded, ok := encodings[normalized]
 	if !ok {
-		return nil, fmt.Errorf("%w: %w", ErrInvalidRule, &validation.Issue{Field: "encoding", Code: "unsupported_encoding"})
+		return nil, fmt.Errorf("%w: %w", ErrInvalidParsingRule, &validation.Issue{Field: "encoding", Code: "unsupported_encoding"})
 	}
 
 	return decoded, nil

@@ -4,12 +4,10 @@
 package model
 
 import (
-	"encoding/json"
 	"time"
 
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/enum"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/observation"
-	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/validation"
 )
 
 // Input 是管理面返回的数据接入点。
@@ -51,17 +49,17 @@ type InputStats struct {
 
 // CreateInputRequest 是创建接入点的请求体。
 type CreateInputRequest struct {
-	ExpectedRuleVersion int32                   `json:"expected_rule_version" binding:"required_with=ParsingRuleID,omitempty,gt=0"`
-	Vendor              string                  `json:"vendor" binding:"omitempty,max=120,excludes=\x00"`
-	Product             string                  `json:"product" binding:"omitempty,max=120,excludes=\x00"`
-	Name                string                  `json:"name" binding:"required,min=1,max=100,excludes=\x00"`
-	Protocol            string                  `json:"protocol" binding:"required,oneof=http syslog kafka"`
-	ParsingRuleID       *string                 `json:"parsing_rule_id" binding:"omitempty,uuid"`
-	SyslogPort          *int32                  `json:"syslog_port"`
-	KafkaBrokers        []string                `json:"kafka_brokers" binding:"omitempty,max=16,dive,excludes=\x00"`
-	KafkaCredential     string                  `json:"kafka_credential" binding:"omitempty,max=64,excludes=\x00"`
-	KafkaTopic          *string                 `json:"kafka_topic" binding:"omitempty,excludes=\x00"`
-	KafkaStartPosition  enum.KafkaStartPosition `json:"kafka_start_position" binding:"omitempty,oneof=earliest since_created"`
+	ExpectedParsingRuleVersion int32                   `json:"expected_parsing_rule_version" binding:"required_with=ParsingRuleID,omitempty,gt=0"`
+	Vendor                     string                  `json:"vendor" binding:"omitempty,max=120,excludes=\x00"`
+	Product                    string                  `json:"product" binding:"omitempty,max=120,excludes=\x00"`
+	Name                       string                  `json:"name" binding:"required,min=1,max=100,excludes=\x00"`
+	Protocol                   string                  `json:"protocol" binding:"required,oneof=http syslog kafka"`
+	ParsingRuleID              *string                 `json:"parsing_rule_id" binding:"omitempty,uuid"`
+	SyslogPort                 *int32                  `json:"syslog_port"`
+	KafkaBrokers               []string                `json:"kafka_brokers" binding:"omitempty,max=16,dive,excludes=\x00"`
+	KafkaCredential            string                  `json:"kafka_credential" binding:"omitempty,max=64,excludes=\x00"`
+	KafkaTopic                 *string                 `json:"kafka_topic" binding:"omitempty,excludes=\x00"`
+	KafkaStartPosition         enum.KafkaStartPosition `json:"kafka_start_position" binding:"omitempty,oneof=earliest since_created"`
 }
 
 // CreateInputResponse 创建成功后返回一次明文令牌。
@@ -74,52 +72,18 @@ type CreateInputResponse struct {
 // UpdateInputRequest 是修改接入点的请求体。
 // 没有 protocol：改协议意味着换一条接入点。
 type UpdateInputRequest struct {
-	ExpectedRuleVersion int32   `json:"expected_rule_version" binding:"required_with=ParsingRuleID,omitempty,gt=0"`
-	Vendor              *string `json:"vendor" binding:"omitempty,max=120,excludes=\x00"`
-	Product             *string `json:"product" binding:"omitempty,max=120,excludes=\x00"`
-	Name                *string `json:"name" binding:"omitempty,min=1,max=100,excludes=\x00"`
-	ParsingRuleID       *string `json:"parsing_rule_id" binding:"omitempty,uuid"`
-	UnbindRule          bool    `json:"unbind_rule"`
-	Enabled             *bool   `json:"enabled"`
-	RotateToken         bool    `json:"rotate_token"`
+	ExpectedParsingRuleVersion *int32  `json:"expected_parsing_rule_version" binding:"required_with=ParsingRuleID,omitempty,gt=0"`
+	Vendor                     *string `json:"vendor" binding:"omitempty,max=120,excludes=\x00"`
+	Product                    *string `json:"product" binding:"omitempty,max=120,excludes=\x00"`
+	Name                       *string `json:"name" binding:"omitempty,min=1,max=100,excludes=\x00"`
+	ParsingRuleID              *string `json:"parsing_rule_id" binding:"omitempty,uuid"`
+	UnbindParsingRule          bool    `json:"unbind_parsing_rule"`
+	Enabled                    *bool   `json:"enabled"`
+	RotateToken                bool    `json:"rotate_token"`
 }
 
-// Mapping 是管理面返回的解析规则。
-type Mapping struct {
-	Verification *validation.RuleVerification `json:"verification,omitempty"`
-	ClassUIDs    []int32                      `json:"class_uids,omitempty"`
-	Description  string                       `json:"description,omitempty"`
-	ParseType    string                       `json:"parse_type,omitempty"`
-	Vendor       string                       `json:"vendor"`
-	Product      string                       `json:"product"`
-	ID           string                       `json:"id"`
-	Name         string                       `json:"name"`
-	Definition   json.RawMessage              `json:"definition,omitempty"`
-	Version      int                          `json:"version"`
-	Builtin      bool                         `json:"builtin"`
-	CreatedAt    time.Time                    `json:"created_at"`
-	UpdatedAt    time.Time                    `json:"updated_at"`
-}
-
-// MappingRequest 是创建或修改规则的请求体。
-type MappingRequest struct {
-	ExpectedVersion int32           `json:"expected_version" binding:"omitempty,gt=0"`
-	Vendor          string          `json:"vendor"`
-	Product         string          `json:"product"`
-	Name            string          `json:"name"`
-	Definition      json.RawMessage `json:"definition" binding:"required"`
-	Samples         []string        `json:"samples"`
-}
-
-// MappingRevision 是发布历史的只读投影。列表省略定义。
-type MappingRevision struct {
-	ParsingRuleID string                       `json:"parsing_rule_id"`
-	Version       int32                        `json:"version"`
-	Name          string                       `json:"name"`
-	Vendor        string                       `json:"vendor"`
-	Product       string                       `json:"product"`
-	AuthorID      *string                      `json:"author_id,omitempty"`
-	RecordedAt    time.Time                    `json:"recorded_at"`
-	Verification  *validation.RuleVerification `json:"verification,omitempty"`
-	Definition    json.RawMessage              `json:"definition,omitempty"`
+// HasChanges 判断 PATCH 是否包含至少一个实际的更新指令。
+func (r UpdateInputRequest) HasChanges() bool {
+	return r.Name != nil || r.Product != nil || r.Vendor != nil || r.Enabled != nil ||
+		r.ParsingRuleID != nil || r.UnbindParsingRule || r.RotateToken
 }

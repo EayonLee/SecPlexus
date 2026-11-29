@@ -61,7 +61,7 @@ func TestConsumerReadsBacklogFromEarliest(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	entry := input.Entry{ID: uniqueGroup(t, seed), Mapping: rule, Protocol: input.ProtocolKafka, Kafka: input.KafkaBinding{Brokers: seed, Topic: topic}}
+	entry := input.Entry{ID: uniqueGroup(t, seed), ParsingRule: rule, Protocol: input.ProtocolKafka, Kafka: input.KafkaBinding{Brokers: seed, Topic: topic}}
 
 	registry := input.NewMemory()
 	registry.Replace([]input.Entry{entry})

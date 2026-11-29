@@ -53,6 +53,17 @@ func Serve(ctx context.Context, cfg config.Config) (outcome error) {
 	startup, cancelStartup := context.WithTimeout(ctx, 15*time.Second)
 	defer cancelStartup()
 
+	iam, err := iamclient.New(cfg.IAM.BaseURL, cfg.IAM.Token)
+	if err != nil {
+		return err
+	}
+	defer iam.Close()
+
+	verifyPermissions := startupPermissionCheck(iam)
+	if err = verifyPermissions(startup); errors.Is(err, iamclient.ErrServicePermissions) {
+		return err
+	}
+
 	// 先建发布器：它连通性失败必须在启动期暴露，好过第一条事件才发现丢数据。
 	producer, err := publish.NewKafka(startup, publish.Options{
 		Brokers:    cfg.Kafka.Brokers,
@@ -147,7 +158,7 @@ func Serve(ctx context.Context, cfg config.Config) (outcome error) {
 			return input.ChannelActivation{}
 		}
 	}
-	refresher := newSourceRefresher(pool, registry, observations, channelActivation, repository.ReloadInterval)
+	refresher := newInputRefresher(pool, registry, observations, channelActivation, repository.ReloadInterval)
 
 	if err = refresher.Load(startup); err != nil {
 		return err
@@ -161,7 +172,7 @@ func Serve(ctx context.Context, cfg config.Config) (outcome error) {
 	var redisState logging.DependencyState
 	server := &handler.Server{
 		Stats:                line.Stats,
-		SourceSnapshotAge:    refresher.SnapshotAge,
+		InputSnapshotAge:     refresher.SnapshotAge,
 		KafkaOffsetsRejected: kafkaConsumer.OffsetsRejected,
 		Ready: func(ctx context.Context) error {
 			err := client.Ping(ctx).Err()
@@ -172,31 +183,11 @@ func Serve(ctx context.Context, cfg config.Config) (outcome error) {
 
 			// 首次加载后以快照租期判断就绪。没有启用接入的空快照也有效。
 			if !registry.Loaded() {
-				return errors.New("source registry is not loaded")
+				return errors.New("input registry is not loaded")
 			}
 
-			return nil
+			return verifyPermissions(ctx)
 		},
-	}
-
-	// 管理面的鉴权与审计都由 iamclient 完成，业务代码不含权限判断。
-	iam, err := iamclient.New(cfg.IAM.BaseURL, cfg.IAM.Token)
-	if err != nil {
-		return err
-	}
-
-	defer iam.Close()
-
-	// 启动期校验动作键还在 IAM 目录里：缺失时管理请求会在运行期静默 403。
-	if err = iam.ValidateActions(startup, ingestActions...); err != nil {
-		// 目录漂移是配置错误，必须停在启动期；IAM 暂时不可达则先启动，
-		// 请求会因为拿不到授权结论返回 503，依赖恢复后自动可用。
-		if errors.Is(err, iamclient.ErrCatalogDrift) {
-			return err
-		}
-
-		logging.From(context.Background()).Warn("Could not verify the permission catalog at startup",
-			"event", "iam.catalog_unverified", "error", logging.Error(err))
 	}
 
 	adminStore := repository.NewAdminStore(pool)
@@ -205,6 +196,7 @@ func Serve(ctx context.Context, cfg config.Config) (outcome error) {
 	auditDone := make(chan struct{})
 	go func() {
 		defer close(auditDone)
+		delivery := auditDelivery{store: adminStore, iam: iam}
 		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()
 		for {
@@ -212,12 +204,7 @@ func Serve(ctx context.Context, cfg config.Config) (outcome error) {
 			case <-auditCtx.Done():
 				return
 			case <-ticker.C:
-				delivery, cancel := context.WithTimeout(auditCtx, 5*time.Second)
-				deliverErr := adminStore.DeliverAudit(delivery, iam.RecordAudit)
-				cancel()
-				if deliverErr != nil && auditCtx.Err() == nil {
-					logging.From(auditCtx).Error("Could not deliver pending audit", "event", "audit.delivery_failed", "error", logging.Error(deliverErr))
-				}
+				delivery.runBatch(auditCtx)
 			}
 		}
 	}()
@@ -236,10 +223,11 @@ func Serve(ctx context.Context, cfg config.Config) (outcome error) {
 	}
 	defer reader.Close()
 	routes := router.Deps{
-		EventRead:   handler.ReadEvent(reader),
-		Push:        handler.DevicePush(push),
-		EventSchema: &handler.EventSchema{Catalog: catalog},
-		Admin: &handler.Admin{Store: adminStore, Observations: observations, KafkaCredentialAllowed: func(name string, brokers []string) bool {
+		EventRead:    handler.ReadEvent(reader),
+		Push:         handler.DevicePush(push),
+		EventSchema:  &handler.EventSchema{Catalog: catalog},
+		ParsingRules: &handler.ParsingRules{Store: adminStore},
+		Inputs: &handler.Inputs{Store: adminStore, Observations: observations, KafkaCredentialAllowed: func(name string, brokers []string) bool {
 			profile, exists := cfg.Input.Kafka.Credentials[name]
 			return exists && profile.Allows(brokers)
 		}},
@@ -345,9 +333,35 @@ func maxBodyBytes(value int64) int64 {
 
 // ingestActions 是 Ingest 依赖的权限键：新增路由时必须同步加入。
 var ingestActions = []string{
+	iamclient.PermissionIAMAuditWrite,
 	iamclient.PermissionIngestEventsRead,
 	iamclient.PermissionIngestInputRead,
 	iamclient.PermissionIngestInputWrite,
 	iamclient.PermissionIngestParsingRuleRead,
 	iamclient.PermissionIngestParsingRuleWrite,
+}
+
+// startupPermissionCheck 在 IAM 暂不可用时允许启动，由就绪探针继续核验。
+// 本次启动验证成功后，设备接入的就绪检查不再依赖 IAM 在线。
+func startupPermissionCheck(client *iamclient.Client) func(context.Context) error {
+	var verified atomic.Bool
+	var state logging.DependencyState
+	return func(ctx context.Context) error {
+		if verified.Load() {
+			return nil
+		}
+		checkCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		err := client.ValidateActions(checkCtx, ingestActions...)
+		if err == nil {
+			verified.Store(true)
+		}
+		reason := "catalog_check_failed"
+		var failure *iamclient.Error
+		if errors.As(err, &failure) {
+			reason = failure.Reason
+		}
+		state.Observe(ctx, "iam_permission_catalog", reason, err)
+		return err
+	}
 }

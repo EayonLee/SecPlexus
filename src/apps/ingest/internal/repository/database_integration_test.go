@@ -9,8 +9,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3"
+	"github.com/pressly/goose/v3/database"
+
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/repository"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/testutil"
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/migrations/postgresql"
+	"github.com/EayonLee/SecPlexus/src/packages/go/iamclient"
 )
 
 func TestFirstSchemaIsEmptyAndMigrationPreservesCurrentData(t *testing.T) {
@@ -24,8 +30,8 @@ func TestFirstSchemaIsEmptyAndMigrationPreservesCurrentData(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT count(*) FROM ingest.parsing_rules").Scan(&rules); err != nil || rules != 0 {
 		t.Fatalf("fresh schema unexpectedly contains rules: %d, %v", rules, err)
 	}
-	if err := pool.QueryRow(ctx, "SELECT max(version_id) FROM ingest.goose_db_version WHERE is_applied").Scan(&version); err != nil || version != 1 {
-		t.Fatalf("expected first schema version: %d, %v", version, err)
+	if err := pool.QueryRow(ctx, "SELECT max(version_id) FROM ingest.goose_db_version WHERE is_applied").Scan(&version); err != nil || version != 2 {
+		t.Fatalf("expected current schema version: %d, %v", version, err)
 	}
 	created, _, err := repository.CreateInput(ctx, pool, repository.CreateInputParams{Name: "new-input", Protocol: "http", Vendor: "Example", Product: "Edge"})
 	if err != nil {
@@ -75,7 +81,7 @@ func TestMigrationRejectsNewerLedgerAndPreservesSchema(t *testing.T) {
 	if err := repository.Migrate(ctx, dsn); err == nil {
 		t.Fatal("migration accepted newer schema")
 	}
-	for _, field := range []string{`"event":"migration.failed"`, `"database_version":15`, `"source_version":1`} {
+	for _, field := range []string{`"event":"migration.failed"`, `"database_version":15`, `"source_version":2`} {
 		if !strings.Contains(out.String(), field) {
 			t.Errorf("missing diagnostic field %s", field)
 		}
@@ -92,5 +98,45 @@ func TestMigrationRejectsNewerLedgerAndPreservesSchema(t *testing.T) {
 	var version int
 	if err := pool.QueryRow(ctx, "SELECT max(version_id) FROM ingest_before_baseline.goose_db_version WHERE is_applied").Scan(&version); err != nil || version != 15 {
 		t.Fatalf("previous ledger changed: %d, %v", version, err)
+	}
+}
+
+func TestQueuedParsingRuleAuditSurvivesUpgrade(t *testing.T) {
+	ctx := context.Background()
+	pool := testutil.UnmigratedPool(t)
+	db := stdlib.OpenDBFromPool(pool)
+	defer func() { _ = db.Close() }()
+	if _, err := db.ExecContext(ctx, "CREATE SCHEMA ingest"); err != nil {
+		t.Fatal(err)
+	}
+	ledger, err := database.NewStore(database.DialectPostgres, "ingest.goose_db_version")
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider, err := goose.NewProvider("", db, postgresql.Files, goose.WithStore(ledger), goose.WithDisableGlobalRegistry(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	const eventID = "85f1454f-8a5c-495d-986d-1bf4702ac843"
+	if _, err := db.ExecContext(ctx, `INSERT INTO ingest.audit_outbox (id, event)
+		VALUES ($1, jsonb_build_object('event_id', $1::uuid, 'target_type', 'mapping', 'request_id', 'upgrade'))`, eventID); err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.Migrate(ctx, pool.Config().ConnConfig.ConnString()); err != nil {
+		t.Fatal(err)
+	}
+	var delivered bool
+	err = repository.NewAdminStore(pool).DeliverAudit(ctx, func(_ context.Context, event iamclient.AuditEvent) error {
+		delivered = true
+		if event.EventID != eventID || event.RequestID != "upgrade" || event.TargetType != "parsing_rule" {
+			t.Fatalf("unexpected audit fact: %+v", event)
+		}
+		return nil
+	})
+	if err != nil || !delivered {
+		t.Fatalf("audit delivery after upgrade: delivered=%v err=%v", delivered, err)
 	}
 }

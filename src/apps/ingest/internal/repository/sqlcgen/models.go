@@ -76,7 +76,7 @@ type IngestKafkaPartitionHead struct {
 
 // 解析规则：从日志提取源字段并映射至 OCSF 标准字段
 type IngestParsingRule struct {
-	// 映射标识
+	// 解析规则标识
 	ID string
 	// 解析规则名称；全局唯一，数据接入按规则 ID 绑定
 	Name string

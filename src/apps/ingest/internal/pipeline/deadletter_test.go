@@ -13,7 +13,7 @@ import (
 // 流水线负责识别失败，发布器负责选择目标 topic。
 func TestFailedEventIsMarkedWithDefaultPipelineOptions(t *testing.T) {
 	line, publisher := start(t, pipeline.Options{Workers: 1, BatchSize: 1, FlushInterval: 20 * time.Millisecond})
-	snapshot := input.Entry{ID: "c1", Protocol: input.ProtocolHTTP, Mapping: jsonRule(t)}
+	snapshot := input.Entry{ID: "c1", Protocol: input.ProtocolHTTP, ParsingRule: jsonRule(t)}
 
 	if err := line.Submit(context.Background(), snapshot, []byte(`not json`), time.Now(), pipeline.Meta{}); err != nil {
 		t.Fatal(err)
@@ -31,7 +31,7 @@ func TestSuccessfulEventRemainsOK(t *testing.T) {
 	line, publisher := start(t, pipeline.Options{
 		Workers: 1, BatchSize: 1, FlushInterval: 20 * time.Millisecond,
 	})
-	snapshot := input.Entry{ID: "c1", Protocol: input.ProtocolHTTP, Mapping: jsonRule(t)}
+	snapshot := input.Entry{ID: "c1", Protocol: input.ProtocolHTTP, ParsingRule: jsonRule(t)}
 
 	if err := line.Submit(context.Background(), snapshot, []byte(`{"src":"10.0.0.1"}`), time.Now(), pipeline.Meta{}); err != nil {
 		t.Fatal(err)
@@ -45,7 +45,7 @@ func TestSuccessfulEventRemainsOK(t *testing.T) {
 
 func TestFailureBodyOmitsDevicePayload(t *testing.T) {
 	line, _ := start(t, pipeline.Options{})
-	source := input.Entry{ID: "c1", Protocol: input.ProtocolHTTP, Mapping: jsonRule(t)}
+	source := input.Entry{ID: "c1", Protocol: input.ProtocolHTTP, ParsingRule: jsonRule(t)}
 	event := line.Parse(source, []byte("private-device-marker"), time.Now(), "")
 	if event.Outcome.Status != pipeline.StatusError || bytes.Contains(event.Body, []byte("private-device-marker")) {
 		t.Fatalf("invalid diagnostic envelope: %s", event.Body)

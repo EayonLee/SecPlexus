@@ -25,7 +25,7 @@ func TestMixedSourceArchivesEachAcceptedRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	line := pipeline.New(pipeline.Options{}, &nullPublisher{})
-	source := input.Entry{ID: "source", Protocol: input.ProtocolHTTP, Mapping: rule}
+	source := input.Entry{ID: "source", Protocol: input.ProtocolHTTP, ParsingRule: rule}
 	for _, tc := range []struct {
 		name, fields, status string
 		class                int
@@ -80,11 +80,11 @@ func BenchmarkMixedCEFEvent(b *testing.B) {
 	received := time.Unix(1700000000, 0)
 	for _, mode := range []struct {
 		name string
-		rule *normalizer.Compiled
+		rule *normalizer.CompiledParsingRule
 	}{{"mixed_rule", mixed}} {
 		b.Run(mode.name, func(b *testing.B) {
 			line := pipeline.New(pipeline.Options{}, &nullPublisher{})
-			source := input.Entry{ID: "benchmark", Protocol: input.ProtocolHTTP, Mapping: mode.rule}
+			source := input.Entry{ID: "benchmark", Protocol: input.ProtocolHTTP, ParsingRule: mode.rule}
 			b.ReportAllocs()
 			for i := 0; b.Loop(); i++ {
 				line.Parse(source, logs[i%len(logs)], received, "a0b10219-0654-464a-8981-d3a656162b5b")

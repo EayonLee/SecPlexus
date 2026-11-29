@@ -12,6 +12,6 @@ func registerUsers(routes gin.IRouter, server *handler.Server) {
 	routes.GET("/:id", server.GetUser)
 	routes.PATCH("/:id", server.UpdateUser)
 	routes.DELETE("/:id", server.DeleteUser)
-	routes.PUT("/:id/roles", server.SetUserRoles)
+	routes.PUT("/:id/roles", server.ReplaceUserRoles)
 	routes.POST("/:id/reset-password", server.ResetUserPassword)
 }

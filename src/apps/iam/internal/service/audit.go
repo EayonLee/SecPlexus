@@ -11,7 +11,7 @@ import (
 
 // RecordServiceAudit 将平台服务上报的事实按系统身份登记。
 func (s *Service) RecordServiceAudit(ctx context.Context, event ServiceAuditInput) error {
-	if event.Action == "" || event.TargetType == "" || event.RequestID == "" ||
+	if event.Action == "" || !enum.TargetType(event.TargetType).Valid() || event.RequestID == "" ||
 		(event.Outcome != string(enum.AuditOutcomeSuccess) &&
 			event.Outcome != string(enum.AuditOutcomeDenied) &&
 			event.Outcome != string(enum.AuditOutcomeFailure)) {
@@ -38,15 +38,19 @@ func (s *Service) RecordServiceAudit(ctx context.Context, event ServiceAuditInpu
 	}
 
 	if event.TargetID != "" {
-		if parsed, err := uuid.Parse(event.TargetID); err == nil {
-			audit.TargetID = &parsed
+		parsed, err := uuid.Parse(event.TargetID)
+		if err != nil || parsed == uuid.Nil {
+			return repository.ErrInvalid
 		}
+		audit.TargetID = &parsed
 	}
 
 	if event.DecisionID != "" {
-		if parsed, err := uuid.Parse(event.DecisionID); err == nil {
-			audit.DecisionID = &parsed
+		parsed, err := uuid.Parse(event.DecisionID)
+		if err != nil || parsed == uuid.Nil {
+			return repository.ErrInvalid
 		}
+		audit.DecisionID = &parsed
 	}
 
 	return s.Store.RecordAudit(ctx, audit)

@@ -50,7 +50,7 @@ func (s *Handler) GetUser(c *gin.Context) {
 	id := c.Param("id")
 	w := c.Writer
 	r := c.Request
-	user, err := s.Service.User(r.Context(), id)
+	user, err := s.Service.GetUser(r.Context(), id)
 	if err != nil {
 		httpx.Reject(c, err)
 		return
@@ -133,8 +133,8 @@ func (s *Handler) DeleteUser(c *gin.Context) {
 	result.NoContent(w)
 }
 
-// SetUserRoles 全量替换用户角色，权限和委派上限由用例校验。
-func (s *Handler) SetUserRoles(c *gin.Context) {
+// ReplaceUserRoles 全量替换用户角色，权限和委派上限由用例校验。
+func (s *Handler) ReplaceUserRoles(c *gin.Context) {
 	id := c.Param("id")
 	w := c.Writer
 	r := c.Request

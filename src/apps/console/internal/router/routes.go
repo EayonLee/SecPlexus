@@ -21,7 +21,7 @@ func Register(engine gin.IRouter, server *handler.Server, guard *iamclient.Clien
 		return
 	}
 
-	group := engine.Group("/api/v1/console", middleware.Guard(guard, iamclient.PermissionConsoleContextRead, "session"))
+	group := engine.Group("/api/v1/console", middleware.Guard(guard, iamclient.PermissionConsoleContextRead, "session", ""))
 	group.GET("/context", server.Context)
 }
 

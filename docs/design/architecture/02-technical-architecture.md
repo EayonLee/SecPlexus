@@ -15,7 +15,7 @@
 
 | # | 服务 | 类型 | 语言 | 职责 | 为什么拆 |
 |---|---|---|---|---|---|
-| 1 | `ingest` | 自研 | Go（Gin） | 一切外部数据的唯一入口：Syslog、HTTP、Kafka 接入，按解析映射生成 OCSF 并发布 Kafka | 改动最频繁（每接一家厂商就改），独立扩容；接入点和映射存 PostgreSQL，事件走 Kafka |
+| 1 | `ingest` | 自研 | Go（Gin） | 一切外部数据的唯一入口：Syslog、HTTP、Kafka 接入，按解析规则生成 OCSF 并发布 Kafka | 改动最频繁（每接一家厂商就改），独立扩容；数据接入配置和解析规则存 PostgreSQL，事件走 Kafka |
 | 2 | `correlator` | 自研 | Python | D1 去重 → D2 窗口折叠 → D3 跨源关联 → 告警 + 事件视图（攻击链） | 吞吐瓶颈，纯 CPU，按实体标识分区保序扩容 |
 | 3 | `agent-runtime` | 自研 | Python（内嵌 NeMo Guardrails 库） | AI 推理业务逻辑：研判 Agent（图编排骨架）、NL→查询、**guardrail 检测 API**（ai-policy 的模型类检测调这里）。**模型调用本身经 `llm-gateway`** | **LLM 有 1/4 概率超时/无结果**【官方文档·腾讯实测】，必须和管线故障隔离——部署时独立容器 |
 | 4 | `soar` | 自研 | Python | **通用 workflow/playbook 引擎宿主**（orchestrator 库）、预案库、审批状态机（持久化暂停）、高危动作执行、按上游原生 ID 回写；通知（邮件/IM/工单）是 governed action | 安全边界：Agent 提议 / SOAR 执行的权限分界 |

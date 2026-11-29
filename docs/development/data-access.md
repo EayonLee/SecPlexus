@@ -49,3 +49,8 @@
 ## 换库预案（PostgreSQL 之外）
 
 当前支持 PostgreSQL。评估其他数据库时，应从模块迁移和 `queries/*.sql` 盘点实际使用的方言特性，重点复验时区与区间、JSON、分页、锁、事务内授权和审计约束。移植完成需通过相同的迁移、并发和恢复测试。
+
+## 两条业务写入路径
+
+- 接入绑定解析规则经过 Ingest 的 `router/inputs.go`、`handler/inputs.go` 和 `repository/inputs.go`。事务在 `queries/inputs.sql` 锁定预期规则版本，更新接入并写审计 outbox。对应 HTTP 更新失败不增加接入修订。
+- IAM 用户的角色全量替换经过 `router/users.go`、`handler/management/users.go` 和 `service.ReplaceUserRoles`。用例在同一事务中核验授权、替换关系并写审计。查询和约束属于 IAM。

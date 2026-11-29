@@ -27,7 +27,7 @@ func (s *Handler) ListRoles(c *gin.Context) {
 		builtin = &value
 	}
 
-	page, err := s.Service.Roles(r.Context(), params.Limit, params.Offset, params.Q, builtin)
+	page, err := s.Service.ListRoles(r.Context(), params.Limit, params.Offset, params.Q, builtin)
 	if err != nil {
 		httpx.Reject(c, err)
 		return
@@ -74,7 +74,7 @@ func (s *Handler) GetRole(c *gin.Context) {
 	id := c.Param("id")
 	w := c.Writer
 	r := c.Request
-	role, err := s.Service.Role(r.Context(), id)
+	role, err := s.Service.GetRole(r.Context(), id)
 	if err != nil {
 		httpx.Reject(c, err)
 		return

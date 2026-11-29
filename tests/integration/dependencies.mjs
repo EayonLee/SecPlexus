@@ -37,7 +37,12 @@ export function integrationEnvironment({ useDocker, withClickHouse }, local, env
   delete env.SPX_TEST_CLICKHOUSE_URL;
   delete env.SPX_TEST_CLICKHOUSE_BACKUPS;
   delete env.SPX_TEST_REQUIRE_CLICKHOUSE;
+  delete env.SPX_TEST_ISOLATED_REDIS_URL;
   if (!useDocker) {
+    local ??= localSettings();
+    const key = 'SPX_TEST_ISOLATED_REDIS_URL';
+    const isolatedRedis = environment[key] ?? local[key];
+    if (isolatedRedis?.trim()) env[key] = isolatedRedis;
     delete env.SPX_TEST_POSTGRESQL_CONTAINER;
     Object.assign(env, testDependencies({ withClickHouse }, local, environment));
   }
