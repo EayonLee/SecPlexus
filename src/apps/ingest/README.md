@@ -178,7 +178,8 @@ input:
 | 现象 | 从这里核对 |
 | --- | --- |
 | 请求未确认或返回 `503` | 查看数据接入状态、Kafka 确认时延、`spx_ingest_queue_depth`、`spx_ingest_publish_retry_total` 和 `spx_ingest_dropped_total`。 |
-| 样本通过，实际解析失败 | 核对协议、编码、规则绑定与修订。用 `metadata.spx["parse.error"]`、`metadata.spx["parse.issues"]` 定位。配置刷新失败时数据面继续使用最近一次成功快照。 |
+| 样本通过，实际解析失败 | 核对协议、编码、规则绑定与修订。用 `metadata.spx["parse.error"]`、`metadata.spx["parse.issues"]` 定位。 |
+| 接入配置刷新失败 | 查 `dependency=input_configuration` 的 `dependency.unready` 日志。若 `reason` 为 `load_inputs`（加载配置）或 `participate`（登记实例），已有快照只在原有的 15 秒租期内有效，到期即停止受理。若为 `acknowledge`（确认激活状态），该实例立即清空快照，直到后续刷新成功才恢复受理。[刷新器](internal/input/refresh/refresher.go) |
 | Kafka 有数据，ClickHouse 查不到 | 核对消费位移、写入失败主题、实库结构与写入权限，用事件 ID 和时间窗回查。 |
 | 配置已更新，审计暂缺 | 按 `dependency=audit_delivery`（IAM 确认）或 `audit_outbox.list`、`audit_outbox.reject`、`audit_outbox.delete`（队列读写）检查 `dependency.unready` 与 `dependency.recovered`、IAM 服务权限和 `ingest.audit_outbox`。 |
 
@@ -188,7 +189,7 @@ input:
 
 设备推送未获完整确认时，先用请求号查 `ingest.receive_rejected` 或 `ingest.delivery_unconfirmed`。后者分别记录入队数、已确认数和可向设备报告的连续确认数。用接入 ID、规则修订和时间段查 `parse.degraded` 及每分钟的异常摘要。追查入库时转到 `store-events` 进程，按主题、分区和位移核对 `ingest.events.batch_failed`。例如 `phase=commit_offsets` 且 `stored_confirmed>0` 表示写入已获确认，这批数据可能重放。
 
-监控 `spx_ingest_input_snapshot_age_seconds` 检查配置刷新，若刷新持续失败，[15 秒的快照租期](internal/input/refresh/refresher.go)届满后，旧配置停止受理。`spx_ingest_kafka_offsets_rejected_total` 增长时，从 `kafka.partition.offset_unavailable` 日志定位数据接入和分区，再核对消费组提交位移、主题 UUID 和保留范围。`spx_ingest_audit_outbox_available` 为 0 时检查数据库连接，为 1 时可按最老等待时长和积压定位投递故障。指标按 [Prometheus 文本格式](https://prometheus.io/docs/instrumenting/exposition_formats/#text-based-format) 输出。
+`spx_ingest_input_snapshot_age_seconds` 表示距上次成功确认快照的秒数，首次确认前为 0。`spx_ingest_kafka_offsets_rejected_total` 增长时，从 `kafka.partition.offset_unavailable` 日志定位数据接入和分区，再核对消费组提交位移、主题 UUID 和保留范围。`spx_ingest_audit_outbox_available` 为 0 时检查数据库连接，为 1 时可按最老等待时长和积压定位投递故障。指标按 [Prometheus 文本格式](https://prometheus.io/docs/instrumenting/exposition_formats/#text-based-format) 输出。
 
 创建 Kafka 数据接入时填写 `kafka_start_position`。`earliest` 读取最早可用消息，`since_created` 按 Kafka 记录时间从接入创建时刻开始。两种选项都沿用已有提交位移，位移超出保留范围时暂停对应分区。按创建时间开始时，重启仍使用原时间下界。[franz-go 消费位移](https://pkg.go.dev/github.com/twmb/franz-go@v1.22.3/pkg/kgo#ConsumeStartOffset)
 
@@ -211,7 +212,7 @@ make test-e2e ARGS="ingest.spec.ts"
 
 ### 运行状态与位移
 
-接入配置每 5 秒刷新，读取失败时上一份快照最多可继续受理 15 秒。配置或规则错误只隔离对应来源。实例在 Redis 登记租期并确认实际采用的接入配置、凭据代次及规则修订。管理面只有在仍可受理的节点均确认并有监听或消费入口可用时才显示已生效。Kafka 批次发布前，按来源、主题 UUID 及分区登记已准备的位移和规则边界。已发布但确认不明的记录重试时沿用原配置。Broker 位移缺失或超出可用范围时暂停分区。归一化事件保留独立的来源记录 ID 与事件 ID。
+接入配置每 5 秒刷新。刷新故障的处理方式见[维护与定位](#维护与定位)。配置或规则错误只隔离对应来源。实例在 Redis 登记租期并确认实际采用的接入配置、凭据代次及规则修订。管理面只有在仍可受理的节点均确认并有监听或消费入口可用时才显示已生效。Kafka 批次发布前，按来源、主题 UUID 及分区登记已准备的位移和规则边界。已发布但确认不明的记录重试时沿用原配置。Broker 位移缺失或超出可用范围时暂停分区。归一化事件保留独立的来源记录 ID 与事件 ID。
 
 接入详情从 Redis 读取最近五个分钟桶。接收与 Kafka 确认分开统计，进程纪元内按累积值合并。仍可受理的实例均有近期上报时，统计可用。历史确认时间过期且无法确定来源是否曾收到日志时，显示暂不可确认。事件表结构校验按已部署 DDL 核对。`ingest check-kafka --store` 检查写入消费组权限，`ingest check-event-store` 检查事件表及写入账号权限。[Kafka ACL](https://kafka.apache.org/42/security/authorization-and-acls/) · [ClickHouse CHECK GRANT](https://clickhouse.com/docs/reference/statements/check-grant)
 
