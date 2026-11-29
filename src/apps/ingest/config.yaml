@@ -22,50 +22,52 @@ iam:
   token: "${SPX_INGEST_IAM_TOKEN-}"
 
 # PostgreSQL
-# 存放数据接入、解析规则及运行位移边界。
 postgresql:
-  # 以下是自带实例的连接参数。
+  # 数据库地址，支持 IP 或域名。
   host: "${SPX_POSTGRESQL_HOST-127.0.0.1}"
   port: "${SPX_POSTGRESQL_PORT-5432}"
   database: "${SPX_POSTGRESQL_DATABASE-secplexus}"
   user: "${SPX_POSTGRESQL_USER-secplexus}"
-  # 密码只从环境变量/私有 .env 注入，不要写进版本库。
   password: "${SPX_POSTGRESQL_PASSWORD-secplexus}"
-  # 独立运行连接外部实例时填写。TLS 模式使用 URL 的 sslmode 参数。
-  url: "${SPX_POSTGRESQL_URL-}"
+  # TLS 模式。校验证书和域名时使用 verify-full。
+  sslmode: "${SPX_POSTGRESQL_SSLMODE-disable}"
 
 # Redis
-# 平台共用一个逻辑库，模块使用各自的键前缀。
 redis:
-  # 分项与 url 二者择一；url 优先级更高。
+  # Redis 地址，支持 IP 或域名。
   host: "${SPX_REDIS_HOST-127.0.0.1}"
   port: "${SPX_REDIS_PORT-6379}"
   user: "${SPX_REDIS_USER-secplexus}"
   password: "${SPX_REDIS_PASSWORD-secplexus}"
-  # 与 IAM 共用逻辑库，使用模块前缀区分数据。
+  # 全平台共用的逻辑库编号。
   db: "${SPX_REDIS_DB-0}"
-  # 完整 Redis 连接串；填了就替代上面的分项字段。
-  url: "${SPX_REDIS_URL-}"
+  # 服务端要求加密连接时启用 TLS。
+  tls: "${SPX_REDIS_TLS-false}"
 
 # 平台 Kafka
 kafka:
-  # 独立运行填写集群连接。Compose 使用自带 Kafka。
-  brokers: "${SPX_KAFKA_BROKERS-}"
+  # 集群连接地址，每项填写主机和端口，多个地址用逗号分隔。
+  brokers: "${SPX_KAFKA_BROKERS-127.0.0.1:9092}"
   security_protocol: "${SPX_KAFKA_SECURITY_PROTOCOL-sasl_plaintext}"
-  tls_ca_file: "${SPX_KAFKA_TLS_CA_FILE-}"
-  sasl_mechanism: "${SPX_KAFKA_SASL_MECHANISM-PLAIN}"
   sasl_username: "${SPX_KAFKA_USERNAME-secplexus}"
   sasl_password: "${SPX_KAFKA_PASSWORD-secplexus}"
+  sasl_mechanism: "${SPX_KAFKA_SASL_MECHANISM-PLAIN}"
+  tls_ca_file: "${SPX_KAFKA_TLS_CA_FILE-}"
+  # 平台主题和消费组使用同一前缀。
   namespace: "${SPX_KAFKA_NAMESPACE-secplexus}"
+  # 平台主题保留天数。修改已有主题时须同步更新 Kafka 主题配置。
   retention_days: "${SPX_KAFKA_RETENTION_DAYS-7}"
 
 # ClickHouse 事件存储。写入、回查和迁移共用部署账号。
 clickhouse:
-  url: "${SPX_CLICKHOUSE_URL-}"
-  database: "${SPX_INGEST_CLICKHOUSE_DATABASE-secplexus}"
+  # 地址支持 IP 或域名，端口使用 HTTP 或 HTTPS 接口。
+  host: "${SPX_CLICKHOUSE_HOST-127.0.0.1}"
+  port: "${SPX_CLICKHOUSE_PORT-8123}"
+  database: "${SPX_CLICKHOUSE_DATABASE-secplexus}"
   username: "${SPX_CLICKHOUSE_USERNAME-secplexus}"
   password: "${SPX_CLICKHOUSE_PASSWORD-secplexus}"
-
+  # 使用 HTTPS 时同时填写服务端的 HTTPS 端口。
+  tls: "${SPX_CLICKHOUSE_TLS-false}"
   timeout: 15s
 
 # 数据接入

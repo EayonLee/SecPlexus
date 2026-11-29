@@ -14,9 +14,24 @@
 
 ## PostgreSQL 与 Redis
 
-IAM 和 Ingest 共用 PostgreSQL 与 Redis。Compose 按服务名定位自带实例，根模板集中提供自带实例的端口、账号设置及外接实例的标准连接入口。PostgreSQL 共用一个部署数据库，表和迁移账本按模块 schema 管理，Redis 用键前缀区分模块。Console 调用 IAM，当前无需连接 PostgreSQL 或 Redis。
+IAM 和 Ingest 共用 PostgreSQL 与 Redis。Compose 按服务名定位自带实例，根模板集中维护客户端连接地址、端口、库和账号。PostgreSQL 共用一个部署数据库，表和迁移账本按模块 schema 管理，Redis 用键前缀区分模块。Console 调用 IAM，当前无需连接 PostgreSQL 或 Redis。
 
-独立运行连接外部实例时，分别设置 `SPX_POSTGRESQL_URL` 和 `SPX_REDIS_URL`。URL 包含完整的地址、账号、库及 TLS 设置。Compose 自带实例的连接交给编排，外接实例的账号及权限由部署者预设。用户名、密码中的保留字符按 URI 编码。 [PostgreSQL 连接串](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNSTRING) · [Compose 服务发现](https://docs.docker.com/compose/how-tos/networking/#default-network-and-service-discovery)
+源码和外接 Compose 使用同一份根 `.env`。PostgreSQL、Redis、ClickHouse 的 `HOST` 填 IP 或域名，`PORT` 填服务端口。IPv6 主机直接填写地址。账号和密码填写原值。Kafka 的 `SPX_KAFKA_BROKERS` 填一个或多个可达的 `host:port`，用逗号隔开。broker 元数据通告的地址也必须对应用可达。
+
+### 应用容器连接已有基础设施
+
+从仓库根目录运行以下命令。Compose 要求 2.24.4 或以上，外接覆盖会从默认启动集合移除四个基础设施容器。应用仍按顺序完成迁移、初始化主题和管理员。将根文件的回环主机替换为容器可以访问的地址。[Compose 合并规则](https://docs.docker.com/reference/compose-file/merge/)
+
+```sh
+docker compose --project-directory . --env-file .env -f deploy/compose/compose.yaml -f deploy/compose/compose.external.yaml config --quiet
+docker compose --project-directory . --env-file .env -f deploy/compose/compose.yaml -f deploy/compose/compose.external.yaml up -d --build --wait
+```
+
+默认整栈使用服务名和容器内部端口。PostgreSQL、Redis 另发布到宿主机回环的 5432、6379；自定义发布端口时用部署覆盖文件的 `ports: !override`。内置 Kafka、ClickHouse 只在容器网络提供服务。修改根配置后重新执行本部署方式的启动命令；模块 YAML 打入应用镜像，修改后重新构建。
+
+### 加密连接
+
+PostgreSQL 使用 `SPX_POSTGRESQL_SSLMODE=verify-full` 校验证书和主机。Redis 设置 `SPX_REDIS_TLS=true`，ClickHouse 设置 `SPX_CLICKHOUSE_TLS=true` 并填写 HTTPS 端口。将签发方加入应用运行环境的信任库。pgx 也支持通过 `PGSSLROOTCERT` 指定根证书文件。Kafka 使用 `ssl` 或 `sasl_ssl`，私有 CA 填 `SPX_KAFKA_TLS_CA_FILE`。容器部署时，用只读挂载将证书提供给所有实际消费者和相应初始化任务，配置使用容器内路径。切换前先核对目标数据库和 Kafka 命名空间，连接变更只影响后续读写。
 
 ### 数据库迁移：按模块拆分，三条纪律
 
@@ -113,7 +128,7 @@ Web独立运行使用Next.js原生.env.example→.env.local；NEXT_PUBLIC_*不�
 | `SPX_IAM_BOOTSTRAP_USERNAME/PASSWORD` | 默认 `admin` / `secplexus123456`，自定义初始口令为 12–128 字符 | 设置唯一系统管理员 |
 | `SPX_WEB_PORT` | 根模板 `5173`；独立 Web 必填 | 修改 Web 本机监听端口 |
 | `SPX_<APP>_HOST`、`SPX_<APP>_PORT` | 根入口默认推导同机地址。IAM、Console、Ingest 分别使用 8081、8080、8082 | 独立运行且调用方与服务分开部署时设置连接目标 |
-| `SPX_KAFKA_BROKERS` | 独立运行 Ingest 必填，Compose 使用 `kafka:9092` | 独立运行时填写实际 broker 地址，多个地址用逗号分隔 |
+| `SPX_KAFKA_BROKERS` | 源码默认 `127.0.0.1:9092`，自带 Compose 使用 `kafka:9092` | 独立运行时填写实际 broker 地址，多个地址用逗号分隔 |
 | `SPX_WEB_ORIGIN` | 可空，本机推导 `http://127.0.0.1:<Web 端口>` | 用服务器 IP、域名或 Nginx HTTPS 访问时配置真实入口，供 IAM 校验来源及设置 Cookie |
 | `SPX_POSTGRESQL_*`、`SPX_REDIS_*` | 见根模板；对应实例、库及账号必须已存在 | 使用已有远程基础设施时统一修改；不自动创建外部账号 |
 | 低频调优与诊断 | 根模板在对应模块内以注释展示。模块 YAML 保持默认值 | 按项取消注释并调整，查看该项适用的启动方式 |
@@ -207,7 +222,7 @@ Next 窄代理不透传 X-Forwarded-For、X-Real-IP 或 Forwarded，Gin 只信�
 
 ```yaml
 kafka:
-  brokers: "${SPX_KAFKA_BROKERS-}"
+  brokers: "${SPX_KAFKA_BROKERS-127.0.0.1:9092}"
   namespace: "${SPX_KAFKA_NAMESPACE-secplexus}"
   retention_days: "${SPX_KAFKA_RETENTION_DAYS-7}"
 ```
@@ -235,8 +250,6 @@ kafka:
 ### 依赖连接与业务配置
 
 模块 YAML 使用 `postgresql`、`redis`、`clickhouse`、`kafka` 记录实际依赖。根模板只维护一份平台地址和传输设置。每个基础设施使用一个部署账号，默认用户名和密码均为 `secplexus`。服务仅接收自己所连接的基础设施凭据。模块拥有主题、数据库、表、键及业务策略。
-
-源码或自定义编排中的 PostgreSQL 使用相同的连接字段。外接环境为迁移和常驻服务按各自的进程注入 `SPX_POSTGRESQL_URL`，共享集群地址及数据库，分别使用持有所需权限的账号。内置开发 Compose 共用单个开发账号。
 
 Ingest 的 `input.kafka` 用于外部 Kafka 数据接入，`kafka` 用于平台集群连接，`events` 设置写入批次和表结构检查间隔。事件主题、写入失败主题和消费组由 `SPX_KAFKA_NAMESPACE` 统一派生，默认 `secplexus`。共享集群中的每套部署使用不同且稳定的命名空间。Kafka 平台主题默认保留 7 天，使用 `SPX_KAFKA_RETENTION_DAYS` 调整。ClickHouse 事件按 UTC 月分区永久保存。 [Ingest 配置](../../src/apps/ingest/config.yaml) · [Kafka 消费组配置](https://kafka.apache.org/42/configuration/consumer-configs/#group.id)
 

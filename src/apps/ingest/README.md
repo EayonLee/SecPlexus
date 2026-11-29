@@ -71,7 +71,7 @@ ALTER SCHEMA ingest RENAME TO ingest_before_baseline;
 
 ### ClickHouse 事件存储
 
-独立部署时设置共用的 `SPX_CLICKHOUSE_URL`，事件库默认 `secplexus`。迁移、写入和查询共享 `SPX_CLICKHOUSE_USERNAME` 与 `SPX_CLICKHOUSE_PASSWORD`。Compose 创建该库和账号，外部部署需授予建表、写入和查询权限。
+通过 `SPX_CLICKHOUSE_HOST`、`SPX_CLICKHOUSE_PORT` 和 `SPX_CLICKHOUSE_TLS` 设置 HTTP(S) 接口。事件库由 `SPX_CLICKHOUSE_DATABASE` 指定，默认 `secplexus`。迁移、写入和查询共享 `SPX_CLICKHOUSE_USERNAME` 与 `SPX_CLICKHOUSE_PASSWORD`。Compose 创建该库和账号，外部部署需授予建表、写入和查询权限。
 
 ```sh
 make event-store
@@ -128,7 +128,7 @@ done
 
 - `/inputs` 管理数据接入、绑定和设备令牌。`/inputs/counts-by-rule` 按规则 ID 统计绑定的数据接入数量。
 - `/parsing-rules` 管理解析规则，`parse_type` 用于筛选和摘要，具体配置来自 `definition.parse.mode`。编辑提交 `expected_version`。
-- `/parsing-rules/extract` 提取字段与类型，`/parsing-rules/validate` 返回 Event 预览和 `required_branches`。编辑预览传入 `parsing_rule_id` 与 `expected_version`，由服务端按同一修订判断待验证分支。试算和保存传请求顶层 `samples`，最多 20 条，每条最多 64 KiB。样本由当前表单持有，数据库定义和修订保存验证摘要。摘要包含定义校验值、覆盖分支、时间及通过数。规则详情展示最近一次通过数和验证时间。
+- `/parsing-rules/extract` 提取字段与类型，`/parsing-rules/validate` 返回各样本的 Event、字段诊断、待覆盖分支 `required_branches` 和整批结论 `verified`。每条样本的状态均为 `ok`，且每个待验证分支都被成功样本覆盖时，`verified` 才为真。新建和编辑提交的样本在写入前按相同条件重新试算。仅修改已验证规则的名称或描述时，可沿用验证记录。编辑预览传入 `parsing_rule_id` 与 `expected_version`，由服务端按同一修订判断待验证分支。试算和保存传请求顶层 `samples`，最多 20 条，每条最多 64 KiB。样本由当前表单持有，数据库定义和修订保存验证摘要。摘要包含定义校验值、覆盖分支、时间及通过数。规则详情展示最近一次通过数和验证时间。
 - `/parsing-rules/:id/revisions` 按修订倒序读取，`/parsing-rules/:id/revisions/:version` 返回指定修订的详情。用 `/parsing-rules/:id/revisions/:version/restore` 将已验证定义恢复为新修订。恢复仍需当前版本，审计保留来源修订。
 - `/event-schema` 提供分类与事件类，`/event-schema/classes/:class_uid` 提供类内字段和条件组，`/event-schema/fields` 提供完整字段目录。规则编辑和试算使用同一目录修订。
 
@@ -150,7 +150,7 @@ Syslog 的 TCP 监听器在每个 Ingest 实例共用 256 条活跃连接的额�
 
 `kafka` 保存平台 Kafka 的地址、传输方式及保留期。事件主题、写入失败主题及消费组从同一个 `SPX_KAFKA_NAMESPACE` 派生，默认是 `secplexus.ingest.events`、`secplexus.ingest.event-failures` 和 `secplexus-ingest-events`。每套共享 Kafka 的部署使用固定且唯一的命名空间。平台主题默认保留 7 天，可通过 `SPX_KAFKA_RETENTION_DAYS` 调整。
 
-独立运行时用 `SPX_KAFKA_BROKERS`、`SPX_KAFKA_SECURITY_PROTOCOL`、`SPX_KAFKA_TLS_CA_FILE` 配置平台连接，主题初始化、发布和消费共用 `SPX_KAFKA_USERNAME` 与 `SPX_KAFKA_PASSWORD`。ClickHouse 地址用 `SPX_CLICKHOUSE_URL` 配置。写入 ClickHouse 的事件永久保存。
+独立运行时用 `SPX_KAFKA_BROKERS`、`SPX_KAFKA_SECURITY_PROTOCOL`、`SPX_KAFKA_TLS_CA_FILE` 配置平台连接，主题初始化、发布和消费共用 `SPX_KAFKA_USERNAME` 与 `SPX_KAFKA_PASSWORD`。迁移、常驻服务与写入进程使用同一组 ClickHouse 连接字段。写入 ClickHouse 的事件永久保存。
 
 ### 外部 Kafka 凭据
 

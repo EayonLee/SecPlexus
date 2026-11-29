@@ -1,0 +1,63 @@
+# 应用容器连接外部基础设施。配合 compose.yaml 和根 .env 使用。
+x-postgresql: &postgresql
+  SPX_POSTGRESQL_HOST: ${SPX_POSTGRESQL_HOST:?Set the external PostgreSQL host}
+  SPX_POSTGRESQL_PORT:
+  SPX_POSTGRESQL_DATABASE:
+  SPX_POSTGRESQL_USER:
+  SPX_POSTGRESQL_PASSWORD:
+  SPX_POSTGRESQL_SSLMODE:
+
+x-redis: &redis
+  SPX_REDIS_HOST: ${SPX_REDIS_HOST:?Set the external Redis host}
+  SPX_REDIS_PORT:
+  SPX_REDIS_DB:
+  SPX_REDIS_PASSWORD:
+  SPX_REDIS_USER:
+  SPX_REDIS_TLS:
+
+x-kafka: &kafka
+  SPX_KAFKA_BROKERS: ${SPX_KAFKA_BROKERS:?Set the external Kafka brokers}
+  SPX_KAFKA_SECURITY_PROTOCOL:
+  SPX_KAFKA_SASL_MECHANISM:
+  SPX_KAFKA_USERNAME:
+  SPX_KAFKA_PASSWORD:
+  SPX_KAFKA_TLS_CA_FILE:
+
+x-clickhouse: &clickhouse
+  SPX_CLICKHOUSE_HOST: ${SPX_CLICKHOUSE_HOST:?Set the external ClickHouse host}
+  SPX_CLICKHOUSE_PORT:
+  SPX_CLICKHOUSE_DATABASE:
+  SPX_CLICKHOUSE_USERNAME:
+  SPX_CLICKHOUSE_PASSWORD:
+  SPX_CLICKHOUSE_TLS:
+
+services:
+  postgresql: { profiles: [bundled] }
+  redis: { profiles: [bundled] }
+  kafka: { profiles: [bundled] }
+  clickhouse: { profiles: [bundled] }
+  iam-migrate:
+    depends_on: !reset {}
+    environment: *postgresql
+  iam-initialize:
+    environment:
+      <<: [*postgresql, *redis]
+  iam:
+    depends_on: !override { iam-initialize: { condition: service_completed_successfully } }
+    environment:
+      <<: [*postgresql, *redis]
+  ingest-migrate:
+    depends_on: !reset {}
+    environment: *postgresql
+  event-topics:
+    depends_on: !reset {}
+    environment: *kafka
+  clickhouse-migrate:
+    depends_on: !reset {}
+    environment: *clickhouse
+  store-events:
+    environment:
+      <<: [*kafka, *clickhouse]
+  ingest:
+    environment:
+      <<: [*postgresql, *redis, *kafka, *clickhouse]

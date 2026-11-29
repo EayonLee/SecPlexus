@@ -30,7 +30,7 @@ func StoreEvents(ctx context.Context, cfg config.Config) (outcome error) {
 	defer func() { outcome = errors.Join(outcome, closeLog()) }()
 	slog.SetDefault(logger)
 
-	store, err := event.NewStore(storage.URL, storage.Database, storage.Username, storage.Password, storage.Timeout)
+	store, err := event.NewStore(storage.Endpoint(), storage.Database, storage.Username, storage.Password, storage.Timeout)
 	if err != nil {
 		return err
 	}

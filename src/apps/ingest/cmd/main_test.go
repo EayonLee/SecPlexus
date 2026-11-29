@@ -37,7 +37,7 @@ func TestCheckConfigDoesNotConnectOrOpenLog(t *testing.T) {
 func TestStorePreflightValidatesOfflineWithOnlyStoreCredentials(t *testing.T) {
 	t.Setenv("SPX_INGEST_IAM_TOKEN", "")
 	t.Setenv("SPX_KAFKA_BROKERS", "127.0.0.1:1")
-	t.Setenv("SPX_CLICKHOUSE_URL", "http://127.0.0.1:1")
+	t.Setenv("SPX_CLICKHOUSE_PORT", "1")
 	t.Setenv("SPX_INGEST_INPUT_KAFKA_SECURITY_PROTOCOL", "unsupported")
 	logfile := filepath.Join(t.TempDir(), "must-not-exist.log")
 	t.Setenv("SPX_INGEST_LOG_FILE", logfile)

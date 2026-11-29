@@ -3,42 +3,42 @@ package postgresql
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"net/url"
 	"strconv"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/EayonLee/SecPlexus/src/packages/go/configuration"
 )
 
-// Config 保存外部连接 URL 或自带实例的连接参数。
+// Config 保存 PostgreSQL 的连接参数。
 type Config struct {
-	URL      string `yaml:"url"`
-	Host     string `yaml:"host"`
-	Port     int    `yaml:"port"`
-	Database string `yaml:"database"`
-	User     string `yaml:"user"`
+	Host     string `yaml:"host" validate:"required,hostname_rfc1123|ip"`
+	Port     int    `yaml:"port" validate:"gte=1,lte=65535"`
+	Database string `yaml:"database" validate:"required"`
+	User     string `yaml:"user" validate:"required"`
 	Password string `yaml:"password"`
+	SSLMode  string `yaml:"sslmode" validate:"oneof=disable allow prefer require verify-ca verify-full"`
 }
 
-// DSN 返回生效的连接地址，对自带实例的凭据执行 URL 转义。
+// DSN 返回生效的连接地址，对凭据执行 URL 转义。
 func (c Config) DSN() string {
-	if c.URL != "" {
-		return c.URL
-	}
 	return (&url.URL{
 		Scheme: "postgresql", User: url.UserPassword(c.User, c.Password),
 		Host: net.JoinHostPort(c.Host, strconv.Itoa(c.Port)), Path: "/" + c.Database,
-		RawQuery: "sslmode=disable",
+		RawQuery: url.Values{"sslmode": {c.SSLMode}}.Encode(),
 	}).String()
 }
 
 // Validate 校验生效的连接参数，错误不包含凭据。
 func (c Config) Validate() error {
-	if c.URL == "" && (c.Host == "" || c.Port < 1 || c.Port > 65535 || c.Database == "" || c.User == "") {
-		return errors.New("postgresql.host, postgresql.port, postgresql.database and postgresql.user must be set for the built-in connection")
+	if err := configuration.Validate(c); err != nil {
+		return fmt.Errorf("postgresql: %w", err)
 	}
 	if _, err := pgx.ParseConfig(c.DSN()); err != nil {
-		return errors.New("postgresql.url must be a valid PostgreSQL connection string")
+		return errors.New("invalid PostgreSQL connection settings")
 	}
 	return nil
 }

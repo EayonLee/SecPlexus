@@ -54,7 +54,7 @@
 
 ## 可执行入口
 
-本地全栈验收优先使用已配置的测试服务。根公开模板面向应用部署。需要复用本地测试服务时，在私有 `.env` 或进程环境中显式配置 `SPX_TEST_POSTGRESQL_URL`、`SPX_TEST_REDIS_URL` 和 `SPX_TEST_KAFKA_BROKERS` 后运行以下命令。进程环境优先。缺少任一项时入口会提前报错。Kafka 账号需要创建和删除测试主题、使用和删除测试消费组的权限。套件按本次命名的确切资源回收，包括用例失败后的正常收尾。
+本地全栈验收优先使用已配置的测试服务。根公开模板的 Tests 分组列出测试专用设置。需要复用本地测试服务时，在私有 `.env` 或进程环境中显式配置 `SPX_TEST_POSTGRESQL_URL`、`SPX_TEST_REDIS_URL` 和 `SPX_TEST_KAFKA_BROKERS` 后运行以下命令。进程环境优先。缺少任一项时入口会提前报错。Kafka 账号需要创建和删除测试主题、使用和删除测试消费组的权限。套件按本次命名的确切资源回收，包括用例失败后的正常收尾。
 
 ```sh
 make test
@@ -68,7 +68,7 @@ make test-e2e
 
 以上入口在macOS、Linux、PowerShell与`cmd.exe`中统一通过GNU Make执行；Makefile配方不依赖POSIX shell，平台差异由Node脚本承担。`make test`先由[scripts/test-scripts.mjs](../../scripts/test-scripts.mjs)枚举脚本测试，再运行Go与Web单测，不依赖shell通配符展开。
 
-CI 的 `Integration (ubuntu-24.04)` 任务使用 `make integration ARGS="--docker --clickhouse"`。该任务启动临时 PostgreSQL、Redis、Kafka 和 ClickHouse，结束后只清理本次资源。宿主机使用与 PostgreSQL 服务端主版本相同的 `pg_dump`。ClickHouse 必须执行空库迁移、重复执行、历史事件回读和备份恢复。本地使用独占的外部 ClickHouse 时，设置 `SPX_TEST_CLICKHOUSE_URL` 并传入 `--clickhouse`；配置了文件备份目标时可显式设置 `SPX_TEST_CLICKHOUSE_BACKUPS=1` 复验恢复。只有显式传入 `--clickhouse` 才运行事件存储测试。
+CI 的 `Integration (ubuntu-24.04)` 任务使用 `make integration ARGS="--docker --clickhouse"`。该任务启动临时 PostgreSQL、Redis、Kafka 和 ClickHouse，结束后只清理本次资源。宿主机使用与 PostgreSQL 服务端主版本相同的 `pg_dump`。ClickHouse 必须执行空库迁移、重复执行、历史事件回读和备份恢复。本地使用独占的外部 ClickHouse 时，设置 `SPX_TEST_CLICKHOUSE_URL`（账号密码使用 URI 编码），授予测试账号创建及删除临时库、测试用户和授权的权限，再传入 `--clickhouse`；配置了文件备份目标时可显式设置 `SPX_TEST_CLICKHOUSE_BACKUPS=1` 复验恢复。只有显式传入 `--clickhouse` 才运行事件存储测试。
 外部 Redis 优先使用专用测试库。测试仅清理随机测试账号/会话拥有的精确键，共享来源桶保留并按原 TTL 到期，禁止 FLUSH 或前缀清理。PG测试连接需要创建独立测试库的权限；测试只删除自己创建的`spx_test_<UUID>`数据库。
 备份恢复用例使用与服务端兼容的 pg_dump/pg_restore；外部PG无需构建应用容器，测试仍创建独立随机数据库。
 
