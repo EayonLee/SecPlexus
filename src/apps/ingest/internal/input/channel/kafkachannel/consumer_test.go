@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/input/channel/kafkachannel"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/input"
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/input/channel/kafkachannel"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/parsingrule/normalizer"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/parsingrule/parser"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/pipeline"

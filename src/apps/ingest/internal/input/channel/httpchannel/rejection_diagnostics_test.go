@@ -10,8 +10,8 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/input/channel/httpchannel"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/input"
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/input/channel/httpchannel"
 )
 
 type canceledLimiter struct{}

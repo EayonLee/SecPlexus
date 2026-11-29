@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/input/channel/syslogchannel"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/input"
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/input/channel/syslogchannel"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/pipeline"
 )
 

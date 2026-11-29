@@ -7,9 +7,9 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/parsingrule"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/repository"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/service"
-	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/parsingrule"
 	"github.com/EayonLee/SecPlexus/src/packages/go/logging"
 	"github.com/EayonLee/SecPlexus/src/packages/go/postgresql"
 	"github.com/EayonLee/SecPlexus/src/packages/go/result"

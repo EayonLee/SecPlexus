@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/repository/sqlcgen"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/parsingrule"
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/repository/sqlcgen"
 )
 
 // ParsingRuleRevision 是解析规则的不可变修订和发布证据。

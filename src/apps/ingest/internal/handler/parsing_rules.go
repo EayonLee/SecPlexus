@@ -9,9 +9,9 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/model"
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/parsingrule"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/repository"
 	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/service"
-	"github.com/EayonLee/SecPlexus/src/apps/ingest/internal/parsingrule"
 	"github.com/EayonLee/SecPlexus/src/packages/go/iamclient"
 	"github.com/EayonLee/SecPlexus/src/packages/go/result"
 )

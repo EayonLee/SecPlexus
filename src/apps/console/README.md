@@ -39,7 +39,7 @@ sequenceDiagram
 - `internal/config`：独立YAML配置及环境变量覆盖。
 - `internal/router` 声明路由所需权限。`internal/handler` 读取已授权的身份。
 - [`iamclient`](../../packages/go/iamclient/client.go)：复用的IAM客户端，统一API路径、标准HTTP传输、有界请求、错误契约；不接受浏览器指定所需action。
-- [原生路由](internal/router/routes.go)、[响应模型](internal/model/context.go)及[IAM 客户端](../../packages/go/iamclient/client.go)定义实际边界；服务凭证不进入 Web。
+- [原生路由](internal/router/routes.go)、[响应模型](internal/model/access_context.go)及[IAM 客户端](../../packages/go/iamclient/client.go)定义实际边界；服务凭证不进入 Web。
 
 ## API
 
