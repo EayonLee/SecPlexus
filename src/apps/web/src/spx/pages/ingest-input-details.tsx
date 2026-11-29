@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -11,7 +11,6 @@ import { useForm, useWatch } from "react-hook-form";
 import { permissions } from "@/auth/permissions.gen";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { CodeBlockCopyButton } from "@/components/ui/code-block";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -20,8 +19,7 @@ import type { ApiInput, UpdateInputBody } from "@/spx/api/ingest/schemas";
 import { useCan } from "../components/access";
 import { CollectionState } from "../components/collection-state";
 import { IngestSection, SourceIdentityFields } from "../components/ingest-section";
-import { PageHeader } from "../components/page-header";
-import { SheetPanel } from "../components/sheet-panel";
+import { IngestWorkflow } from "../components/ingest-workflow";
 import {
   DetailFields,
   RulePicker,
@@ -63,11 +61,13 @@ export function InputDetails({
   const mappingText = useTranslations("Mappings");
   const detailParams = useSearchParams();
   const editing = canWrite && detailParams.get("edit") === "1";
+  const editButton = useRef<HTMLButtonElement>(null);
   function setEditing(open: boolean) {
     const url = new URL(window.location.href);
     if (open) url.searchParams.set("edit", "1");
     else url.searchParams.delete("edit");
     window.history.replaceState(null, "", url);
+    if (!open) requestAnimationFrame(() => editButton.current?.focus());
   }
   const firstMessage = { http: "firstHttp", syslog: "firstSyslog", kafka: "firstKafka" } as const;
   const unlistedMapping = input.parsing_rule_id ? t("bound") : t("mappingNone");
@@ -77,36 +77,32 @@ export function InputDetails({
   const syslogListener = isSyslog && input.activation?.state === "applied"
     ? t(input.enabled ? "syslogListening" : "disabled")
     : undefined;
-  return (
-    <section className="@container flex min-w-0 flex-col gap-4">
-      <PageHeader
-        title={input.name}
-        actions={
-          <>
-            <Button onClick={onClose} variant="outline">
-              {t("backToList")}
-            </Button>
-            {canWrite && !editing && (
-              <Button size="sm" onClick={() => setEditing(true)}>
-                {t("editConfig")}
-              </Button>
-            )}
-            {actions}
-          </>
-        }
+  if (editing) {
+    return (
+      <InputEditor
+        input={input}
+        boundMappingName={boundMapping?.name ?? unlistedMapping}
+        pending={pending}
+        error={error}
+        onReturn={onClose}
+        onDetail={() => setEditing(false)}
+        onChange={onChange}
       />
-      <Card className="min-w-0 gap-4 p-4 sm:p-6">
-        {editing && (
-          <InputEditSheet
-            key={input.id}
-            input={input}
-            boundMappingName={boundMapping?.name ?? unlistedMapping}
-            pending={pending}
-            error={error}
-            onClose={() => setEditing(false)}
-            onChange={onChange}
-          />
-        )}
+    );
+  }
+  return (
+    <IngestWorkflow
+      title={input.name}
+      onReturn={onClose}
+      actions={canWrite && (
+        <>
+          <Button ref={editButton} size="sm" onClick={() => setEditing(true)}>
+            {t("editConfig")}
+          </Button>
+          {actions}
+        </>
+      )}
+    >
         <div className="grid min-w-0 items-start gap-8 @min-[54rem]:grid-cols-[minmax(0,1.4fr)_minmax(18rem,1fr)] @min-[54rem]:gap-12">
           <div className="grid min-w-0 gap-8">
             <IngestSection title={t("connection")}>
@@ -281,34 +277,42 @@ export function InputDetails({
             </IngestSection>
           </div>
         </div>
-        {!editing && error && (
+        {error && (
           <p role="alert" className="text-destructive text-sm">
             {t("operationFailed")}
           </p>
         )}
-      </Card>
-    </section>
+    </IngestWorkflow>
   );
 }
 
-function InputEditSheet({
+function InputEditor({
   input,
   boundMappingName,
   pending,
   error,
-  onClose,
+  onReturn,
+  onDetail,
   onChange,
 }: {
   input: ApiInput;
   boundMappingName: string;
   pending: boolean;
   error: boolean;
-  onClose: () => void;
+  onReturn: () => void;
+  onDetail: () => void;
   onChange: (body: UpdateInputBody, onSuccess?: () => void) => void;
 }) {
   const t = useTranslations("Ingest");
   // Keep draft values relative to this edit session even when the detail query refreshes.
   const [initial] = useState(input);
+  useEffect(() => {
+    function leaveEditor(event: KeyboardEvent) {
+      if (event.key === "Escape" && !event.defaultPrevented && !pending) onDetail();
+    }
+    document.addEventListener("keydown", leaveEditor);
+    return () => document.removeEventListener("keydown", leaveEditor);
+  }, [onDetail, pending]);
   const [mappingID, setParsingRuleID] = useState(initial.parsing_rule_id ?? unboundRule);
   const form = useForm({ defaultValues: { name: initial.name, vendor: initial.vendor, product: initial.product } });
   const [name, vendor, product] = useWatch({ control: form.control, name: ["name", "vendor", "product"] });
@@ -329,31 +333,20 @@ function InputEditSheet({
     changes.expected_rule_version = selected.version;
   }
   return (
-    <SheetPanel
+    <IngestWorkflow
       title={t("editConfig")}
-      onClose={() => {
-        if (!pending) onClose();
-      }}
-      footer={
-        <>
-          <Button variant="outline" onClick={onClose} disabled={pending}>
-            {t("cancel")}
-          </Button>
-          <Button
-            disabled={pending || !name.trim() || !Object.keys(changes).length || (needsTrial && !trial.verified)}
-            onClick={() => onChange(changes, onClose)}
-          >
-            {t("save")}
-          </Button>
-        </>
-      }
+      onReturn={onReturn}
+      onNext={() => onChange(changes, onDetail)}
+      pending={pending}
+      nextDisabled={!name.trim() || !Object.keys(changes).length || (needsTrial && !trial.verified)}
+      submitHint={t("save")}
     >
-      <div className="grid min-w-0 items-start gap-6">
+      <div className="grid min-w-0 items-start gap-8 @min-[54rem]:grid-cols-2">
         <IngestSection title={t("logSource")}>
           <FieldGroup>
             <Field>
-              <FieldLabel htmlFor="input-detail-name">{t("name")}</FieldLabel>
-              <Input id="input-detail-name" maxLength={100} {...form.register("name")} />
+              <FieldLabel htmlFor="input-detail-name" required>{t("name")}</FieldLabel>
+              <Input id="input-detail-name" aria-required="true" maxLength={100} {...form.register("name")} />
             </Field>
             <SourceIdentityFields maxLength={120} vendor={form.register("vendor")} product={form.register("product")} />
           </FieldGroup>
@@ -372,6 +365,6 @@ function InputEditSheet({
           {t("operationFailed")}
         </p>
       )}
-    </SheetPanel>
+    </IngestWorkflow>
   );
 }

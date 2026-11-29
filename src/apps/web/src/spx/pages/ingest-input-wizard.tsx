@@ -5,13 +5,11 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ArrowRight } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useForm, useFormState, useWatch } from "react-hook-form";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -24,7 +22,7 @@ import type { ApiInput, ApiMappingSummary } from "@/spx/api/ingest/schemas";
 import { zCreateInputBody } from "@/spx/api/ingest/schemas";
 
 import { IngestSection, SourceIdentityFields } from "../components/ingest-section";
-import { PageHeader } from "../components/page-header";
+import { IngestWorkflow, WizardProgress } from "../components/ingest-workflow";
 import {
   channelIcons,
   DetailFields,
@@ -34,7 +32,6 @@ import {
   unboundRule,
   useMappingDetail,
   useMappingTrial,
-  WizardProgress,
 } from "./ingest-input-controls";
 
 export function InputWizard({
@@ -179,10 +176,22 @@ export function InputWizard({
     advance();
   }
   return (
-    <section className="@container flex min-w-0 flex-col gap-6">
-      <PageHeader title={t("createInput")} />
-      <Card className="min-w-0 gap-4 p-4 sm:p-6">
-        <WizardProgress step={step} onNavigate={create.isPending ? undefined : setStep} />
+    <IngestWorkflow
+      title={t("createInput")}
+      onReturn={onClose}
+      onPrevious={step > 0 ? () => setStep(step - 1) : undefined}
+      onNext={next}
+      nextDisabled={step >= 2 && mappingID !== unboundRule && !trial.verified}
+      pending={create.isPending}
+      submitHint={step === 3 ? t("createEnable") : undefined}
+    >
+      <WizardProgress
+        step={step}
+        title={t("createInput")}
+        labels={[mixed("sourceStep"), mixed("connectionStep"), mixed("sampleWorkspace"), mixed("reviewStep")]}
+        onNavigate={create.isPending ? undefined : (target) => target < step ? setStep(target) : next()}
+        reachable={step + Number(step < 2 || mappingID === unboundRule || trial.verified)}
+      />
         <div className="grid min-w-0 items-start gap-8 @min-[54rem]:grid-cols-[minmax(0,1.35fr)_minmax(0,0.75fr)]">
           {step === 0 && (
             <IngestSection title={t("logSource")}>
@@ -424,26 +433,10 @@ export function InputWizard({
         {create.isError && (
           <Alert variant="destructive">
             <AlertDescription>
-              {create.error instanceof APIError && create.error.status === 409 ? t("conflict") : t("checkBeforeRetry")}{" "}
-              <Button size="sm" variant="link" onClick={onClose}>
-                {t("backToList")}
-              </Button>
+              {create.error instanceof APIError && create.error.status === 409 ? t("conflict") : t("checkBeforeRetry")}
             </AlertDescription>
           </Alert>
         )}
-        <div className="flex justify-between gap-3 border-t pt-4">
-          <Button variant="outline" disabled={create.isPending} onClick={() => (step ? setStep(step - 1) : onClose())}>
-            {t(step ? "back" : "cancel")}
-          </Button>
-          <Button
-            disabled={create.isPending || (step >= 2 && mappingID !== unboundRule && !trial.verified)}
-            onClick={next}
-          >
-            {t(step === 3 ? "createEnable" : "next")}
-            {step < 3 && <ArrowRight />}
-          </Button>
-        </div>
-      </Card>
-    </section>
+    </IngestWorkflow>
   );
 }

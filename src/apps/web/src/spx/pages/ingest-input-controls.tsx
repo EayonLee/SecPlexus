@@ -3,7 +3,7 @@
 import { type ReactNode, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
-import { CheckIcon, Globe2, PlusIcon, RadioTower, Trash2Icon, Workflow } from "lucide-react";
+import { Globe2, PlusIcon, RadioTower, Trash2Icon, Workflow } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useFieldArray, useForm, useWatch } from "react-hook-form";
 
@@ -37,7 +37,6 @@ import { useRuleRequest } from "./use-rule-request";
 export const channelIcons = { http: Globe2, syslog: RadioTower, kafka: Workflow };
 export const protocols = ["http", "syslog", "kafka"] as const;
 export const unboundRule = "unbound";
-const steps = ["sourceStep", "connectionStep", "sampleWorkspace", "reviewStep"] as const;
 export function useMappingDetail(id?: string) {
   const canRead = useCan(permissions.IngestParsingRuleRead);
   return useQuery({
@@ -133,57 +132,6 @@ export function SampleTrial({ trial }: { trial: ReturnType<typeof useMappingTria
       {trial.failed && <p role="alert" className="text-destructive text-sm">{shared("operationFailed")}</p>}
       {trial.result && <MappingPreview result={trial.result} />}
     </FieldGroup>
-  );
-}
-
-export function WizardProgress({
-  step,
-  onNavigate,
-  labels,
-  title,
-  reachable = step,
-}: {
-  step: number;
-  onNavigate?: (index: number) => void;
-  labels?: string[];
-  title?: string;
-  reachable?: number;
-}) {
-  const t = useTranslations("MixedRule");
-  const shared = useTranslations("Ingest");
-  return (
-    <ol aria-label={title ?? shared("createInput")} className="grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-4">
-      {(labels ?? steps.map((label) => t(label))).map((label, index) => {
-        const segment = `flex min-h-11 w-full items-center justify-center gap-2 rounded-none border-0 border-b-2 px-2 py-2 text-center text-sm font-medium ${index <= step ? "border-primary text-foreground" : "border-border text-muted-foreground"}`;
-        const content = (
-          <>
-            <span
-              aria-hidden
-              className={`grid size-6 shrink-0 place-items-center rounded-full text-xs tabular-nums ${index === step ? "bg-primary text-primary-foreground" : "bg-muted"}`}
-            >
-              {index < step ? <CheckIcon className="size-3.5 text-status-success" strokeWidth={2.5} /> : index + 1}
-            </span>
-            {label}
-          </>
-        );
-        return (
-          <li key={label} aria-current={index === step ? "step" : undefined}>
-            {index !== step && index <= reachable && onNavigate ? (
-              <Button
-                variant="ghost"
-                type="button"
-                onClick={() => onNavigate(index)}
-                className={`${segment} h-full whitespace-normal`}
-              >
-                {content}
-              </Button>
-            ) : (
-              <span className={`${segment} h-full`}>{content}</span>
-            )}
-          </li>
-        );
-      })}
-    </ol>
   );
 }
 

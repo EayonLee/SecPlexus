@@ -249,7 +249,7 @@ test("解析规则与数据接入可在页面上完成创建，并真实接收�
     await sampleEditor.getByRole("button", { name: "移除样本 2", exact: true }).click();
     await expect(sampleCount).toHaveText("1/20");
     await expect(sampleEditor.getByRole("textbox", { name: "日志样本", exact: true })).toHaveValue(sample);
-    await sheet.getByRole("button", { name: "提取字段", exact: true }).filter({ visible: true }).last().click();
+    await sheet.getByRole("button", { name: "下一步", exact: true }).click();
     await expect(sheet.getByRole("cell", { name: "src", exact: true })).toBeVisible();
     await expect(sheet.getByRole("textbox", { name: "日志样本", exact: true })).toHaveJSProperty("readOnly", true);
     await sheet
@@ -262,10 +262,10 @@ test("解析规则与数据接入可在页面上完成创建，并真实接收�
     await processor.getByRole("button", { name: "应用处理", exact: true }).click();
     await expect(sheet.getByRole("cell", { name: "normalized_host", exact: true })).toBeVisible();
     await expect(sheet.getByRole("button", { name: "添加映射", exact: true })).toHaveCount(0);
-    await sheet.getByRole("button", { name: "字段映射", exact: true }).last().click();
+    await sheet.getByRole("button", { name: "下一步", exact: true }).click();
     const sourceIP = sheet.getByRole("combobox", { name: "源字段 · 源 IP", exact: true });
     const sourceHost = sheet.getByRole("combobox", { name: "源字段 · 源主机名", exact: true });
-    await sheet.getByRole("button", { name: "验证输出", exact: true }).click();
+    await sheet.getByRole("button", { name: "下一步", exact: true }).click();
     await expect(sourceIP).toHaveAttribute("aria-invalid", "true");
     await sourceIP.fill("src");
     await expect(page.getByRole("option", { name: "src string", exact: true })).toBeVisible();
@@ -291,9 +291,9 @@ test("解析规则与数据接入可在页面上完成创建，并真实接收�
     await protocolSource.press("Tab");
     await expect(protocolSource).toHaveValue("protocol");
     await expect(sheet.getByRole("button", { name: "事件分类", exact: true })).toHaveCount(0);
-    await sheet.getByRole("button", { name: "验证输出", exact: true }).click();
+    await sheet.getByRole("button", { name: "下一步", exact: true }).click();
     await expect(sheet.getByText("解析成功", { exact: true })).toBeVisible();
-    await sheet.getByRole("button", { name: "新建", exact: true }).click();
+    await sheet.getByRole("button", { name: "下一步", exact: true }).click();
     await expect(sheet.getByRole("link", { name: mappingName, exact: true })).toBeVisible();
 
     await sheet.getByRole("searchbox").fill("E2E Edge");
@@ -311,19 +311,19 @@ test("解析规则与数据接入可在页面上完成创建，并真实接收�
     await expect(sheet.getByRole("combobox", { name: "源字段 · 源主机名", exact: true })).toBeDisabled();
     await sheet.getByRole("list", { name: "解析规则", exact: true }).getByRole("button", { name: "预览保存" }).click();
     await expect(sheet.getByRole("region", { name: "事件预览", exact: true })).toBeVisible();
-    await expect(sheet.getByRole("button", { name: "保存", exact: true })).toHaveCount(0);
+    await expect(sheet.getByRole("button", { name: "下一步", exact: true })).toHaveCount(0);
     await sheet.getByRole("button", { name: "编辑", exact: true }).click();
     const description = "Rule updated from the browser";
     await sheet.getByLabel("规则描述", { exact: true }).fill(description);
     await sheet.getByRole("textbox", { name: "日志样本", exact: true }).fill(sample);
-    await sheet.getByRole("button", { name: "提取字段", exact: true }).last().click();
-    await sheet.getByRole("button", { name: "字段映射", exact: true }).last().click();
+    await sheet.getByRole("button", { name: "下一步", exact: true }).click();
+    await sheet.getByRole("button", { name: "下一步", exact: true }).click();
     await expect(sheet.getByRole("combobox", { name: "源字段 · 源主机名", exact: true })).toHaveValue(
       "normalized_host",
     );
-    await sheet.getByRole("button", { name: "验证输出", exact: true }).click();
+    await sheet.getByRole("button", { name: "下一步", exact: true }).click();
     await expect(sheet.getByText("解析成功", { exact: true })).toBeVisible();
-    await sheet.getByRole("button", { name: "保存", exact: true }).click();
+    await sheet.getByRole("button", { name: "下一步", exact: true }).click();
     await expect(page.locator('[data-sonner-toast][data-type="success"]').filter({ hasText: mappingName })).toBeVisible();
     await expect(savedRule.getByText(description)).toBeVisible();
     await savedRule.getByRole("link", { name: mappingName, exact: true }).click();
@@ -407,7 +407,7 @@ test("解析规则与数据接入可在页面上完成创建，并真实接收�
     await sheet.getByRole("button", { name: "下一步" }).click();
     await expect(sheet.getByRole("definition").filter({ hasText: "E2E Vendor" })).toBeVisible();
     await expect(sheet.getByRole("definition").filter({ hasText: "Actual Edge" })).toBeVisible();
-    await sheet.getByRole("button", { name: "创建并启用" }).click();
+    await sheet.getByRole("button", { name: "下一步", exact: true }).click();
     const credential = sheet.getByRole("region", { name: "设备令牌" });
     await expect(credential.getByText("请立即复制该令牌。它只显示一次，之后无法找回。")).toBeVisible();
     const token = (await credential.locator("code").textContent())?.trim();
@@ -556,7 +556,7 @@ test("解析规则与数据接入可在页面上完成创建，并真实接收�
     await expect(page.getByLabel("名称", { exact: true })).toHaveValue(inputName);
     await page.getByLabel("名称", { exact: true }).fill("Discarded draft");
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("dialog", { name: "编辑配置" })).toHaveCount(0);
+    await expect(page.getByLabel("名称", { exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "编辑配置", exact: true }).click();
     await expect(page.getByLabel("名称", { exact: true })).toHaveValue(inputName);
     const concurrent = await admin.patch(`/api/v1/ingest/inputs/${input.id}`, {
@@ -564,11 +564,13 @@ test("解析规则与数据接入可在页面上完成创建，并真实接收�
       headers: { Origin: baseURL, "X-CSRF-Token": await csrf(admin) },
     });
     expect(concurrent.status()).toBe(200);
-    await expect(
-      page.getByRole("definition", { includeHidden: true }).filter({ hasText: "Updated Product" }),
-    ).toHaveCount(1);
+    await page.waitForResponse(async (response) =>
+      new URL(response.url()).pathname === `/api/v1/ingest/inputs/${input.id}` &&
+      response.request().method() === "GET" && response.ok() && (await response.json()).data.product === "Updated Product",
+    );
+    await expect(page.getByLabel("数据源产品", { exact: true })).toHaveValue("Actual Edge");
     await page.getByLabel("数据源厂商", { exact: true }).fill("Updated Vendor");
-    await page.getByRole("button", { name: "保存", exact: true }).click();
+    await page.getByRole("button", { name: "下一步", exact: true }).click();
     await expect(page.getByRole("definition").filter({ hasText: "Updated Vendor" })).toBeVisible();
     await expect(page.getByRole("definition").filter({ hasText: "Updated Product" })).toBeVisible();
     await page.getByRole("button", { name: "返回列表", exact: true }).click();
@@ -647,7 +649,7 @@ test("日志样本字段类型与处理结果", async ({ page }) => {
     await main
       .getByRole("textbox", { name: "日志样本", exact: true })
       .fill('{"name":" padded ","count":12,"enabled":true,"list":[1],"object":{"item":1},"empty":null}');
-    await main.getByRole("button", { name: "提取字段", exact: true }).last().click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
     await expect(main.getByRole("region", { name: "日志样本", exact: true })).toBeVisible();
     await expect(main.getByRole("button", { name: "重新提取", exact: true })).toHaveCount(0);
     await expect(main.getByRole("columnheader", { name: "操作", exact: true })).toHaveCSS("text-align", "left");
@@ -755,7 +757,7 @@ test("解析规则基础字段校验和重名恢复", async ({ page }) => {
     await ruleName.fill("E2E sample parser");
     await vendor.fill("𠮷".repeat(121));
     await main.getByRole("textbox", { name: "日志样本", exact: true }).fill(sample);
-    await main.getByRole("button", { name: "提取字段", exact: true }).last().click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
     await expect(vendor).toBeFocused();
     await expect(vendor).toHaveAttribute("aria-invalid", "true");
     await expect(vendor).toHaveAccessibleDescription(/120/);
@@ -764,20 +766,20 @@ test("解析规则基础字段校验和重名恢复", async ({ page }) => {
     await main.getByLabel("规则描述", { exact: true }).fill("Traffic mapping");
     await expect(vendor).toHaveAttribute("aria-invalid", "false");
 
-    await main.getByRole("button", { name: "提取字段", exact: true }).last().click();
-    await main.getByRole("button", { name: "字段映射", exact: true }).last().click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
     const sourceIP = main.getByRole("combobox", { name: "源字段 · 源 IP", exact: true });
     await sourceIP.fill("src");
     await sourceIP.press("Tab");
-    await main.getByRole("button", { name: "验证输出", exact: true }).click();
-    await main.getByRole("button", { name: "新建", exact: true }).click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
     await expect(ruleName).toBeFocused();
     await expect(ruleName).toHaveAccessibleDescription(/已存在/);
     await expect(main.getByRole("textbox", { name: "日志样本", exact: true })).toHaveValue(sample);
 
     await ruleName.fill(name);
-    await main.getByRole("button", { name: "预览保存", exact: true }).click();
-    await main.getByRole("button", { name: "新建", exact: true }).click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
     await expect(main.getByRole("link", { name, exact: true })).toBeVisible();
 
     const list = await admin.get(path, { params: { limit: 1, q: name } });
@@ -817,11 +819,11 @@ test("分隔符样本有第二条记录时留在原步骤", async ({ page }) => 
     await main.getByLabel("分隔符", { exact: true }).fill("|");
     const sample = main.getByRole("textbox", { name: "日志样本", exact: true });
     await sample.fill("one|two\nthree|four");
-    await main.getByRole("button", { name: "提取字段", exact: true }).last().click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
     await expect(sample).toHaveAttribute("aria-invalid", "true");
     await expect(sample).toBeFocused();
     await sample.fill('one|"two\nthree"');
-    await main.getByRole("button", { name: "提取字段", exact: true }).last().click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
     await expect(main.getByRole("region", { name: "提取字段", exact: true }).getByRole("row").filter({ hasText: "field_2" }))
       .toContainText(/two\s+three/);
 
@@ -851,7 +853,7 @@ test("分隔符样本有第二条记录时留在原步骤", async ({ page }) => 
     await main.getByRole("button", { name: "编辑", exact: true }).click();
     const updatedDescription = "Delimiter rule with an updated description";
     await main.getByLabel("规则描述", { exact: true }).fill(updatedDescription);
-    await main.getByRole("button", { name: "保存", exact: true }).click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
     await main.getByRole("link", { name: z.string().parse(stored.name), exact: true }).click();
     await expect(main.getByLabel("规则描述", { exact: true })).toHaveValue(updatedDescription);
     await expect(main.locator("time[datetime]")).toHaveAttribute("datetime", z.string().parse(stored.verification.verified_at));
@@ -875,7 +877,7 @@ test("认证活动按标准字段配置，样本缺失时使用枚举默认值",
     await main.getByRole("combobox", { name: "事件类型", exact: true }).fill("登录事件");
     await page.getByRole("option", { name: "认证活动", exact: true }).click();
     await main.getByRole("textbox", { name: "日志样本", exact: true }).fill('{"account":"alice%2Dlog","app":"sshd"}');
-    await main.getByRole("button", { name: "提取字段", exact: true }).last().click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
     const account = main.getByRole("row").filter({ has: page.getByRole("cell", { name: "account", exact: true }) });
     await account.getByRole("button", { name: "解码", exact: true }).click();
     const processor = page.getByRole("dialog", { name: "解码" });
@@ -901,7 +903,7 @@ test("认证活动按标准字段配置，样本缺失时使用枚举默认值",
     await supplement.getByRole("button", { name: "应用", exact: true }).click();
     await expect(main.getByRole("row").filter({ hasText: "outcome" })).toContainText("number");
 
-    await main.getByRole("button", { name: "字段映射", exact: true }).last().click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
     await expect(main.getByText("账号名称", { exact: true })).toBeVisible();
     const mappedField = (path: string) => main.locator(`[data-mapping-path="${path}"]`);
     await expect(mappedField("user.name").getByText("string", { exact: true })).toBeVisible();
@@ -910,7 +912,7 @@ test("认证活动按标准字段配置，样本缺失时使用枚举默认值",
       .getByRole("button", { name: /移除映射/ })
       .click();
     await expect(mappedField("message")).toHaveCount(0);
-    await main.getByRole("button", { name: "验证输出", exact: true }).click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
     await expect(main.getByRole("region", { name: "事件预览", exact: true })).toHaveCount(0);
     await expect(mappedField("service.name").getByRole("combobox")).toBeFocused();
     await expect(mappedField("user.name").getByRole("combobox")).toHaveAttribute("aria-invalid", "true");
@@ -945,14 +947,14 @@ test("认证活动按标准字段配置，样本缺失时使用枚举默认值",
     await page.getByRole("option", { name: "outcome number", exact: true }).click();
     await main.getByRole("combobox", { name: "默认值 · 操作结果", exact: true }).click();
     await page.getByRole("option", { name: "失败", exact: true }).click();
-    await main.getByRole("button", { name: "验证输出", exact: true }).click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
     await expect(main.getByRole("row").filter({ hasText: "操作结果" })).toContainText("默认值");
     await expect(main.getByRole("cell", { name: "账号名称 user.name", exact: true })).toBeVisible();
     await expect(main.getByRole("cell", { name: "失败 默认值", exact: true })).toBeVisible();
     await expect(main.getByText("解析成功", { exact: true })).toBeVisible();
     await main.getByRole("tab", { name: "OCSF JSON", exact: true }).click();
     await expect(main.getByRole("tabpanel")).toContainText('"status_id": 2');
-    await main.getByRole("button", { name: "新建", exact: true }).click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
     await expect(main.getByRole("link", { name, exact: true })).toBeVisible();
 
     const listed = await admin.get("/api/v1/ingest/parsing-rules", { params: { q: name } });
@@ -980,17 +982,17 @@ test("HTTP 映射预览区分非法状态码与缺失时的默认值", async ({ 
     await main.getByRole("button", { name: "添加样本", exact: true }).click();
     await main.getByRole("textbox", { name: "样本 1", exact: true }).fill('{"code":42,"path":"/first"}');
     await main.getByRole("textbox", { name: "样本 2", exact: true }).fill('{"path":"/second"}');
-    await main.getByRole("button", { name: "提取字段", exact: true }).last().click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
     await main.getByRole("button", { name: "高级设置" }).click();
     const encoding = main.getByRole("textbox", { name: "来源编码", exact: true });
     await encoding.fill("no-such-encoding");
-    await main.getByRole("button", { name: "字段映射", exact: true }).last().click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
     await expect(encoding).toBeFocused();
     await expect(encoding).toHaveAttribute("aria-invalid", "true");
     await encoding.fill("GBK");
-    await main.getByRole("button", { name: "字段映射", exact: true }).last().click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
     await expect(main.getByText(/至少配置一项/)).toHaveCount(0);
-    await main.getByRole("button", { name: "验证输出", exact: true }).click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
     const firstChoice = main.locator('[data-mapping-path] [aria-invalid="true"]');
     await expect(firstChoice).toHaveCount(1);
     await expect(firstChoice).toBeFocused();
@@ -1027,22 +1029,22 @@ test("HTTP 映射预览区分非法状态码与缺失时的默认值", async ({ 
     await expect(page.getByRole("option", { name: "499", exact: true })).toBeVisible();
     await status.press("Tab");
     await expect(status).toHaveValue("499");
-    await main.getByRole("button", { name: "验证输出", exact: true }).click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
 
     const result = main.getByRole("region", { name: "事件预览", exact: true });
     await expect(result).toHaveCount(0);
     const statusSource = main.getByRole("combobox", { name: "源字段 · HTTP 状态码", exact: true });
     await expect(statusSource).toBeFocused();
     await expect(statusSource).toHaveAccessibleDescription(/样本 1.*100.*599/);
-    await expect(main.getByRole("button", { name: "新建", exact: true })).toHaveCount(0);
+    await expect(main.getByRole("list", { name: "解析规则" }).locator('[aria-current="step"]')).toHaveText(/字段映射/);
     await main.getByRole("list", { name: "解析规则" }).getByRole("button", { name: /预览保存/ }).click();
     await expect(statusSource).toBeFocused();
     await expect(result).toHaveCount(0);
     await main.getByRole("list", { name: "解析规则" }).getByRole("button", { name: /基础配置/ }).click();
     await main.getByRole("textbox", { name: "样本 1", exact: true }).fill('{"code":"200","path":"/first"}');
-    await main.getByRole("button", { name: "提取字段", exact: true }).last().click();
-    await main.getByRole("button", { name: "字段映射", exact: true }).last().click();
-    await main.getByRole("button", { name: "验证输出", exact: true }).click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
 
     const statusRow = result.getByRole("row").filter({ hasText: "HTTP 状态码" });
     await expect(statusRow).toContainText("200");
@@ -1061,16 +1063,16 @@ test("HTTP 映射预览区分非法状态码与缺失时的默认值", async ({ 
     await result.getByRole("combobox", { name: "当前样本", exact: true }).click();
     await page.getByRole("option", { name: /^样本 1/ }).click();
     await expect(statusRow).toContainText("200");
-    await expect(main.getByRole("button", { name: "新建", exact: true })).toBeEnabled();
+    await expect(main.getByRole("button", { name: "下一步", exact: true })).toBeEnabled();
     await main.getByRole("button", { name: "上一步", exact: true }).click();
     await main.getByRole("button", { name: "添加字段映射", exact: true }).click();
-    await main.getByRole("button", { name: "验证输出", exact: true }).click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
     const missingTarget = pending.getByRole("combobox", { name: "搜索标准字段" });
     await expect(missingTarget).toBeFocused();
     await expect(missingTarget).toHaveAttribute("aria-invalid", "true");
     await expect(result).toHaveCount(0);
     await pending.getByRole("button", { name: "删除", exact: true }).click();
-    await main.getByRole("button", { name: "验证输出", exact: true }).click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
     await expect(result.getByRole("table")).toBeVisible();
   } finally {
     await admin.dispose();
@@ -1114,7 +1116,7 @@ test("Ingest 的只读会话可以查看接入和规则预览但不能写入", a
       await expect(page.getByLabel("名称", { exact: true })).not.toBeEditable();
       await progress.getByRole("button", { name: "预览保存" }).click();
       await expect(page.getByRole("region", { name: "事件预览" })).toBeVisible();
-      await expect(page.getByRole("button", { name: "保存", exact: true })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "下一步", exact: true })).toHaveCount(0);
       const draft = await reader.post("/api/v1/ingest/parsing-rules/extract", {
         data: { parse: { mode: "json" }, samples: ['{"value":"sample"}'] },
         headers: { Origin: baseURL, "X-CSRF-Token": await csrf(reader) },
@@ -1128,6 +1130,27 @@ test("Ingest 的只读会话可以查看接入和规则预览但不能写入", a
     } finally {
       await reader.dispose();
     }
+  } finally {
+    await admin.dispose();
+  }
+});
+
+test("接入向导在后续步骤可以回退或直接返回列表", async ({ page }) => {
+  const admin = await login(environment.SPX_E2E_USERNAME, environment.SPX_E2E_PASSWORD);
+  try {
+    await page.context().addCookies((await admin.storageState()).cookies);
+    await page.goto("/ingest/inputs/new");
+    const main = page.getByRole("main");
+    const name = main.getByLabel("名称", { exact: true });
+    await name.fill("Navigation draft");
+    const next = main.getByRole("button", { name: "下一步", exact: true });
+    await next.click();
+    await main.getByRole("button", { name: "上一步", exact: true }).click();
+    await expect(name).toHaveValue("Navigation draft");
+    await next.click();
+    await main.locator("header").getByRole("button", { name: "返回列表", exact: true }).click();
+    await expect(page).toHaveURL(/\/ingest\/inputs$/);
+    await expect(main.getByRole("link", { name: "新建接入点", exact: true })).toBeVisible();
   } finally {
     await admin.dispose();
   }
@@ -1172,7 +1195,7 @@ test("Kafka 向导验证连接信息并保存入站配置", async ({ page }) => 
 
     await sheet.getByRole("button", { name: "下一步" }).click();
     await sheet.getByRole("button", { name: "下一步" }).click();
-    await sheet.getByRole("button", { name: "创建并启用" }).click();
+    await sheet.getByRole("button", { name: "下一步", exact: true }).click();
     await expect(sheet.getByRole("heading", { name: inputName, exact: true })).toBeVisible();
     await expect(sheet.getByText(inputTopic, { exact: true })).toBeVisible();
     await expect(sheet.getByText("从接入创建时间开始", { exact: true })).toBeVisible();
@@ -1342,11 +1365,11 @@ test("同一接入点归一化网络、认证和异常事件", async ({ page }) 
       kind: "traffic", source: "192.0.2.1", alternate_source: "192.0.2.3", destination: "198.51.100.1",
     });
     const signInLog = JSON.stringify({ kind: "sign-in", account: "example", destination: "192.0.2.2", result: 1 });
-    await main.getByRole("button", { name: "提取字段", exact: true }).last().click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
     await expect(main.getByRole("heading", { name: "日志分流" })).toBeVisible();
-    await main.getByRole("button", { name: "字段映射", exact: true }).last().click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
     await expect(main.getByRole("heading", { name: "日志分流" })).toHaveCount(0);
-    await main.getByRole("button", { name: "预览保存", exact: true }).last().click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
     await expect(main.getByRole("region", { name: "事件预览" })).toBeVisible();
     await main.screenshot({ path: test.info().outputPath("mixed-rule-desktop.png") });
     await page.getByRole("button", { name: "切换到深色模式" }).click();
@@ -1362,21 +1385,21 @@ test("同一接入点归一化网络、认证和异常事件", async ({ page }) 
     await main.getByRole("button", { name: "复制规则", exact: true }).click();
     await main.getByRole("textbox", { name: "名称", exact: true }).fill(customName);
     await main.getByRole("textbox", { name: "日志样本", exact: true }).fill(exampleLog);
-    await main.getByRole("button", { name: "提取字段", exact: true }).last().click();
-    await main.getByRole("button", { name: "字段映射", exact: true }).last().click();
-    await main.getByRole("button", { name: "验证输出", exact: true }).click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
     await expect(main.getByRole("region", { name: "事件预览" })).toHaveCount(0);
     await expect(main.getByRole("alert")).toContainText("Sign in");
     await expect(main.getByRole("heading", { name: "日志分流" })).toBeVisible();
     await main.getByRole("list", { name: "解析规则" }).getByRole("button", { name: "基础配置" }).click();
     await main.getByRole("button", { name: "添加样本" }).click();
     await main.getByRole("textbox", { name: "样本 2", exact: true }).fill(signInLog);
-    await main.getByRole("button", { name: "提取字段", exact: true }).last().click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
     await main.getByRole("textbox", { name: "分支名称", exact: true }).fill("Connection closed");
-    await main.getByRole("button", { name: "字段映射", exact: true }).last().click();
-    await main.getByRole("button", { name: "验证输出", exact: true }).click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
     await expect(main.getByRole("region", { name: "事件预览" })).toContainText("Connection closed");
-    await main.getByRole("button", { name: "新建", exact: true }).click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
     await main.getByRole("link", { name: customName, exact: true }).click();
     await expect(main.getByRole("heading", { name: customName, exact: true })).toBeVisible();
     await expect(page).toHaveURL(/\/ingest\/parsing-rules\/[0-9a-f-]{36}/);
@@ -1386,18 +1409,18 @@ test("同一接入点归一化网络、认证和异常事件", async ({ page }) 
     const detail = (await detailReply.json()).data;
     await main.getByRole("button", { name: "编辑", exact: true }).click();
     await main.getByRole("textbox", { name: "日志样本", exact: true }).fill(exampleLog);
-    await main.getByRole("button", { name: "提取字段", exact: true }).last().click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
     await expect(main.getByRole("textbox", { name: "分支名称", exact: true })).toHaveValue("Connection closed");
     await main.getByRole("textbox", { name: "分支名称", exact: true }).fill("Closed firewall connection");
-    await main.getByRole("button", { name: "字段映射", exact: true }).last().click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
     const sourceIP = main.getByRole("combobox", { name: "源字段 · 源 IP", exact: true });
     await sourceIP.fill("alternate_source");
     await page.getByRole("option", { name: "alternate_source string", exact: true }).click();
     const previewResponse = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/ingest/parsing-rules/validate");
-    await main.getByRole("button", { name: "验证输出", exact: true }).click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
     expect((await (await previewResponse).json()).data.required_branches).toEqual([detail.definition.branches[0].id]);
-    await expect(main.getByRole("button", { name: "保存", exact: true })).toBeEnabled();
-    await main.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(main.getByRole("button", { name: "下一步", exact: true })).toBeEnabled();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
     await expect(main.getByRole("link", { name: customName, exact: true })).toBeVisible();
     const staleUpdate = await admin.patch(`/api/v1/ingest/parsing-rules/${ruleID}`, {
       data: {
@@ -1441,7 +1464,7 @@ test("同一接入点归一化网络、认证和异常事件", async ({ page }) 
     await main.getByRole("button", { name: "验证样本", exact: true }).click();
     await expect(main.getByRole("region", { name: "事件预览" })).toBeVisible();
     await main.getByRole("button", { name: "下一步" }).click();
-    await main.getByRole("button", { name: "创建并启用" }).click();
+    await main.getByRole("button", { name: "下一步", exact: true }).click();
     const credential = main.getByRole("region", { name: "设备令牌" });
     const token = (await credential.locator("code").textContent())?.trim();
     if (!token) throw new Error("接入点令牌未出现");

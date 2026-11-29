@@ -78,8 +78,8 @@ for (const scenario of cases) {
       await main.getByRole("combobox", { name: "事件类型", exact: true }).click();
       await page.getByRole("option", { name: scenario.eventClass, exact: true }).click();
       await main.getByRole("textbox", { name: "日志样本", exact: true }).fill(sample);
-      await main.getByRole("button", { name: "提取字段", exact: true }).last().click();
-      await main.getByRole("button", { name: "字段映射", exact: true }).last().click();
+      await main.getByRole("button", { name: "下一步", exact: true }).click();
+      await main.getByRole("button", { name: "下一步", exact: true }).click();
       await expect(main.locator('[data-mapping-path="activity_id"]')).toBeVisible();
       for (const [target, source, type] of scenario.fields) {
         let row = main.locator(`[data-mapping-path="${target}"]`);
@@ -94,9 +94,9 @@ for (const scenario of cases) {
         await picker.fill(source);
         await page.getByRole("option", { name: `${source} ${type}`, exact: true }).click();
       }
-      await main.getByRole("button", { name: "验证输出", exact: true }).click();
+      await main.getByRole("button", { name: "下一步", exact: true }).click();
       await expect(main.getByText("解析成功", { exact: true })).toBeVisible();
-      await main.getByRole("button", { name: "新建", exact: true }).click();
+      await main.getByRole("button", { name: "下一步", exact: true }).click();
       const savedRule = main.getByRole("link", { name: ruleName, exact: true });
       await expect(savedRule).toBeVisible();
       if (scenario.classUID === 4002) {
@@ -112,8 +112,8 @@ for (const scenario of cases) {
         await expect(method.getByRole("combobox").first()).toBeDisabled();
         await detailMain.getByRole("button", { name: "编辑", exact: true }).click();
         await detailMain.getByRole("textbox", { name: "日志样本", exact: true }).fill(sample);
-        await detailMain.getByRole("button", { name: "提取字段", exact: true }).last().click();
-        await detailMain.getByRole("button", { name: "字段映射", exact: true }).last().click();
+        await detailMain.getByRole("button", { name: "下一步", exact: true }).click();
+        await detailMain.getByRole("button", { name: "下一步", exact: true }).click();
         await expect(method.getByRole("combobox").first()).toHaveValue("method");
         await expect(method.getByRole("combobox").first()).toBeEnabled();
         await detail.setViewportSize({ width: 1000, height: 800 });
@@ -142,7 +142,7 @@ for (const scenario of cases) {
       await main.getByRole("button", { name: "验证样本" }).click();
       await expect(main.getByRole("region", { name: "事件预览" })).toContainText("解析成功");
       await main.getByRole("button", { name: "下一步" }).click();
-      await main.getByRole("button", { name: "创建并启用" }).click();
+      await main.getByRole("button", { name: "下一步", exact: true }).click();
       const credential = main.getByRole("region", { name: "设备令牌" });
       await expect(credential).toBeVisible();
       const token = (await credential.locator("code").textContent())?.trim();

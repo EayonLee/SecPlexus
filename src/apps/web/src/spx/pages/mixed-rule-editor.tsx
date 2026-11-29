@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon, ChevronDownIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon, ChevronDownIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { useFieldArray, useForm, useWatch } from "react-hook-form";
 
@@ -11,14 +11,12 @@ import { permissions } from "@/auth/permissions.gen";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldTitle } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
@@ -50,8 +48,7 @@ import { useCan } from "../components/access";
 import { FormInput } from "../components/forms";
 import { IngestConfirm } from "../components/ingest-feedback";
 import { IngestSection, SourceIdentityFields } from "../components/ingest-section";
-import { PageHeader } from "../components/page-header";
-import { WizardProgress } from "./ingest-input-controls";
+import { IngestWorkflow, WizardProgress } from "../components/ingest-workflow";
 import { type BranchValue, branchValue, MixedRuleBranch } from "./mixed-rule-branch";
 import { type MixedDefinition, mixedDefinition, newBranch, readEventValue } from "./mixed-rule-model";
 import { RuleRevisions } from "./rule-revisions";
@@ -887,52 +884,60 @@ export function MixedRuleEditor({
   if (uncoveredBranches.length) ruleProblems.push(wizard("uncoveredBranches", {
     names: format.list(uncoveredBranches.map((entry) => entry.name)),
   }));
+  function advance() {
+    if (step === 0 && metadataOnly && base) {
+      if (checkRuleMetadata()) void saveDefinition(base);
+    } else if (step === 0 && resumeReview && valid) {
+      if (checkRuleMetadata()) go(3);
+    } else if (step === 3) {
+      persist();
+    } else {
+      navigate(step + 1);
+    }
+  }
   return (
-    <section className="@container flex min-h-[min(70dvh,42rem)] min-w-0 flex-col gap-5">
-      <PageHeader
+    <>
+      <IngestWorkflow
         title={mapping && !copyRequested ? mapping.name : mt("createMapping")}
-        actions={
-          <div className="flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => (hasChanges && !readOnly ? setDiscard(true) : onClose())}
-            >
-              <ArrowLeftIcon data-icon="inline-start" />
-              {shared("backToList")}
-            </Button>
-            {readOnly && mapping && (
+        onReturn={() => hasChanges && !readOnly ? setDiscard(true) : onClose()}
+        onPrevious={step > 0 ? () => go(step - 1) : undefined}
+        onNext={step < 3 || !readOnly ? advance : undefined}
+        nextDisabled={(step === 1 && !canOpenMapping) || (step === 2 && !canPreview) || (step === 3 && !valid)}
+        pending={busy || save.isPending}
+        submitHint={step === 3 || metadataOnly ? (mapping && !copyRequested ? mt("save") : mt("create")) : undefined}
+        actions={readOnly && (
+          <>
+            {mapping && (
               <Button size="sm" variant="outline" onClick={() => setShowRevisions(true)}>
                 {wizard("revisionHistory")}
               </Button>
             )}
-            {readOnly && canWrite && mapping?.builtin && (
+            {canWrite && mapping?.builtin && (
               <Button size="sm" onClick={onCopy}>
                 {mt("copyRule")}
               </Button>
             )}
-            {readOnly && canWrite && mapping && !mapping.builtin && (
+            {canWrite && mapping && !mapping.builtin && (
               <Button size="sm" onClick={onEdit}>
                 {mt("edit")}
               </Button>
             )}
-          </div>
-        }
-      />
-      <WizardProgress
-        step={step}
-        labels={labels}
-        title={mt("title")}
-        onNavigate={busy || save.isPending ? undefined : navigate}
-        reachable={readOnly ? 3 : step + Number(nextAvailable)}
-      />
-      <Card className="min-w-0 gap-0 overflow-visible py-0">
+          </>
+        )}
+      >
+        <WizardProgress
+          step={step}
+          labels={labels}
+          title={mt("title")}
+          onNavigate={busy || save.isPending ? undefined : navigate}
+          reachable={readOnly ? 3 : step + Number(nextAvailable)}
+        />
         <section
           ref={stage}
           tabIndex={-1}
           aria-label={labels[step]}
           data-readonly={readOnly || undefined}
-          className="min-w-0 p-4 focus:outline-none sm:p-6 data-readonly:[&_[data-slot=input-group]:has(:disabled)]:opacity-100 data-readonly:[&_[data-slot=input-group-control]:disabled]:opacity-100 data-readonly:[&_[data-slot=select-trigger]:disabled]:opacity-100"
+          className="min-w-0 focus:outline-none data-readonly:[&_[data-slot=input-group]:has(:disabled)]:opacity-100 data-readonly:[&_[data-slot=input-group-control]:disabled]:opacity-100 data-readonly:[&_[data-slot=select-trigger]:disabled]:opacity-100"
         >
           {(step === 1 || step === 2) && ruleProblems.length > 0 && (
             <Alert variant="destructive" className="mb-4">
@@ -1598,52 +1603,7 @@ export function MixedRuleEditor({
             </div>
           )}
         </section>
-        <div className="sticky bottom-0 z-10 mt-auto flex flex-wrap justify-end gap-2 rounded-b-xl border-t bg-card px-4 py-3 sm:px-6">
-          {step > 0 && (
-            <Button size="sm" variant="outline" disabled={busy || save.isPending} onClick={() => go(step - 1)}>
-              {wizard("previous")}
-            </Button>
-          )}
-          {step === 0 && resumeReview && valid && (
-            <Button size="sm" onClick={() => checkRuleMetadata() && go(3)}>
-              {wizard("review")}
-            </Button>
-          )}
-          {step === 0 && (!resumeReview || !valid) && (
-            <Button size="sm" disabled={busy || (!inputSamples.length && !readOnly)} onClick={() => navigate(1)}>
-              {busy && <Spinner data-icon="inline-start" />}
-              {wizard("extraction")}
-            </Button>
-          )}
-          {step === 0 && metadataOnly && base && (
-            <Button
-              size="sm"
-              disabled={busy || save.isPending}
-              onClick={() => {
-                if (checkRuleMetadata()) void saveDefinition(base);
-              }}
-            >
-              {mt("save")}
-            </Button>
-          )}
-          {step === 1 && (
-            <Button size="sm" disabled={busy || !canOpenMapping} onClick={() => navigate(2)}>
-              {mt("fieldMap")}
-            </Button>
-          )}
-          {step === 2 && (
-            <Button size="sm" disabled={busy || !canPreview} onClick={() => navigate(3)}>
-              {busy && <Spinner data-icon="inline-start" />}
-              {wizard(readOnly ? "review" : "validateOutput")}
-            </Button>
-          )}
-          {step === 3 && !readOnly && (
-            <Button size="sm" disabled={!valid || save.isPending} onClick={persist}>
-              {mapping && !copyRequested ? mt("save") : mt("create")}
-            </Button>
-          )}
-        </div>
-      </Card>
+      </IngestWorkflow>
       {pendingType && typeChange && (
         <IngestConfirm
           title={wizard("changeEventType")}
@@ -1678,6 +1638,6 @@ export function MixedRuleEditor({
           onConfirm={onClose}
         />
       )}
-    </section>
+    </>
   );
 }
