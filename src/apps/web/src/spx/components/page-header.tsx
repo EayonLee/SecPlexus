@@ -16,10 +16,11 @@ export function PageHeader({
   actions?: ReactNode;
   trailingAction?: ReactNode;
 }) {
+  const hasTrailingAction = Boolean(trailingAction);
   return (
     <header
       className={
-        trailingAction
+        hasTrailingAction
           ? "grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]"
           : "flex min-w-0 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between"
       }
@@ -31,7 +32,7 @@ export function PageHeader({
       {actions && (
         <div
           className={
-            trailingAction
+            hasTrailingAction
               ? "col-span-2 row-start-2 flex flex-wrap items-center gap-2 sm:col-span-1 sm:col-start-2 sm:row-start-1"
               : "flex max-w-full flex-wrap items-center gap-2"
           }
@@ -39,7 +40,7 @@ export function PageHeader({
           {actions}
         </div>
       )}
-      {trailingAction && (
+      {hasTrailingAction && (
         <div className="col-start-2 row-start-1 justify-self-end sm:col-start-3">{trailingAction}</div>
       )}
     </header>
