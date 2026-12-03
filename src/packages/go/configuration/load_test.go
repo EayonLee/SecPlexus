@@ -1,8 +1,10 @@
 package configuration
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -136,5 +138,51 @@ func TestDiagnosticsIdentifyFieldsWithoutValues(t *testing.T) {
 	}
 	if err := Validate(cfg); err == nil || !strings.Contains(err.Error(), "app.port") || !strings.Contains(err.Error(), "gte=1") {
 		t.Fatalf("expected YAML field and constraint, got %v", err)
+	}
+}
+
+// TestSharedScalarExpansion 验证与 Rust 共同支持的 YAML 标量和字面凭据。
+func TestSharedScalarExpansion(t *testing.T) {
+	raw, err := os.ReadFile("../../contracts/config-expansion.fixture.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type result struct {
+		Default        string
+		Empty          string
+		EmptyIsDefault string `yaml:"empty_is_default" json:"empty_is_default"`
+		Credential     string
+		Nested         []string
+	}
+	var fixture struct {
+		Template    string
+		Unset       string
+		Environment map[string]string
+		Expected    result
+	}
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(fixture.Unset, "")
+	if err := os.Unsetenv(fixture.Unset); err != nil {
+		t.Fatal(err)
+	}
+	for name, value := range fixture.Environment {
+		t.Setenv(name, value)
+	}
+	file := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(file, []byte(fixture.Template), 0600); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := Read(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var actual result
+	if err := Decode(settings, &actual); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(actual, fixture.Expected) {
+		t.Fatal("configuration values diverged from the shared fixture")
 	}
 }

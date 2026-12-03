@@ -6,17 +6,38 @@
     "compiler": "1.0.1"
   },
   "category_labels": {
-    "other": {"zh-CN": "未分类"},
-    "system": {"zh-CN": "系统活动"},
-    "findings": {"zh-CN": "安全发现"},
-    "iam": {"zh-CN": "身份与访问管理"},
-    "network": {"zh-CN": "网络活动"},
-    "discovery": {"zh-CN": "发现"},
-    "application": {"zh-CN": "应用活动"},
-    "remediation": {"zh-CN": "修复"},
-    "unmanned_systems": {"zh-CN": "无人系统"}
+    "other": {
+      "zh-CN": "未分类"
+    },
+    "system": {
+      "zh-CN": "系统活动"
+    },
+    "findings": {
+      "zh-CN": "安全发现"
+    },
+    "iam": {
+      "zh-CN": "身份与访问管理"
+    },
+    "network": {
+      "zh-CN": "网络活动"
+    },
+    "discovery": {
+      "zh-CN": "发现"
+    },
+    "application": {
+      "zh-CN": "应用活动"
+    },
+    "remediation": {
+      "zh-CN": "修复"
+    },
+    "unmanned_systems": {
+      "zh-CN": "无人系统"
+    }
   },
-  "recommended_mapping_paths": ["message", "status_id"],
+  "recommended_mapping_paths": [
+    "message",
+    "status_id"
+  ],
   "classes": [
     {
       "name": "基础事件",
@@ -70,10 +91,28 @@
       "name": "认证活动",
       "description": "记录认证过程、登录、登出及其执行结果。",
       "aliases": {
-        "en": ["sign-in", "login", "logon", "logout"],
-        "zh-CN": ["登录事件", "登录失败", "登出事件", "身份认证"]
+        "en": [
+          "sign-in",
+          "login",
+          "logon",
+          "logout"
+        ],
+        "zh-CN": [
+          "登录事件",
+          "登录失败",
+          "登出事件",
+          "身份认证"
+        ]
       },
-      "recommended_mapping_paths": ["user.name", "user.uid", "service.name", "dst_endpoint.hostname", "dst_endpoint.ip", "src_endpoint.ip", "logon_type_id"],
+      "recommended_mapping_paths": [
+        "user.name",
+        "user.uid",
+        "service.name",
+        "dst_endpoint.hostname",
+        "dst_endpoint.ip",
+        "src_endpoint.ip",
+        "logon_type_id"
+      ],
       "fields": {
         "user.account.name": {},
         "user.account.uid": {},
@@ -279,10 +318,32 @@
     {
       "name": "网络活动",
       "description": "描述网络连接的建立、关闭、监听及流量观测。",
-      "recommended_mapping_paths": ["src_endpoint.ip", "dst_endpoint.ip", "src_endpoint.hostname", "dst_endpoint.hostname", "src_endpoint.port", "dst_endpoint.port", "connection_info.protocol_name", "traffic.bytes_in", "traffic.bytes_out"],
+      "recommended_mapping_paths": [
+        "src_endpoint.ip",
+        "dst_endpoint.ip",
+        "src_endpoint.hostname",
+        "dst_endpoint.hostname",
+        "src_endpoint.port",
+        "dst_endpoint.port",
+        "connection_info.protocol_name",
+        "traffic.bytes_in",
+        "traffic.bytes_out"
+      ],
       "fields": {
-        "traffic.bytes_in": {"unit": "bytes"},
-        "traffic.bytes_out": {"unit": "bytes"},
+        "tls.version": {
+          "name": "TLS 版本",
+          "description": "设备记录的 TLS 协议版本。"
+        },
+        "tls.sni": {
+          "name": "服务器名称指示",
+          "description": "客户端在 TLS 握手中提供的服务器名称。"
+        },
+        "traffic.bytes_in": {
+          "unit": "bytes"
+        },
+        "traffic.bytes_out": {
+          "unit": "bytes"
+        },
         "connection_info.uid": {},
         "connection_info.direction_id": {},
         "activity_id": {
@@ -520,11 +581,23 @@
     {
       "name": "HTTP 活动",
       "description": "记录 HTTP 请求和响应",
-      "recommended_mapping_paths": ["http_request.url.path", "http_response.code", "http_request.url.hostname", "src_endpoint.ip", "http_request.user_agent", "http_request.http_method"],
+      "recommended_mapping_paths": [
+        "http_request.url.path",
+        "http_response.code",
+        "http_request.url.hostname",
+        "src_endpoint.ip",
+        "http_request.user_agent",
+        "http_request.http_method"
+      ],
       "fields": {
         "http_request.http_method": {},
-        "http_request.body_length": {"unit": "bytes"},
-        "http_response.body_length": {"unit": "bytes"},
+        "http_request.body_length": {
+          "unit": "bytes"
+        },
+        "http_response.body_length": {
+          "unit": "bytes"
+        },
+        "connection_info.direction_id": {},
         "connection_info.uid": {},
         "http_request.url.url_string": {},
         "http_request.user_agent": {},
@@ -532,13 +605,51 @@
         "activity_id": {
           "name": "HTTP 方法",
           "description": "与 HTTP 方法对应的活动编码。",
-          "preferred_enum_values": [3, 6, 7, 9, 2, 4, 5, 1, 8]
+          "preferred_enum_values": [
+            3,
+            6,
+            7,
+            9,
+            2,
+            4,
+            5,
+            1,
+            8
+          ]
         },
         "src_endpoint.ip": {},
+        "src_endpoint.port": {
+          "name": "源端口",
+          "description": "报文源端点的传输层端口。"
+        },
         "dst_endpoint.ip": {},
+        "dst_endpoint.port": {
+          "name": "目的端口",
+          "description": "报文目的端点的传输层端口。"
+        },
         "http_request.url.path": {},
         "http_request.url.hostname": {},
-        "http_response.code": {}
+        "http_response.code": {},
+        "http_request.http_headers": {
+          "object_fields": [
+            "name",
+            "value"
+          ],
+          "name": "请求头",
+          "description": "设备上报的 HTTP 请求头，保留多个同名头。"
+        },
+        "http_response.http_headers": {
+          "object_fields": [
+            "name",
+            "value"
+          ],
+          "name": "响应头",
+          "description": "设备上报的 HTTP 响应头，保留多个同名头。"
+        },
+        "http_response.content_type": {
+          "name": "响应内容类型",
+          "description": "HTTP 响应所声明的媒体类型。"
+        }
       },
       "enum_labels": {
         "activity_id": {
@@ -801,11 +912,124 @@
       "class": "http_activity"
     },
     {
+      "class": "dhcp_activity",
+      "name": "DHCP 活动",
+      "description": "记录动态主机配置协议的消息和网络端点。",
+      "fields": {
+        "activity_id": {
+          "name": "活动类型 ID",
+          "description": "标识该协议观测到的操作。"
+        },
+        "src_endpoint.ip": {},
+        "dst_endpoint.ip": {},
+        "src_endpoint.port": {
+          "name": "源端口",
+          "description": "报文源端点的传输层端口。"
+        },
+        "dst_endpoint.port": {
+          "name": "目的端口",
+          "description": "报文目的端点的传输层端口。"
+        }
+      },
+      "enum_labels": {
+        "activity_id": {
+          "1": {
+            "name": "发现"
+          },
+          "2": {
+            "name": "提供"
+          },
+          "3": {
+            "name": "请求"
+          },
+          "4": {
+            "name": "拒绝"
+          },
+          "5": {
+            "name": "确认"
+          },
+          "6": {
+            "name": "否认"
+          },
+          "7": {
+            "name": "释放"
+          },
+          "8": {
+            "name": "通知"
+          },
+          "9": {
+            "name": "到期"
+          }
+        }
+      }
+    },
+    {
+      "class": "ftp_activity",
+      "name": "FTP 活动",
+      "description": "记录文件传输协议命令和通信端点。",
+      "fields": {
+        "activity_id": {
+          "name": "活动类型 ID",
+          "description": "标识该协议观测到的操作。"
+        },
+        "src_endpoint.ip": {},
+        "dst_endpoint.ip": {},
+        "src_endpoint.port": {
+          "name": "源端口",
+          "description": "报文源端点的传输层端口。"
+        },
+        "dst_endpoint.port": {
+          "name": "目的端口",
+          "description": "报文目的端点的传输层端口。"
+        },
+        "command": {
+          "name": "FTP 命令",
+          "description": "来源记录中的 FTP 命令名称。"
+        }
+      },
+      "enum_labels": {
+        "activity_id": {
+          "1": {
+            "name": "上传"
+          },
+          "2": {
+            "name": "下载"
+          },
+          "3": {
+            "name": "轮询"
+          },
+          "4": {
+            "name": "删除"
+          },
+          "5": {
+            "name": "重命名"
+          },
+          "6": {
+            "name": "列出"
+          }
+        }
+      }
+    },
+    {
       "name": "DNS 活动",
       "description": "记录 DNS 查询和响应",
-      "recommended_mapping_paths": ["src_endpoint.ip", "dst_endpoint.ip", "query.hostname", "query.type", "rcode_id", "answers"],
+      "recommended_mapping_paths": [
+        "src_endpoint.ip",
+        "dst_endpoint.ip",
+        "query.hostname",
+        "query.type",
+        "rcode_id",
+        "answers"
+      ],
       "fields": {
-        "answers": {"object_fields": ["rdata", "type", "ttl"]},
+        "answers": {
+          "object_fields": [
+            "rdata",
+            "type",
+            "ttl"
+          ]
+        },
+        "connection_info.direction_id": {},
         "connection_info.uid": {},
         "rcode_id": {},
         "opcode_id": {},
@@ -818,7 +1042,15 @@
           }
         },
         "src_endpoint.ip": {},
+        "src_endpoint.port": {
+          "name": "源端口",
+          "description": "报文源端点的传输层端口。"
+        },
         "dst_endpoint.ip": {},
+        "dst_endpoint.port": {
+          "name": "目的端口",
+          "description": "报文目的端点的传输层端口。"
+        },
         "query.hostname": {},
         "query.type": {},
         "rcode": {}
@@ -829,13 +1061,23 @@
     {
       "name": "进程活动",
       "description": "记录进程启动、结束和其他操作",
-      "recommended_mapping_paths": ["process.name", "process.cmd_line", "process.uid", "process.parent_process.uid"],
+      "recommended_mapping_paths": [
+        "process.name",
+        "process.cmd_line",
+        "process.uid",
+        "process.parent_process.uid"
+      ],
       "fields": {
         "actor.process.pid": {},
         "actor.process.uid": {},
         "device.ip": {},
         "process.parent_process.uid": {},
-        "process.file.hashes": {"object_fields": ["algorithm_id", "value"]},
+        "process.file.hashes": {
+          "object_fields": [
+            "algorithm_id",
+            "value"
+          ]
+        },
         "process.cpid": {},
         "process.cmd_line": {},
         "process.parent_process.pid": {},
@@ -865,12 +1107,22 @@
     {
       "name": "文件系统活动",
       "description": "记录文件创建、读取和修改等操作",
-      "recommended_mapping_paths": ["file.path", "actor.user.name", "actor.process.uid", "device.hostname"],
+      "recommended_mapping_paths": [
+        "file.path",
+        "actor.user.name",
+        "actor.process.uid",
+        "device.hostname"
+      ],
       "fields": {
         "actor.process.pid": {},
         "actor.process.uid": {},
         "device.ip": {},
-        "file.hashes": {"object_fields": ["algorithm_id", "value"]},
+        "file.hashes": {
+          "object_fields": [
+            "algorithm_id",
+            "value"
+          ]
+        },
         "activity_id": {
           "name": "活动类型 ID",
           "description": "标识文件创建、读取、修改、删除等文件系统操作。",
@@ -897,7 +1149,10 @@
     {
       "name": "账号变更",
       "description": "记录账号及策略的变更",
-      "recommended_mapping_paths": ["actor.user.name", "src_endpoint.ip"],
+      "recommended_mapping_paths": [
+        "actor.user.name",
+        "src_endpoint.ip"
+      ],
       "fields": {
         "src_endpoint.ip": {},
         "activity_id": {
@@ -919,7 +1174,10 @@
     {
       "name": "用户管理",
       "description": "记录创建、更新、启用、禁用等用户管理操作",
-      "recommended_mapping_paths": ["actor.user.name", "src_endpoint.ip"],
+      "recommended_mapping_paths": [
+        "actor.user.name",
+        "src_endpoint.ip"
+      ],
       "fields": {
         "user.account.name": {},
         "user.account.uid": {},
@@ -982,13 +1240,24 @@
     {
       "name": "API 活动",
       "description": "记录 API 操作及调用结果",
-      "recommended_mapping_paths": ["api.service.name", "cloud.provider", "status_code", "api.request.uid"],
+      "recommended_mapping_paths": [
+        "api.service.name",
+        "cloud.provider",
+        "status_code",
+        "api.request.uid"
+      ],
       "fields": {
         "actor.app_name": {},
         "actor.app_uid": {},
         "actor.invoked_by": {},
         "api.request.uid": {},
-        "resources": {"object_fields": ["name", "uid", "type"]},
+        "resources": {
+          "object_fields": [
+            "name",
+            "uid",
+            "type"
+          ]
+        },
         "cloud.account.uid": {},
         "cloud.region": {},
         "src_endpoint.hostname": {},
@@ -1015,9 +1284,19 @@
     {
       "name": "检测发现",
       "description": "记录安全产品的检测结果",
-      "recommended_mapping_paths": ["finding_info.title", "resources", "confidence_id"],
+      "recommended_mapping_paths": [
+        "finding_info.title",
+        "resources",
+        "confidence_id"
+      ],
       "fields": {
-        "resources": {"object_fields": ["name", "uid", "type"]},
+        "resources": {
+          "object_fields": [
+            "name",
+            "uid",
+            "type"
+          ]
+        },
         "finding_info.analytic.type_id": {},
         "finding_info.analytic.name": {},
         "finding_info.analytic.uid": {},
@@ -1049,9 +1328,18 @@
     {
       "name": "漏洞发现",
       "description": "记录来源产品发现的漏洞",
-      "recommended_mapping_paths": ["finding_info.title", "resources"],
+      "recommended_mapping_paths": [
+        "finding_info.title",
+        "resources"
+      ],
       "fields": {
-        "resources": {"object_fields": ["name", "uid", "type"]},
+        "resources": {
+          "object_fields": [
+            "name",
+            "uid",
+            "type"
+          ]
+        },
         "confidence_id": {},
         "activity_id": {
           "name": "活动类型 ID",
@@ -1073,11 +1361,156 @@
         "finding_info.title": {},
         "finding_info.desc": {},
         "vulnerabilities": {
-          "object_fields": ["cve.uid", "advisory.uid", "cwe.uid", "affected_packages.name", "affected_packages.version", "title", "severity"]
+          "object_fields": [
+            "cve.uid",
+            "advisory.uid",
+            "cwe.uid",
+            "affected_packages.name",
+            "affected_packages.version",
+            "title",
+            "severity"
+          ]
         }
       },
       "enum_labels": {},
       "class": "vulnerability_finding"
+    },
+    {
+      "class": "email_activity",
+      "name": "邮件活动",
+      "description": "记录邮件发送、接收、扫描和转发等活动。",
+      "recommended_mapping_paths": [
+        "email.from",
+        "email.to",
+        "email.message_uid",
+        "email.subject",
+        "message_trace_uid",
+        "status_id"
+      ],
+      "fields": {
+        "activity_id": {
+          "name": "邮件活动",
+          "description": "发送、接收、扫描或跟踪等邮件活动。"
+        },
+        "direction_id": {
+          "name": "邮件方向",
+          "description": "邮件相对机构的传输方向。"
+        },
+        "email.from": {
+          "name": "邮件头发件人",
+          "description": "由邮件 From 头提供的发件人。"
+        },
+        "email.to": {
+          "name": "邮件头收件人",
+          "description": "由邮件 To 头提供的收件人。"
+        },
+        "email.cc": {
+          "name": "邮件头抄送",
+          "description": "由邮件 Cc 头提供的收件人。"
+        },
+        "email.subject": {
+          "name": "主题",
+          "description": "邮件头中的主题。"
+        },
+        "email.message_uid": {
+          "name": "Message-ID",
+          "description": "邮件头中的全局消息标识。"
+        },
+        "email.uid": {
+          "name": "邮件线程 ID",
+          "description": "来源邮件线程标识。"
+        },
+        "email.size": {
+          "name": "邮件大小",
+          "description": "包含附件的邮件大小，单位字节。"
+        },
+        "email.files": {
+          "name": "附件",
+          "description": "邮件附件及其文件属性。",
+          "object_fields": [
+            "name",
+            "type_id",
+            "ext",
+            "path",
+            "mime_type",
+            "size",
+            "hashes.algorithm_id",
+            "hashes.value"
+          ]
+        },
+        "email.urls": {
+          "name": "邮件链接",
+          "description": "邮件中包含的 URL。",
+          "object_fields": [
+            "url_string",
+            "path",
+            "hostname",
+            "scheme",
+            "port"
+          ]
+        },
+        "from": {
+          "name": "信封发件人",
+          "description": "SMTP 信封中的发件地址。"
+        },
+        "to": {
+          "name": "信封收件人",
+          "description": "SMTP 信封中的收件地址。"
+        },
+        "message_trace_uid": {
+          "name": "邮件跟踪 ID",
+          "description": "用于追踪邮件传输的服务标识。"
+        },
+        "protocol_name": {
+          "name": "协议",
+          "description": "传输邮件使用的协议。"
+        }
+      },
+      "enum_labels": {
+        "activity_id": {
+          "0": {
+            "name": "未知"
+          },
+          "1": {
+            "name": "发送"
+          },
+          "2": {
+            "name": "接收"
+          },
+          "3": {
+            "name": "扫描"
+          },
+          "4": {
+            "name": "跟踪"
+          },
+          "5": {
+            "name": "邮件中继"
+          },
+          "99": {
+            "name": "其他"
+          }
+        },
+        "direction_id": {
+          "0": {
+            "name": "未知"
+          },
+          "1": {
+            "name": "入站"
+          },
+          "2": {
+            "name": "出站"
+          },
+          "3": {
+            "name": "内部"
+          },
+          "4": {
+            "name": "本地"
+          },
+          "99": {
+            "name": "其他"
+          }
+        }
+      }
     }
   ],
   "extensions": {
@@ -1125,60 +1558,24 @@
       "json_type": "string",
       "name": {
         "en": "Input ID",
-        "zh-CN": "接入点 ID"
+        "zh-CN": "数据接入 ID"
       },
       "description": {
         "en": "The SecPlexus input that received the event.",
-        "zh-CN": "接收事件的 SecPlexus 接入点。"
+        "zh-CN": "接收事件的 SecPlexus 数据接入。"
       },
       "required": true
-    },
-    "metadata.spx.parsing_rule_id": {
-      "type": "string_t",
-      "json_type": "string",
-      "name": {
-        "en": "Parsing Rule ID",
-        "zh-CN": "解析规则 ID"
-      },
-      "description": {
-        "en": "Identifier of the parsing rule used by this input.",
-        "zh-CN": "本次归一化实际使用的解析规则标识。"
-      }
     },
     "metadata.spx.parsing_rule_version": {
       "type": "integer_t",
       "json_type": "integer",
       "name": {
-        "en": "Parsing Rule Revision",
-        "zh-CN": "解析规则修订号"
+        "en": "Parsing Rule Version",
+        "zh-CN": "解析规则版本"
       },
       "description": {
         "en": "Revision of the parsing rule used by this input.",
-        "zh-CN": "本次归一化实际使用的正整数规则修订号。"
-      }
-    },
-    "metadata.spx.vendor": {
-      "type": "string_t",
-      "json_type": "string",
-      "name": {
-        "en": "Source Vendor",
-        "zh-CN": "来源厂商"
-      },
-      "description": {
-        "en": "Vendor recorded on the input.",
-        "zh-CN": "接入点配置记录的来源厂商。"
-      }
-    },
-    "metadata.spx.product": {
-      "type": "string_t",
-      "json_type": "string",
-      "name": {
-        "en": "Source Product",
-        "zh-CN": "来源产品"
-      },
-      "description": {
-        "en": "Product recorded on the input.",
-        "zh-CN": "接入点配置记录的来源产品。"
+        "zh-CN": "本次归一化实际使用的正整数规则版本。"
       }
     },
     "metadata.spx.parse.outcome": {
@@ -1193,46 +1590,149 @@
         "zh-CN": "记录的归一化质量。"
       }
     },
-    "metadata.spx.branch_id": {
+    "metadata.spx.source_record_id": {
       "type": "string_t",
       "json_type": "string",
       "name": {
-        "en": "Branch identifier",
-        "zh-CN": "解析分支"
+        "en": "Source Record ID",
+        "zh-CN": "来源记录 ID"
       },
       "description": {
-        "en": "Matched branch within the rule revision.",
-        "zh-CN": "规则修订中命中的分支。"
+        "en": "Stable identifier of the source record before parsing.",
+        "zh-CN": "解析前来源记录的稳定标识。"
       }
     },
-    "metadata.spx.time_source": {
-      "type": "string_t",
-      "json_type": "string",
-      "name": {
-        "en": "Event time source",
-        "zh-CN": "事件时间来源"
-      },
-      "description": {
-        "en": "Source timestamp or ingestion time.",
-        "zh-CN": "来源时间戳或接收时间。"
-      }
-    },
-    "metadata.spx.candidate_class_uid": {
+    "metadata.spx.source_revision": {
       "type": "integer_t",
       "json_type": "integer",
       "name": {
-        "en": "Candidate event class",
-        "zh-CN": "候选事件类"
+        "en": "Input Revision",
+        "zh-CN": "数据接入修订号"
       },
       "description": {
-        "en": "Class matched by a rule but not satisfied by the output.",
-        "zh-CN": "规则匹配但输出未满足其契约的事件类。"
+        "en": "Positive configuration revision of the input used to process the record.",
+        "zh-CN": "处理报文时使用的数据接入配置修订号，从 1 开始。"
+      }
+    },
+    "metadata.spx.output_index": {
+      "type": "integer_t",
+      "json_type": "integer",
+      "name": {
+        "en": "Output Index",
+        "zh-CN": "候选输出位置"
+      },
+      "description": {
+        "en": "Zero-based candidate position within the output of one record, retaining gaps for rejected candidates.",
+        "zh-CN": "从 0 开始的报文候选输出位置，拒绝的候选保留原位置。"
+      }
+    },
+    "metadata.spx.input_name": {
+      "type": "string_t",
+      "json_type": "string",
+      "name": {
+        "en": "Input name",
+        "zh-CN": "数据接入名称"
+      },
+      "description": {
+        "en": "Display name of the input used when the event was received.",
+        "zh-CN": "接收报文时使用的数据接入名称。"
+      }
+    },
+    "metadata.spx.raw_data_status": {
+      "type": "string_t",
+      "json_type": "string",
+      "name": {
+        "en": "Raw Data Status",
+        "zh-CN": "原文留存状态"
+      },
+      "description": {
+        "en": "Archive publication decision for the source record.",
+        "zh-CN": "该来源记录的原文留存决定。"
+      }
+    },
+    "metadata.spx.raw_data_expires_at": {
+      "type": "timestamp_t",
+      "json_type": "integer",
+      "name": {
+        "en": "Raw Data Expires At",
+        "zh-CN": "原文到期时间"
+      },
+      "description": {
+        "en": "UTC epoch milliseconds at which raw data can no longer be read.",
+        "zh-CN": "原文停止授权读取的 UTC Unix 纪元毫秒。"
+      },
+      "unit": "ms"
+    },
+    "metadata.spx.raw_data_partition": {
+      "type": "integer_t",
+      "json_type": "integer",
+      "name": {"en": "Raw Data Partition", "zh-CN": "原文传输分区"},
+      "description": {"en": "Kafka partition acknowledged for the source record.", "zh-CN": "已确认原始记录的 Kafka 分区。"}
+    },
+    "metadata.spx.raw_data_offset": {
+      "type": "long_t",
+      "json_type": "integer",
+      "name": {"en": "Raw Data Offset", "zh-CN": "原文传输位点"},
+      "description": {"en": "Kafka offset acknowledged for the source record.", "zh-CN": "已确认原始记录在 Kafka 分区内的位点。"}
+    },
+    "metadata.spx.http_evidence": {
+      "type": "object_t",
+      "json_type": "object",
+      "name": {
+        "en": "HTTP Evidence",
+        "zh-CN": "HTTP 报文定位"
+      },
+      "description": {
+        "en": "Source record location used by authorized HTTP evidence views.",
+        "zh-CN": "授权读取原文时使用的 HTTP 报文定位。"
+      }
+    },
+    "metadata.spx.http_evidence.request_body_status": {
+      "type": "string_t",
+      "json_type": "string",
+      "name": {"en": "Request Body Evidence Status", "zh-CN": "请求正文证据状态"},
+      "description": {"en": "Body scope explicitly reported by the device: truncated or summary.", "zh-CN": "设备明确标记的正文范围：截断或仅摘要。"}
+    },
+    "metadata.spx.http_evidence.response_body_status": {
+      "type": "string_t",
+      "json_type": "string",
+      "name": {"en": "Response Body Evidence Status", "zh-CN": "响应正文证据状态"},
+      "description": {"en": "Body scope explicitly reported by the device: truncated or summary.", "zh-CN": "设备明确标记的正文范围：截断或仅摘要。"}
+    },
+    "metadata.spx.http_evidence.request_body_path": {
+      "type": "string_t",
+      "json_type": "string",
+      "name": {
+        "en": "Request Body Source Path",
+        "zh-CN": "请求正文源路径"
+      },
+      "description": {
+        "en": "Source record location used by authorized HTTP evidence views.",
+        "zh-CN": "授权读取原文时使用的 HTTP 报文定位。"
+      }
+    },
+    "metadata.spx.http_evidence.response_body_path": {
+      "type": "string_t",
+      "json_type": "string",
+      "name": {
+        "en": "Response Body Source Path",
+        "zh-CN": "响应正文源路径"
+      },
+      "description": {
+        "en": "Source record location used by authorized HTTP evidence views.",
+        "zh-CN": "授权读取原文时使用的 HTTP 报文定位。"
       }
     }
   },
   "fields": {
-    "metadata.original_event_uid": {"name": "来源事件 ID", "description": "来源系统为单条事件分配的唯一标识。"},
-    "metadata.event_code": {"name": "来源事件代码", "description": "来源产品定义的事件代码，例如 Windows 4624。"},
+    "metadata.original_event_uid": {
+      "name": "来源事件 ID",
+      "description": "来源系统为单条事件分配的唯一标识。"
+    },
+    "metadata.event_code": {
+      "name": "来源事件代码",
+      "description": "来源产品定义的事件代码，例如 Windows 4624。"
+    },
     "activity_name": {
       "name": "活动名称",
       "description": "活动无法映射至标准编码时保留来源标签。",
@@ -1260,7 +1760,11 @@
       "description": "描述事件来源产品、规范版本和处理信息。",
       "owner": "platform"
     },
-    "metadata.profiles": {"name": "OCSF Profile 列表", "description": "本条事件实际使用的 OCSF Profile。", "owner": "platform"},
+    "metadata.profiles": {
+      "name": "OCSF Profile 列表",
+      "description": "本条事件实际使用的 OCSF Profile。",
+      "owner": "platform"
+    },
     "metadata.labels": {
       "name": "元数据标签",
       "description": "可用于分类和查找事件的标签列表。"
@@ -1271,12 +1775,14 @@
       "owner": "platform"
     },
     "metadata.product.name": {
-      "name": "产品名称",
-      "description": "产生原始事件的产品名称。"
+      "name": "产品",
+      "description": "产生原始事件的产品名称。",
+      "owner": "platform"
     },
     "metadata.product.vendor_name": {
-      "name": "产品厂商",
-      "description": "提供该产品的厂商名称。"
+      "name": "厂商",
+      "description": "提供该产品的厂商名称。",
+      "owner": "platform"
     },
     "metadata.product.version": {
       "name": "产品版本",
@@ -1299,7 +1805,7 @@
         "en": "Required when severity_id is 99.",
         "zh-CN": "severity_id 为 99 时必填。"
       },
-      "owner": "platform"
+      "owner": "mapping"
     },
     "severity_id": {
       "name": "严重程度",
@@ -1308,7 +1814,7 @@
         "en": "Provide severity when the code is 99.",
         "zh-CN": "当编码为 99 时，提供 severity。"
       },
-      "owner": "platform"
+      "owner": "mapping"
     },
     "status": {
       "name": "结果原值",
@@ -1334,7 +1840,7 @@
       "name": "事件发生时间",
       "description": "UTC Unix 纪元毫秒，表示事件实际发生时间。",
       "unit": "ms",
-      "owner": "platform"
+      "owner": "mapping"
     },
     "type_uid": {
       "name": "事件类型 ID",
@@ -1345,39 +1851,149 @@
       "name": "未映射字段",
       "description": "规则未使用且按平台策略保留的来源字段。",
       "owner": "platform"
+    },
+    "metadata.transformation_info_list": {
+      "name": "转换记录",
+      "description": "事件经过的映射和转换。",
+      "owner": "platform"
+    },
+    "metadata.transformation_info_list.name": {
+      "name": "解析规则名称",
+      "description": "实施该次解析转换的规则名称。",
+      "owner": "platform"
+    },
+    "metadata.transformation_info_list.uid": {
+      "name": "解析规则 ID",
+      "description": "实施该次解析转换的规则标识。",
+      "owner": "platform"
+    },
+    "raw_data": {
+      "name": "原始日志",
+      "description": "归一化前接收的原始内容。",
+      "owner": "platform"
     }
   },
   "field_labels": {
-    "actor.process.pid": {"name": "发起进程 PID", "description": "操作系统分配给发起进程的编号。"},
-    "actor.process.uid": {"name": "发起进程唯一标识", "description": "来源产品分配的进程标识，可跨同一进程的多条活动关联。"},
-    "device.ip": {"name": "设备 IP", "description": "产生活动的设备地址。"},
-    "file.hashes": {"name": "文件哈希", "description": "每项包含哈希算法和文件摘要。"},
-    "process.file.hashes": {"name": "映像文件哈希", "description": "可执行文件的哈希算法及摘要。"},
-    "process.parent_process.uid": {"name": "父进程唯一标识", "description": "来源产品为父进程分配的标识。"},
-    "actor.app_name": {"name": "调用应用名称", "description": "发起操作的应用名称。"},
-    "actor.app_uid": {"name": "调用应用标识", "description": "来源系统中发起操作的应用标识。"},
-    "actor.invoked_by": {"name": "调用服务", "description": "代表用户或其他服务发起操作的服务名称。"},
-    "api.request.uid": {"name": "API 请求 ID", "description": "服务端用于回查本次请求的标识。"},
-    "resources": {"name": "受影响资源", "description": "保留每个目标资源的名称或标识及其类型。"},
-    "cloud.account.uid": {"name": "云账号标识", "description": "事件所属的云账号标识。"},
-    "cloud.region": {"name": "云区域", "description": "云提供商为事件发生区域分配的名称。"},
-    "user.account.name": {"name": "账号名称", "description": "身份所属账号的名称。"},
-    "user.account.uid": {"name": "账号标识", "description": "身份所属账号的唯一标识。"},
-    "service.uid": {"name": "服务标识", "description": "接受认证的服务标识。"},
-    "session.uid": {"name": "会话标识", "description": "来源系统用于关联同一会话的标识。"},
-    "privileges": {"name": "权限列表", "description": "本次用户管理活动涉及的权限。"},
-    "updated_user.name": {"name": "变更后用户名", "description": "用户管理操作完成后的用户名。"},
-    "updated_user.uid": {"name": "变更后用户标识", "description": "用户管理操作完成后的用户标识。"},
-    "traffic.bytes_in": {"name": "目的到源字节数", "description": "本次观测期间从目的端点传输到源端点的网络层字节数。"},
-    "traffic.bytes_out": {"name": "源到目的字节数", "description": "本次观测期间从源端点传输到目的端点的网络层字节数。"},
-    "connection_info.uid": {"name": "连接标识", "description": "来源系统用于关联同一网络连接的标识。"},
-    "answers": {"name": "DNS 应答记录", "description": "保留每条应答的数据、记录类型及可用的生存时间。"},
-    "http_request.http_method": {"name": "请求方法原文", "description": "来源请求中的 HTTP 方法标记，例如 GET。"},
-    "http_request.body_length": {"name": "请求正文长度", "description": "实际请求正文的字节数。"},
-    "http_response.body_length": {"name": "响应正文长度", "description": "实际响应正文的字节数。"},
-    "finding_info.analytic.type_id": {"name": "检测规则类型", "description": "产生这项发现的分析规则类型。"},
-    "finding_info.analytic.name": {"name": "检测规则名称", "description": "产生这项发现的分析规则名称。"},
-    "finding_info.analytic.uid": {"name": "检测规则标识", "description": "来源系统为分析规则分配的标识。"},
+    "actor.process.pid": {
+      "name": "发起进程 PID",
+      "description": "操作系统分配给发起进程的编号。"
+    },
+    "actor.process.uid": {
+      "name": "发起进程唯一标识",
+      "description": "来源产品分配的进程标识，可跨同一进程的多条活动关联。"
+    },
+    "device.ip": {
+      "name": "设备 IP",
+      "description": "产生活动的设备地址。"
+    },
+    "file.hashes": {
+      "name": "文件哈希",
+      "description": "每项包含哈希算法和文件摘要。"
+    },
+    "process.file.hashes": {
+      "name": "映像文件哈希",
+      "description": "可执行文件的哈希算法及摘要。"
+    },
+    "process.parent_process.uid": {
+      "name": "父进程唯一标识",
+      "description": "来源产品为父进程分配的标识。"
+    },
+    "actor.app_name": {
+      "name": "调用应用名称",
+      "description": "发起操作的应用名称。"
+    },
+    "actor.app_uid": {
+      "name": "调用应用标识",
+      "description": "来源系统中发起操作的应用标识。"
+    },
+    "actor.invoked_by": {
+      "name": "调用服务",
+      "description": "代表用户或其他服务发起操作的服务名称。"
+    },
+    "api.request.uid": {
+      "name": "API 请求 ID",
+      "description": "服务端用于回查本次请求的标识。"
+    },
+    "resources": {
+      "name": "受影响资源",
+      "description": "保留每个目标资源的名称或标识及其类型。"
+    },
+    "cloud.account.uid": {
+      "name": "云账号标识",
+      "description": "事件所属的云账号标识。"
+    },
+    "cloud.region": {
+      "name": "云区域",
+      "description": "云提供商为事件发生区域分配的名称。"
+    },
+    "user.account.name": {
+      "name": "账号名称",
+      "description": "身份所属账号的名称。"
+    },
+    "user.account.uid": {
+      "name": "账号标识",
+      "description": "身份所属账号的唯一标识。"
+    },
+    "service.uid": {
+      "name": "服务标识",
+      "description": "接受认证的服务标识。"
+    },
+    "session.uid": {
+      "name": "会话标识",
+      "description": "来源系统用于关联同一会话的标识。"
+    },
+    "privileges": {
+      "name": "权限列表",
+      "description": "本次用户管理活动涉及的权限。"
+    },
+    "updated_user.name": {
+      "name": "变更后用户名",
+      "description": "用户管理操作完成后的用户名。"
+    },
+    "updated_user.uid": {
+      "name": "变更后用户标识",
+      "description": "用户管理操作完成后的用户标识。"
+    },
+    "traffic.bytes_in": {
+      "name": "目的到源字节数",
+      "description": "本次观测期间从目的端点传输到源端点的网络层字节数。"
+    },
+    "traffic.bytes_out": {
+      "name": "源到目的字节数",
+      "description": "本次观测期间从源端点传输到目的端点的网络层字节数。"
+    },
+    "connection_info.uid": {
+      "name": "连接标识",
+      "description": "来源系统用于关联同一网络连接的标识。"
+    },
+    "answers": {
+      "name": "DNS 应答记录",
+      "description": "保留每条应答的数据、记录类型及可用的生存时间。"
+    },
+    "http_request.http_method": {
+      "name": "请求方法原文",
+      "description": "来源请求中的 HTTP 方法标记，例如 GET。"
+    },
+    "http_request.body_length": {
+      "name": "请求正文长度",
+      "description": "实际请求正文的字节数。"
+    },
+    "http_response.body_length": {
+      "name": "响应正文长度",
+      "description": "实际响应正文的字节数。"
+    },
+    "finding_info.analytic.type_id": {
+      "name": "检测规则类型",
+      "description": "产生这项发现的分析规则类型。"
+    },
+    "finding_info.analytic.name": {
+      "name": "检测规则名称",
+      "description": "产生这项发现的分析规则名称。"
+    },
+    "finding_info.analytic.uid": {
+      "name": "检测规则标识",
+      "description": "来源系统为分析规则分配的标识。"
+    },
     "src_endpoint.hostname": {
       "name": "源主机名",
       "description": "发起操作的网络端点主机名。"
@@ -1465,23 +2081,71 @@
     "http_response.code": {
       "name": "HTTP 状态码",
       "description": "服务端返回的三位 HTTP 状态码",
-      "integer_range": { "min": 100, "max": 599 },
+      "integer_range": {
+        "min": 100,
+        "max": 599
+      },
       "value_suggestions": [
-        { "value": 200, "label": "OK" },
-        { "value": 201, "label": "Created" },
-        { "value": 204, "label": "No Content" },
-        { "value": 301, "label": "Moved Permanently" },
-        { "value": 302, "label": "Found" },
-        { "value": 304, "label": "Not Modified" },
-        { "value": 400, "label": "Bad Request" },
-        { "value": 401, "label": "Unauthorized" },
-        { "value": 403, "label": "Forbidden" },
-        { "value": 404, "label": "Not Found" },
-        { "value": 429, "label": "Too Many Requests" },
-        { "value": 500, "label": "Internal Server Error" },
-        { "value": 502, "label": "Bad Gateway" },
-        { "value": 503, "label": "Service Unavailable" },
-        { "value": 504, "label": "Gateway Timeout" }
+        {
+          "value": 200,
+          "label": "OK"
+        },
+        {
+          "value": 201,
+          "label": "Created"
+        },
+        {
+          "value": 204,
+          "label": "No Content"
+        },
+        {
+          "value": 301,
+          "label": "Moved Permanently"
+        },
+        {
+          "value": 302,
+          "label": "Found"
+        },
+        {
+          "value": 304,
+          "label": "Not Modified"
+        },
+        {
+          "value": 400,
+          "label": "Bad Request"
+        },
+        {
+          "value": 401,
+          "label": "Unauthorized"
+        },
+        {
+          "value": 403,
+          "label": "Forbidden"
+        },
+        {
+          "value": 404,
+          "label": "Not Found"
+        },
+        {
+          "value": 429,
+          "label": "Too Many Requests"
+        },
+        {
+          "value": 500,
+          "label": "Internal Server Error"
+        },
+        {
+          "value": 502,
+          "label": "Bad Gateway"
+        },
+        {
+          "value": 503,
+          "label": "Service Unavailable"
+        },
+        {
+          "value": 504,
+          "label": "Gateway Timeout"
+        }
       ]
     },
     "query.hostname": {

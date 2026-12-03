@@ -1,0 +1,46 @@
+[package]
+name = "spx-ingest"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "ingest"
+path = "src/main.rs"
+
+[[bench]]
+name = "sample-processing"
+harness = false
+
+[dependencies]
+axum = "0.8"
+base64 = "0.22"
+serde_bytes = "0.11"
+clap = { version = "4.5", features = ["derive"] }
+clickhouse = { workspace = true, features = ["uuid"] }
+rdkafka = { workspace = true }
+regex = "1"
+redis = { workspace = true, features = ["script"] }
+serde.workspace = true
+serde_json.workspace = true
+spx-config = { path = "../../packages/rust/config" }
+spx-connections = { path = "../../packages/rust/connections", features = ["postgres", "redis", "kafka", "clickhouse"] }
+sha2 = "0.10"
+subtle = "2"
+sqlx = { workspace = true, features = ["uuid", "json", "migrate", "macros", "chrono"] }
+chrono = { version = "0.4", default-features = false, features = ["serde", "std", "clock"] }
+thiserror.workspace = true
+tokio = { version = "1", features = ["io-util", "net", "rt-multi-thread", "macros", "signal", "time"] }
+tower-http = { version = "0.6", features = ["request-id"] }
+tracing = "0.1"
+url.workspace = true
+uuid = { workspace = true, features = ["v4", "v5"] }
+spx-http = { path = "../../packages/rust/http", features = ["axum"] }
+spx-logging = { path = "../../packages/rust/logging" }
+spx-iam-client = { path = "../../packages/rust/iam-client" }
+spx-vrl = { path = "../../packages/rust/vrl" }
+moka = { version = "0.12.16", default-features = false, features = ["future"] }
+
+[lints]
+workspace = true

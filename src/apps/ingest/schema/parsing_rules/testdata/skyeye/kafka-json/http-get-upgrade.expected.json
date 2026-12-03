@@ -1,0 +1,20 @@
+{
+  "branch": "http",
+  "fields": {
+    "class_uid": 4002,
+    "activity_id": 3,
+    "http_request.http_method": "GET",
+    "http_response.code": 101,
+    "http_request.url.path": "/p%2Fq",
+    "http_request.url.hostname": "example.test",
+    "src_endpoint.ip": "192.0.2.10",
+    "dst_endpoint.ip": "198.51.100.20",
+    "connection_info.direction_id": 0,
+    "connection_info.uid": "9007199254740993",
+    "src_endpoint.port": 50000,
+    "dst_endpoint.port": 8080,
+    "http_request.user_agent": "ExampleClient/1.0"
+  },
+  "absent": [],
+  "issues": []
+}

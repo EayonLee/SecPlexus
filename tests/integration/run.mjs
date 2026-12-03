@@ -75,11 +75,23 @@ try {
   }
   if (withClickHouse) env.SPX_TEST_REQUIRE_CLICKHOUSE = '1';
   startup.signal.throwIfAborted();
-  child = spawn('go', ['test', ...(process.argv.includes('--race') ? ['-race'] : []), '-tags', 'integration', '-count=1', './src/apps/iam/...', './src/apps/console/...', './src/apps/ingest/...'], { env, stdio: 'inherit' });
-  process.exitCode = await new Promise((resolve, reject) => {
-    child.once('error', reject);
-    child.once('exit', (code) => resolve(code ?? 1));
-  });
+  const go = ['test', ...(process.argv.includes('--race') ? ['-race'] : []), '-tags', 'integration', '-count=1', './src/apps/iam/...', './src/apps/console/...'];
+  // Library cases exercise private receive paths against the same isolated dependencies.
+  const rust = [
+    'test', '--locked', '-p', 'spx-ingest', '--lib',
+    '--test', 'rule_repository', '--test', 'redis_observation', '--test', 'http_receive',
+  ];
+  if (withClickHouse) rust.push('--test', 'event_storage', '--test', 'archive_delivery');
+  rust.push('--', '--ignored');
+  for (const [executable, args] of [['go', go], ['cargo', rust]]) {
+    startup.signal.throwIfAborted();
+    child = spawn(executable, args, { env, stdio: 'inherit' });
+    process.exitCode = await new Promise((resolve, reject) => {
+      child.once('error', reject);
+      child.once('exit', (code) => resolve(code ?? 1));
+    });
+    if (process.exitCode !== 0) break;
+  }
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

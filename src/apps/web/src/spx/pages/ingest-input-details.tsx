@@ -1,33 +1,24 @@
 "use client";
 
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useRef } from "react";
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 
 import { useFormatter, useTranslations } from "next-intl";
-import { useForm, useWatch } from "react-hook-form";
 
 import { permissions } from "@/auth/permissions.gen";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { CodeBlockCopyButton } from "@/components/ui/code-block";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
 import type { ApiInput, UpdateInputBody } from "@/spx/api/ingest/schemas";
 
 import { useCan } from "../components/access";
 import { CollectionState } from "../components/collection-state";
-import { IngestSection, SourceIdentityFields } from "../components/ingest-section";
-import { IngestWorkflow } from "../components/ingest-workflow";
-import {
-  DetailFields,
-  ParsingRulePicker,
-  SampleTrial,
-  unboundParsingRule,
-  useParsingRuleDetail,
-  useParsingRuleTrial,
-} from "./ingest-input-controls";
+import { IngestSection } from "../components/ingest-section";
+import { DetailFields } from "./ingest-input-controls";
+import { InputWizard } from "./ingest-input-wizard";
 import { inputEndpoint } from "./ingest-model";
 
 export function InputDetails({
@@ -56,9 +47,10 @@ export function InputDetails({
   onChange: (body: UpdateInputBody, onSuccess?: () => void) => void;
 }) {
   const t = useTranslations("Ingest");
-  const mixed = useTranslations("ParsingRuleEditor");
+  const canReadRaw = useCan(permissions.IngestEventsReadRaw);
+  const canDownloadRaw = useCan(permissions.IngestEventsDownloadRaw);
+  const mixed = useTranslations("IngestSetup");
   const format = useFormatter();
-  const mappingText = useTranslations("ParsingRules");
   const detailParams = useSearchParams();
   const editing = canWrite && detailParams.get("edit") === "1";
   const editButton = useRef<HTMLButtonElement>(null);
@@ -70,41 +62,38 @@ export function InputDetails({
     if (!open) requestAnimationFrame(() => editButton.current?.focus());
   }
   const firstMessage = { http: "firstHttp", syslog: "firstSyslog", kafka: "firstKafka" } as const;
-  const unlistedParsingRule = input.parsing_rule_id ? t("bound") : t("parsingRuleNone");
-  const { data: boundParsingRule } = useParsingRuleDetail(input.parsing_rule_id ?? undefined);
   const endpoint = inputEndpoint(input);
   const isSyslog = input.protocol === "syslog";
-  const syslogListener = isSyslog && input.activation?.state === "applied"
-    ? t(input.enabled ? "syslogListening" : "disabled")
-    : undefined;
-  if (editing) {
-    return (
-      <InputEditor
-        input={input}
-        boundParsingRuleName={boundParsingRule?.name ?? unlistedParsingRule}
-        pending={pending}
-        error={error}
-        onReturn={onClose}
-        onDetail={() => setEditing(false)}
-        onChange={onChange}
-      />
-    );
-  }
+  const syslogListener =
+    isSyslog && input.activation?.state === "applied" ? t(input.enabled ? "syslogListening" : "disabled") : undefined;
+  const canReadRules = useCan(permissions.IngestParsingRuleRead);
+  const canWriteRules = useCan(permissions.IngestParsingRuleWrite);
   return (
-    <IngestWorkflow
-      title={input.name}
-      onReturn={onClose}
-      actions={canWrite && (
-        <>
-          <Button ref={editButton} size="sm" onClick={() => setEditing(true)}>
-            {t("editConfig")}
-          </Button>
-          {actions}
-        </>
-      )}
+    <InputWizard
+      key={editing ? "edit" : "detail"}
+      input={input}
+      readOnly={!editing}
+      canVerify={canReadRules && canWriteRules}
+      onClose={onClose}
+      onChange={(body) => onChange(body, () => setEditing(false))}
+      onCancelEdit={() => setEditing(false)}
+      pending={pending}
+      error={error}
+      actions={
+        canWrite &&
+        !editing && (
+          <>
+            <Button ref={editButton} size="sm" onClick={() => setEditing(true)}>
+              {t("editConfig")}
+            </Button>
+            {actions}
+          </>
+        )
+      }
     >
-        <div className="grid min-w-0 items-start gap-8 @min-[54rem]:grid-cols-[minmax(0,1.4fr)_minmax(18rem,1fr)] @min-[54rem]:gap-12">
-          <div className="grid min-w-0 gap-8">
+      {!editing && (
+        <Card className="@container min-w-0 p-4 sm:p-6">
+          <div className="grid min-w-0 items-start gap-8 @min-[54rem]:grid-cols-[minmax(0,1.4fr)_minmax(18rem,1fr)] @min-[54rem]:gap-12">
             <IngestSection title={t("connection")}>
               <DetailFields
                 rows={[
@@ -126,7 +115,12 @@ export function InputDetails({
                         ...(input.kafka_credential
                           ? [{ label: t("kafkaCredential"), value: input.kafka_credential }]
                           : []),
-                        { label: t("startPosition"), value: t(input.kafka_start_position === "since_created" ? "startSinceCreated" : "startEarliest") },
+                        {
+                          label: t("startPosition"),
+                          value: t(
+                            input.kafka_start_position === "since_created" ? "startSinceCreated" : "startEarliest",
+                          ),
+                        },
                       ]
                     : []),
                 ]}
@@ -159,212 +153,153 @@ export function InputDetails({
                 </details>
               )}
             </IngestSection>
-            <IngestSection title={t("parseConfig")}>
-              <DetailFields
-                rows={[
-                  { label: mappingText("vendor"), value: input.vendor || "—" },
-                  { label: mappingText("product"), value: input.product || "—" },
-                  {
-                    label: t("parsingRule"),
-                    value: boundParsingRule ? (
-                      <Link className="text-primary hover:underline" href={`/ingest/parsing-rules/${boundParsingRule.id}`}>
-                        {boundParsingRule.name}
-                      </Link>
-                    ) : (
-                      unlistedParsingRule
-                    ),
-                  },
-                  ...(boundParsingRule
-                    ? [{ label: mappingText("version"), value: format.number(boundParsingRule.version) }]
-                    : []),
-                ]}
-              />
-            </IngestSection>
-          </div>
-          <div className="grid min-w-0 gap-8">
-            <IngestSection
-              title={t("diagnosis")}
-              action={
-                <Button size="sm" variant="outline" onClick={onRefresh}>
-                  {t("refresh")}
-                </Button>
-              }
-            >
-              {refreshFailed && <CollectionState kind="error" retainContent onRetry={onRefresh} />}
-              <DetailFields
-                rows={[
-                  {
-                    label: t("status"),
-                    value: (
-                      <Badge variant={input.enabled ? "success" : "outline"}>
-                        {t(input.enabled ? "enabled" : "disabled")}
-                      </Badge>
-                    ),
-                  },
-                  ...(input.activation
-                    ? [{
-                        label: t(isSyslog ? "syslogListenerStatus" : "activationStatus"),
-                        value: input.activation.reason
-                          ? t(`activationReason.${input.activation.reason}`)
-                          : (syslogListener ?? t(`activation.${input.activation.state}`)),
-                      }]
-                    : []),
-                  ...(input.traffic_status && input.traffic_status !== "disabled"
-                    ? [{ label: t("trafficStatus"), value: t(`traffic.${input.traffic_status}`) }]
-                    : []),
-                  {
-                    label: t("lastReceived"),
-                    value: input.stats?.last_received
-                      ? format.dateTime(new Date(input.stats.last_received), {
-                          dateStyle: "medium",
-                          timeStyle: "medium",
-                        })
-                      : t(input.enabled ? (input.observations_ready ? "awaitFirst" : "observationsUnknown") : "noData"),
-                  },
-                  {
-                    label: t("lastConfirmed"),
-                    value: input.stats?.last_confirmed
-                      ? format.dateTime(new Date(input.stats.last_confirmed), { dateStyle: "medium", timeStyle: "medium" })
-                      : t(input.enabled && !input.observations_ready ? "observationsUnknown" : "noData"),
-                  },
-                  ...(input.stats
-                    ? [
-                        {
-                          label: t("received"),
-                          value: (
-                            <span data-testid="received-count" className="font-medium tabular-nums">
-                              {format.number(input.stats.received)}
-                            </span>
+            <div className="grid min-w-0 gap-8">
+              <IngestSection
+                title={t("diagnosis")}
+                action={
+                  <Button size="sm" variant="outline" onClick={onRefresh}>
+                    {t("refresh")}
+                  </Button>
+                }
+              >
+                {refreshFailed && <CollectionState kind="error" retainContent onRetry={onRefresh} />}
+                <DetailFields
+                  rows={[
+                    {
+                      label: t("status"),
+                      value: (
+                        <Badge variant={input.enabled ? "success" : "outline"}>
+                          {t(input.enabled ? "enabled" : "disabled")}
+                        </Badge>
+                      ),
+                    },
+                    ...(input.activation
+                      ? [
+                          {
+                            label: t(isSyslog ? "syslogListenerStatus" : "activationStatus"),
+                            value: input.activation.reason
+                              ? t(`activationReason.${input.activation.reason}`)
+                              : (syslogListener ?? t(`activation.${input.activation.state}`)),
+                          },
+                        ]
+                      : []),
+                    ...(input.traffic_status && input.traffic_status !== "disabled"
+                      ? [{ label: t("trafficStatus"), value: t(`traffic.${input.traffic_status}`) }]
+                      : []),
+                    {
+                      label: t("lastReceived"),
+                      value: input.stats?.last_received
+                        ? format.dateTime(new Date(input.stats.last_received), {
+                            dateStyle: "medium",
+                            timeStyle: "medium",
+                          })
+                        : t(
+                            input.enabled
+                              ? input.observations_ready
+                                ? "awaitFirst"
+                                : "observationsUnknown"
+                              : "noData",
                           ),
-                        },
-                        {
-                          label: t("confirmedCount"),
-                          value: format.number(input.stats.confirmed ?? 0),
-                        },
-                        {
-                          label: mixed("ok"),
-                          value: format.number(input.stats.parsed ?? input.stats.received - input.stats.parse_failed),
-                        },
-                        { label: mixed("partial"), value: format.number(input.stats.partial ?? 0) },
-                        {
-                          label: mixed("error"),
-                          value: format.number(input.stats.unclassified ?? input.stats.parse_failed),
-                        },
-                      ]
-                    : []),
-                ]}
-              />
-              {input.stats || input.enabled ? (
-                <p className="text-muted-foreground text-sm">
-                  {input.stats ? mixed("diagnosticWindow") : t(firstMessage[input.protocol])}
-                </p>
-              ) : null}
-              {input.stats && input.stats.parse_failed > 0 && <p className="text-sm">{t("inspectParsingRule")}</p>}
-            </IngestSection>
-            <IngestSection title={t("basicInfo")}>
-              <DetailFields
-                rows={[
-                  {
-                    label: t("createdTime"),
-                    value: format.dateTime(new Date(input.created_at), { dateStyle: "medium", timeStyle: "short" }),
-                  },
-                  {
-                    label: t("updated"),
-                    value: format.dateTime(new Date(input.updated_at), { dateStyle: "medium", timeStyle: "short" }),
-                  },
-                ]}
-              />
-            </IngestSection>
+                    },
+                    {
+                      label: t("lastConfirmed"),
+                      value: input.stats?.last_confirmed
+                        ? format.dateTime(new Date(input.stats.last_confirmed), {
+                            dateStyle: "medium",
+                            timeStyle: "medium",
+                          })
+                        : t(input.enabled && !input.observations_ready ? "observationsUnknown" : "noData"),
+                    },
+                    ...(input.stats
+                      ? [
+                          {
+                            label: t("received"),
+                            value: (
+                              <span data-testid="received-count" className="font-medium tabular-nums">
+                                {format.number(input.stats.received)}
+                              </span>
+                            ),
+                          },
+                          {
+                            label: t("confirmedCount"),
+                            value: format.number(input.stats.confirmed),
+                          },
+                          {
+                            label: mixed("ok"),
+                            value: format.number(input.stats.parsed),
+                          },
+                          { label: mixed("partial"), value: format.number(input.stats.partial) },
+                          {
+                            label: t("unclassifiedCount"),
+                            value: format.number(input.stats.unclassified),
+                          },
+                          { label: t("failedParseCount"), value: format.number(input.stats.parse_failed) },
+                          ...(input.stats.discarded
+                            ? [{ label: t("discardedCount"), value: format.number(input.stats.discarded) }]
+                            : []),
+                          ...(input.stats.skipped
+                            ? [{ label: t("skippedCount"), value: format.number(input.stats.skipped) }]
+                            : []),
+                          { label: t("outputEventCount"), value: format.number(input.stats.output_events) },
+                        ]
+                      : []),
+                  ]}
+                />
+                {input.stats || input.enabled ? (
+                  <p className="text-muted-foreground text-sm">
+                    {input.stats ? mixed("diagnosticWindow") : t(firstMessage[input.protocol])}
+                  </p>
+                ) : null}
+                {!!input.recent_diagnostics?.length && (
+                  <section aria-labelledby="recent-diagnostics" className="mt-3 grid gap-2">
+                    <h3 id="recent-diagnostics" className="font-medium">
+                      {t("recentDiagnostics")}
+                    </h3>
+                    <ul className="divide-y">
+                      {input.recent_diagnostics.map((entry) => (
+                        <li key={entry.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2">
+                          <div className="flex min-w-0 flex-col gap-1">
+                            <time className="text-sm">
+                              {format.dateTime(new Date(entry.received_at), {
+                                dateStyle: "short",
+                                timeStyle: "medium",
+                              })}
+                            </time>
+                            <code className="break-all text-muted-foreground text-xs">{entry.code}</code>
+                          </div>
+                          {(canReadRaw || canDownloadRaw) && entry.raw_data_status === "queued" && (
+                            <Button asChild variant="link" size="sm">
+                              <Link
+                                href={`/ingest/inputs/${input.id}/source-records/${entry.source_record_id}?received_at=${entry.received_at}`}
+                              >
+                                {t("openRaw")}
+                              </Link>
+                            </Button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+              </IngestSection>
+              <IngestSection title={t("basicInfo")}>
+                <DetailFields
+                  rows={[
+                    {
+                      label: t("createdTime"),
+                      value: format.dateTime(new Date(input.created_at), { dateStyle: "medium", timeStyle: "short" }),
+                    },
+                    {
+                      label: t("updated"),
+                      value: format.dateTime(new Date(input.updated_at), { dateStyle: "medium", timeStyle: "short" }),
+                    },
+                  ]}
+                />
+              </IngestSection>
+            </div>
           </div>
-        </div>
-        {error && (
-          <p role="alert" className="text-destructive text-sm">
-            {t("operationFailed")}
-          </p>
-        )}
-    </IngestWorkflow>
-  );
-}
-
-function InputEditor({
-  input,
-  boundParsingRuleName,
-  pending,
-  error,
-  onReturn,
-  onDetail,
-  onChange,
-}: {
-  input: ApiInput;
-  boundParsingRuleName: string;
-  pending: boolean;
-  error: boolean;
-  onReturn: () => void;
-  onDetail: () => void;
-  onChange: (body: UpdateInputBody, onSuccess?: () => void) => void;
-}) {
-  const t = useTranslations("Ingest");
-  // Keep draft values relative to this edit session even when the detail query refreshes.
-  const [initial] = useState(input);
-  useEffect(() => {
-    function leaveEditor(event: KeyboardEvent) {
-      if (event.key === "Escape" && !event.defaultPrevented && !pending) onDetail();
-    }
-    document.addEventListener("keydown", leaveEditor);
-    return () => document.removeEventListener("keydown", leaveEditor);
-  }, [onDetail, pending]);
-  const [parsingRuleID, setParsingRuleID] = useState(initial.parsing_rule_id ?? unboundParsingRule);
-  const form = useForm({ defaultValues: { name: initial.name, vendor: initial.vendor, product: initial.product } });
-  const [name, vendor, product] = useWatch({ control: form.control, name: ["name", "vendor", "product"] });
-  const canReadParsingRules = useCan(permissions.IngestParsingRuleRead);
-  const canWriteParsingRules = useCan(permissions.IngestParsingRuleWrite);
-  const canVerify = canReadParsingRules && canWriteParsingRules;
-  const { data: selected } = useParsingRuleDetail(parsingRuleID);
-  const trial = useParsingRuleTrial(selected);
-  const parsingRuleChanged = canVerify && parsingRuleID !== (initial.parsing_rule_id ?? unboundParsingRule);
-  const needsTrial = parsingRuleChanged && parsingRuleID !== unboundParsingRule;
-  const changes: UpdateInputBody = {};
-  if (name.trim() !== initial.name) changes.name = name.trim();
-  if (vendor.trim() !== initial.vendor) changes.vendor = vendor.trim();
-  if (product.trim() !== initial.product) changes.product = product.trim();
-  if (parsingRuleChanged && parsingRuleID === unboundParsingRule) changes.unbind_parsing_rule = true;
-  if (needsTrial && selected) {
-    changes.parsing_rule_id = selected.id;
-    changes.expected_parsing_rule_version = selected.version;
-  }
-  return (
-    <IngestWorkflow
-      title={t("editConfig")}
-      onReturn={onReturn}
-      onNext={() => onChange(changes, onDetail)}
-      pending={pending}
-      nextDisabled={!name.trim() || !Object.keys(changes).length || (needsTrial && !trial.verified)}
-      submitHint={t("save")}
-    >
-      <div className="grid min-w-0 items-start gap-8 @min-[54rem]:grid-cols-2">
-        <IngestSection title={t("logSource")}>
-          <FieldGroup>
-            <Field>
-              <FieldLabel htmlFor="input-detail-name" required>{t("name")}</FieldLabel>
-              <Input id="input-detail-name" aria-required="true" maxLength={100} {...form.register("name")} />
-            </Field>
-            <SourceIdentityFields maxLength={120} vendor={form.register("vendor")} product={form.register("product")} />
-          </FieldGroup>
-        </IngestSection>
-        <IngestSection title={t("parseConfig")}>
-          {canVerify ? (
-            <ParsingRulePicker value={parsingRuleID} selected={selected} onChange={setParsingRuleID} disabled={pending} />
-          ) : (
-            <DetailFields rows={[{ label: t("parsingRule"), value: boundParsingRuleName }]} />
-          )}
-          {needsTrial && <SampleTrial trial={trial} />}
-        </IngestSection>
-      </div>
-      {error && (
-        <p role="alert" className="text-destructive text-sm">
-          {t("operationFailed")}
-        </p>
+        </Card>
       )}
-    </IngestWorkflow>
+    </InputWizard>
   );
 }

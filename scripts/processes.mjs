@@ -1,5 +1,8 @@
 import { spawnSync } from 'node:child_process';
 
+// Ingest can spend 15 seconds draining protocol sources before flushing observations.
+export const DEVELOPMENT_SHUTDOWN_TIMEOUT_MS = 20_000;
+
 /**
  * Terminate a development process and all of its descendants.
  *
@@ -26,7 +29,7 @@ export async function terminateProcessTree(child) {
   await Promise.race([
     new Promise((resolve) => child.once('exit', resolve)),
     new Promise((resolve) => {
-      timeout = setTimeout(resolve, 5000);
+      timeout = setTimeout(resolve, DEVELOPMENT_SHUTDOWN_TIMEOUT_MS);
     }),
   ]);
   clearTimeout(timeout);

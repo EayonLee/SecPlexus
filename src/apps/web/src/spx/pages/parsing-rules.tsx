@@ -31,50 +31,36 @@ import type { ApiParsingRuleDetail, ApiParsingRuleSummary } from "@/spx/api/inge
 import { useCan } from "../components/access";
 import { CollectionBoundary, CollectionState } from "../components/collection-state";
 import { IngestConfirm } from "../components/ingest-feedback";
-import { ListPagination, ListRecordLink, ListSelect } from "../components/list-controls";
+import { ListPagination, ListRecordLink } from "../components/list-controls";
 import { SearchField } from "../components/search-field";
 import { ListSurface, Toolbar } from "../components/toolbar";
 import { useListLocation } from "../components/use-list-location";
 import { ParsingRuleEditor } from "./parsing-rule-editor";
-import { parserModes } from "./parsing-rule-catalog";
-import { ParsingRuleEventTypePicker } from "./parsing-rule-event-type-picker";
 
 export function ParsingRulesPage({ id }: { id?: string }) {
   const router = useRouter();
   const format = useFormatter();
   const t = useTranslations("ParsingRules");
-  const locale = useLocale();
+  const locale = useLocale() === "zh-CN" ? "zh-CN" : "en";
   const shared = useTranslations("Ingest");
   const canWrite = useCan(permissions.IngestParsingRuleWrite);
   const client = useQueryClient();
   const canReadInputs = useCan(permissions.IngestInputRead);
   const { params, update, pageControls, limit, offset } = useListLocation(20);
   const query = params.get("q") ?? "";
-  const selectedOrigin = params.get("origin");
-  const origin = selectedOrigin === "builtin" || selectedOrigin === "custom" ? selectedOrigin : "all";
-  const mode = parserModes.find((value) => value === params.get("parse_type"));
-  const rawClass = params.get("class_uid") ?? "";
-  const classUID = /^\d{1,9}$/.test(rawClass) ? Number(rawClass) : undefined;
-  const filters = {
-    limit,
-    offset,
-    q: query.slice(0, 255),
-    origin: origin === "all" ? undefined : origin,
-    parse_type: mode,
-    class_uid: classUID,
-  };
-  const catalog = useQuery({
-    queryKey: ["ingest", "event-schema"],
-    queryFn: ({ signal }) => listEventClasses(signal),
-    enabled: !id,
-  });
-  const classLabels = new Map(catalog.data?.classes.map((item) => [item.class_uid, item.name[locale]]));
+  const filters = { limit, offset, q: query.slice(0, 255) };
   const parsingRules = useQuery({
     queryKey: [...parsingRuleKey, filters],
     queryFn: ({ signal }) => listParsingRulePage(filters, signal),
     enabled: !id,
   });
   const rows = parsingRules.data?.items;
+  const eventCatalog = useQuery({
+    queryKey: ["ingest", "event-schema"],
+    queryFn: ({ signal }) => listEventClasses(signal),
+    enabled: !id && !!rows?.length,
+  });
+  const eventNames = new Map(eventCatalog.data?.classes.map((entry) => [entry.class_uid, entry.name[locale]]));
   const ids = (rows ?? []).map((item) => item.id).sort();
   const inputCounts = useQuery({
     queryKey: ["ingest", "inputs", "counts-by-parsing-rule", ids],
@@ -86,7 +72,7 @@ export function ParsingRulesPage({ id }: { id?: string }) {
     queryFn: ({ signal }) => getParsingRule(id ?? "", signal),
     enabled: !!id && id !== "new",
   });
-  const hasFilters = Boolean(query || mode || classUID !== undefined || origin !== "all");
+  const hasFilters = Boolean(query);
   const clear = () => window.history.replaceState(null, "", "/ingest/parsing-rules");
   function parsingRuleHref(ruleID?: string, mode?: "edit" | "copy") {
     const search = new URLSearchParams(params.toString());
@@ -108,7 +94,7 @@ export function ParsingRulesPage({ id }: { id?: string }) {
       setDeleting(undefined);
       await client.invalidateQueries({ queryKey: parsingRuleKey });
     },
-    onError: (error, id) => {
+    onError: (error, { id }) => {
       if (error instanceof APIError && error.status === 409 && deleting?.id === id) {
         setBlocked(deleting);
         setDeleting(undefined);
@@ -153,31 +139,6 @@ export function ParsingRulesPage({ id }: { id?: string }) {
       <ListSurface>
         <Toolbar>
           <SearchField placeholder={t("search")} value={query} onChange={(v) => update("q", v)} />
-          <ListSelect
-            label={t("origin")}
-            value={origin}
-            onChange={(v) => update("origin", v === "all" ? "" : v)}
-            options={[
-              { value: "all", label: t("allOrigins") },
-              { value: "builtin", label: t("builtin") },
-              { value: "custom", label: t("custom") },
-            ]}
-          />
-          <ListSelect
-            label={t("parserType")}
-            value={mode || "all"}
-            options={[
-              { value: "all", label: t("allParserTypes") },
-              ...parserModes.map((value) => ({ value, label: t(value) })),
-            ]}
-            onChange={(v) => update("parse_type", v === "all" ? "" : v)}
-          />
-          <ParsingRuleEventTypePicker
-            filterMode
-            items={catalog.data?.classes ?? []}
-            value={classUID === undefined ? "" : String(classUID)}
-            onChange={(v) => update("class_uid", v)}
-          />
           {hasFilters && (
             <Button size="sm" variant="ghost" onClick={clear}>
               {shared("clear")}
@@ -198,8 +159,7 @@ export function ParsingRulesPage({ id }: { id?: string }) {
                     <TableHead>{t("name")}</TableHead>
                     <TableHead className="hidden @min-[47rem]/list:table-cell">{t("vendor")}</TableHead>
                     <TableHead className="hidden @min-[47rem]/list:table-cell">{t("product")}</TableHead>
-                    <TableHead className="hidden @min-[31rem]/list:table-cell">{t("parserType")}</TableHead>
-                    <TableHead className="hidden @min-[41rem]/list:table-cell">{t("eventType")}</TableHead>
+                    <TableHead className="hidden @min-[56rem]/list:table-cell">{t("outputEventTypes")}</TableHead>
                     <TableHead>{t("origin")}</TableHead>
                     {canReadInputs && <TableHead>{t("dataInputs")}</TableHead>}
                     <TableHead className="hidden @min-[43rem]/list:table-cell">{shared("updated")}</TableHead>
@@ -211,7 +171,7 @@ export function ParsingRulesPage({ id }: { id?: string }) {
                 <TableBody>
                   {rows.length === 0 && (
                     <TableRow>
-                      <TableCell colSpan={canReadInputs ? 9 : 8} className="p-0">
+                      <TableCell colSpan={canReadInputs ? 8 : 7} className="p-0">
                         {hasFilters ? (
                           <CollectionState kind="filtered" onClear={clear} />
                         ) : (
@@ -221,7 +181,10 @@ export function ParsingRulesPage({ id }: { id?: string }) {
                     </TableRow>
                   )}
                   {rows.map((parsingRule) => {
-                    const parserType = parserModes.find((value) => value === parsingRule.parse_type);
+                    const eventTypes = parsingRule.event_class_uids.map((classUid) => eventNames.get(classUid) ?? String(classUid));
+                    const eventSummary = eventTypes.length > 2
+                      ? t("eventTypeSummary", { names: format.list(eventTypes.slice(0, 2)), count: eventTypes.length - 2 })
+                      : format.list(eventTypes);
                     const count = inputCounts.data?.[parsingRule.id] ?? 0;
                     const inputCountFallback = inputCounts.data ? format.number(0) : "—";
                     return (
@@ -237,16 +200,10 @@ export function ParsingRulesPage({ id }: { id?: string }) {
                             </p>
                           )}
                         </TableCell>
-                        <TableCell className="hidden @min-[47rem]/list:table-cell">{parsingRule.vendor || "—"}</TableCell>
-                        <TableCell className="hidden @min-[47rem]/list:table-cell">{parsingRule.product || "—"}</TableCell>
-                        <TableCell className="hidden @min-[31rem]/list:table-cell">
-                          {parserType ? t(parserType) : "—"}
-                        </TableCell>
-                        <TableCell className="hidden max-w-40 whitespace-normal @min-[41rem]/list:table-cell">
-                          {parsingRule.class_uids
-                            ?.map((uid) => classLabels.get(uid))
-                            .filter(Boolean)
-                            .join(" · ") || "—"}
+                        <TableCell className="hidden @min-[47rem]/list:table-cell">{parsingRule.vendor_name || "—"}</TableCell>
+                        <TableCell className="hidden @min-[47rem]/list:table-cell">{parsingRule.product_name || "—"}</TableCell>
+                        <TableCell className="hidden @min-[56rem]/list:table-cell">
+                          <span className="block max-w-52 truncate" title={format.list(eventTypes)}>{eventSummary || "—"}</span>
                         </TableCell>
                         <TableCell>
                           <Badge variant={parsingRule.builtin ? "secondary" : "outline"}>
@@ -336,7 +293,7 @@ export function ParsingRulesPage({ id }: { id?: string }) {
           destructive
           disabled={!!boundInputCount}
           onCancel={() => setDeleting(undefined)}
-          onConfirm={() => remove.mutate(deleting.id)}
+          onConfirm={() => remove.mutate({ id: deleting.id, version: deleting.version })}
         />
       )}
     </div>

@@ -20,7 +20,7 @@ IAM 基线角色 + 权限目录 ────────────────
 - [x] [命名回归测试](../../../src/apps/ingest/internal/naming_guard_test.go)检查 Ingest 的现行 Go 源码，随模块测试运行。
 - [x] **前向迁移** `00003`：`ALTER TABLE ingest.sources RENAME TO inputs`、`RENAME COLUMN transport TO protocol`、`parse_rules → mappings`、`spec → definition`、`sources.parse_rule_id → mappings.mapping_id`（外键与索引随之改名），并同步 `COMMENT ON`；**不修改已应用的 00001/00002**。
 - [x] 迁移 `ingest.sources` → `ingest.inputs`、`sources.transport` → `inputs.protocol`、`ingest.parse_rules` → `ingest.mappings`、`parse_rules.spec` → `mappings.definition`。表为空，直接改基线迁移（项目未发版，历史迁移可合并）。
-- [x] 代码改名：`internal/source` → `internal/input`；`Entry`；`Protocol`；`Lookup`；`normalizer.Rule` → `normalizer.Mapping`；`normalizer.Engine` → `normalizer.Compiled`；`repository/model` 的 `ParseRule` → `Mapping`。
+- [x] 代码改名：`internal/source` → `internal/service/input`；`Entry`；`Protocol`；`Lookup`；`normalizer.Rule` → `normalizer.Mapping`；`normalizer.Engine` → `normalizer.Compiled`；`repository/model` 的 `ParseRule` → `Mapping`。
 - [x] API 改名：`/api/v1/ingest/inputs`、`/api/v1/ingest/mappings`；路径参数 `{input_id}`；消费组 `spx-ingest-<input_id>`。
 - [x] 事件键改名：`metadata.spx.parse.outcome`、`metadata.spx.parse.error`、`metadata.spx.input_id`；同步更新 spec 与语料断言。
 - [x] 术语表与 spec 里的旧词清理（`docs/plans/ingest-and-normalization/spec.md`）。

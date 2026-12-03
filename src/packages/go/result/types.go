@@ -9,9 +9,10 @@ type Result[T any] struct {
 	FieldErrors []FieldError `json:"field_errors,omitempty"`
 }
 
-// FieldError 定位可纠正的请求字段，仅包含稳定错误码及长度上限。
+// FieldError 定位可纠正的请求字段，可报告长度或数量的上限与实际值。
 type FieldError struct {
-	Field string `json:"field"`
-	Code  string `json:"code"`
-	Limit int    `json:"limit,omitempty"`
+	Field  string `json:"field"`
+	Code   string `json:"code"`
+	Limit  int    `json:"limit,omitempty"`
+	Actual int    `json:"actual,omitempty"`
 }

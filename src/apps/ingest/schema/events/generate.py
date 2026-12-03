@@ -210,7 +210,21 @@ def generate(contract, schema):
         for root in sorted(published_roots):
             for profile in definition["attributes"].get(root, {}).get("profiles") or []:
                 profile_roots.setdefault(profile, []).append(root)
+        method_codes = {}
+        if entry["class"] == "http_activity":
+            # The pinned schema publishes the same enum definitions under the method token
+            # and its activity ID. A changed or ambiguous upstream pairing needs review.
+            activities = definition["attributes"]["activity_id"]["enum"]
+            methods = schema["objects"]["http_request"]["attributes"]["http_method"]["enum"]
+            for token, method in sorted(methods.items()):
+                matches = [int(code) for code, activity in activities.items() if activity == method]
+                if len(matches) != 1:
+                    raise ValueError(f"no unique HTTP activity for {token}")
+                method_codes[token] = matches[0]
+            if len(set(method_codes.values())) != len(methods) or set(method_codes.values()) != set(map(int, activities)) - {0, 99}:
+                raise ValueError("HTTP method and activity enums differ")
         classes.append({
+            **({"http_method_activities": method_codes} if method_codes else {}),
             **({"profile_roots": profile_roots} if profile_roots else {}),
             "class_uid": definition["uid"],
             **({"deprecated": True} if definition.get("@deprecated") else {}),

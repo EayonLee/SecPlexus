@@ -44,9 +44,6 @@ linters:
         business:
           files:
             - '**/src/apps/*/internal/service/**.go'
-            - '**/src/apps/*/internal/parsingrule/**.go'
-            - '**/src/apps/*/internal/pipeline/**.go'
-            - '**/src/apps/*/internal/eventwriter/**.go'
             - '**/src/apps/*/internal/repository/**.go'
             - '!$test'
           deny:

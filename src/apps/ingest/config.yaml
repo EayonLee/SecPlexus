@@ -4,7 +4,6 @@
 
 # 进程监听
 # 整栈 Compose 使用 HTTP，对外 HTTPS 由反向代理终止。
-# 独立运行可在 input.http 配置原生 TLS。
 app:
   # 本机监听地址。Compose 在容器内监听 0.0.0.0。
   host: "${SPX_INGEST_BIND_HOST-127.0.0.1}"
@@ -55,7 +54,7 @@ kafka:
   tls_ca_file: "${SPX_KAFKA_TLS_CA_FILE-}"
   # 平台主题和消费组使用同一前缀。
   namespace: "${SPX_KAFKA_NAMESPACE-secplexus}"
-  # 平台主题保留天数。修改已有主题时须同步更新 Kafka 主题配置。
+  # 标准事件和诊断主题保留天数。原文传输保留 24 小时。
   retention_days: "${SPX_KAFKA_RETENTION_DAYS-7}"
 
 # ClickHouse 事件存储。写入、回查和迁移共用部署账号。
@@ -81,51 +80,50 @@ input:
     rate_per_sec: "${SPX_INGEST_HTTP_RATE_PER_SEC-50}"
     rate_burst: "${SPX_INGEST_HTTP_RATE_BURST-200}"
 
-    # 独立运行的原生 TLS。证书和私钥须同时填写。
-    tls_cert_file: "${SPX_INGEST_TLS_CERT_FILE-}"
-    tls_key_file: "${SPX_INGEST_TLS_KEY_FILE-}"
-
   # 外部 Kafka 接入。broker 和主题由对应的数据接入指定。
   kafka:
     reload_interval: "${SPX_INGEST_INPUT_KAFKA_RELOAD_INTERVAL-30s}"
     # 生产连接按数据接入选择凭据名，口令由环境注入，见 README。
-    credentials: {}
+    credentials: { }
 
   # Syslog 接入。TCP 和 UDP 使用数据接入登记的端口。
   syslog:
+    frame_max_bytes: "${SPX_INGEST_SYSLOG_FRAME_MAX_BYTES-65536}"
     # 端口绑定关系的刷新间隔。
     reload_interval: "${SPX_INGEST_SYSLOG_RELOAD_INTERVAL-10s}"
-    # 独立运行可指定监听地址，留空时跟随 Ingest 监听地址。
+    # 自定义监听地址。留空时跟随 Ingest 的监听地址。
     host: "${SPX_INGEST_SYSLOG_HOST-}"
 
-# 解析与批量发布
+# 解析资源
 pipeline:
   # Worker 数为 0 时按可用 CPU 自动选择。
   workers: "${SPX_INGEST_WORKERS-0}"
-  # 待解析队列按条数计，待解析及正在解析的输入共用字节预算。
-  queue_depth: "${SPX_INGEST_QUEUE_DEPTH-10000}"
+  # 正在处理的原始报文字节预算。HTTP 同时按这个值限制请求并发。
   max_in_flight_bytes: "${SPX_INGEST_MAX_IN_FLIGHT_BYTES-67108864}"
-
-  # 发布批量按条数计，未满批时按最长等待时间发布。
-  batch_size: "${SPX_INGEST_BATCH_SIZE-500}"
-  flush_interval: "${SPX_INGEST_FLUSH_INTERVAL-2s}"
 
 # 事件写入
 events:
+  # 归档进程的回环 HTTP 就绪端口。
+  health_port: "${SPX_INGEST_ARCHIVE_HEALTH_PORT-8083}"
   # ClickHouse 写入批次与表结构核对间隔。
   batch_records: 1000
   batch_bytes: 4194304
   check_interval: 1m
+
+# 规则预览
+preview:
+  # 单条日志样例的字节上限。超限样例返回诊断。
+  sample_bytes: "${SPX_INGEST_SAMPLE_MAX_BYTES-65536}"
 
 # 日志
 # 输出结构化 JSON。Compose 由 Docker 管理标准输出及轮转。
 logging:
   # 日志级别，支持 debug、info、warn、error。
   level: "${SPX_INGEST_LOG_LEVEL-info}"
-  # 以下选项用于独立运行。文件路径留空时关闭文件日志。
+  # 独立运行的输出位置。文件路径留空时关闭文件日志。
   stdout: "${SPX_INGEST_LOG_STDOUT-true}"
   file: "${SPX_INGEST_LOG_FILE-logs/ingest.log}"
-  # MAX_SIZE_MB 按 MiB 计，MAX_AGE_DAYS 按天计。
+  # MAX_SIZE_MB 按 MiB 计，MAX_AGE_DAYS 按天计。达到任一保留限制即清理归档。
   max_size_mb: "${SPX_INGEST_LOG_MAX_SIZE_MB-50}"
   max_backups: "${SPX_INGEST_LOG_MAX_BACKUPS-5}"
   max_age_days: "${SPX_INGEST_LOG_MAX_AGE_DAYS-14}"

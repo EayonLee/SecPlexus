@@ -2,6 +2,19 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { skipToken, useQuery } from "@tanstack/react-query";
+
+import { parsingRuleKey, previewStoredParsingRule } from "@/spx/api/ingest/parsing-rules";
+import type { ApiParsingRuleDetail } from "@/spx/api/ingest/schemas";
+
+export function useStoredRulePreview(rule: ApiParsingRuleDetail | undefined, enabled = true) {
+  return useQuery({
+    queryKey: [...parsingRuleKey, "preview", rule?.id, rule?.version],
+    queryFn: rule ? ({ signal }) => previewStoredParsingRule(rule.id, rule.version, signal) : skipToken,
+    enabled: enabled && !!rule?.samples?.length,
+  });
+}
+
 type ParsingRuleRequestState<T> = {
   key?: string;
   data?: T;
@@ -9,7 +22,7 @@ type ParsingRuleRequestState<T> = {
   isPending?: boolean;
 };
 
-// 样本和含样本的响应只由当前编辑会话持有。
+// 未保存的试算请求和响应只由当前编辑会话持有。
 export function useParsingRuleRequest<T>(currentKey: string) {
   const active = useRef<{ key: string; controller: AbortController } | null>(null);
   const [state, setState] = useState<ParsingRuleRequestState<T>>({});
@@ -59,6 +72,7 @@ export function useParsingRuleRequest<T>(currentKey: string) {
     error: current.error,
     isError: current.error !== undefined,
     isPending: current.isPending ?? false,
+    isStale: state.data !== undefined && state.key !== currentKey,
     reset,
     run,
   };

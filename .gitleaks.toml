@@ -2,16 +2,6 @@
 [extend]
 useDefault = true
 
-[[rules]]
-id = "generic-api-key"
-
-[[rules.allowlists]]
-description = "根配置模板中公开的首次登录密码"
-condition = "AND"
-paths = ['''^\.env\.example$''']
-regexTarget = "line"
-regexes = ['''(?m)^SPX_IAM_BOOTSTRAP_PASSWORD=secplexus123456$''']
-
 [allowlist]
 description = "本地开发文件与构建产物，不进入版本库"
 paths = [

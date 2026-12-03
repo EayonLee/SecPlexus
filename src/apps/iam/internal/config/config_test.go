@@ -224,7 +224,7 @@ func TestConnectionHostDoesNotBindListener(t *testing.T) {
 	}
 }
 
-func TestDefaultAdministratorCredentials(t *testing.T) {
+func TestAdministratorPasswordHasNoDefault(t *testing.T) {
 	file := configFile(t)
 	if err := os.Unsetenv("SPX_IAM_BOOTSTRAP_PASSWORD"); err != nil {
 		t.Fatal(err)
@@ -233,8 +233,15 @@ func TestDefaultAdministratorCredentials(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cfg.ValidateAdministrator(); err != nil || cfg.Bootstrap.Password != "secplexus123456" || cfg.Bootstrap.Username != "admin" {
-		t.Fatal("invalid initial administrator defaults")
+	if cfg.Bootstrap.Username != "admin" || cfg.Bootstrap.Password != "" {
+		t.Fatal("unexpected administrator defaults")
+	}
+	if err := cfg.ValidateAdministrator(); err == nil || !strings.Contains(err.Error(), "bootstrap.password") {
+		t.Fatal("administrator initialization must require a deployment password")
+	}
+	cfg.Bootstrap.Password = testBootstrapPassword
+	if err := cfg.ValidateAdministrator(); err != nil {
+		t.Fatal(err)
 	}
 }
 

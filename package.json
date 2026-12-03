@@ -25,7 +25,7 @@
     "preview": "node scripts/start.mjs preview",
     "stop": "node scripts/stop.mjs",
     "compose:up": "node scripts/compose.mjs",
-    "test:unit": "node scripts/test-scripts.mjs && go test ./src/... && pnpm --dir src/apps/web test:unit",
+    "test:unit": "node scripts/test-scripts.mjs && go test ./src/... && cargo test --workspace --locked && pnpm --dir src/apps/web test:unit",
     "test:integration": "node tests/integration/run.mjs",
     "test:e2e": "pnpm --dir src/apps/web test:e2e",
     "catalogs:generate": "node scripts/generate-catalogs.mjs",

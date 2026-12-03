@@ -97,7 +97,7 @@ export function IngestPage({ id }: { id?: string }) {
   const ruleIDs = [...new Set((rows ?? []).flatMap((row) => (row.parsing_rule_id ? [row.parsing_rule_id] : [])))].sort();
   const pageParsingRules = useQuery({
     queryKey: [...parsingRuleKey, "input-rows", ruleIDs],
-    queryFn: ({ signal }) => listParsingRulePage({ limit: ruleIDs.length, id: ruleIDs }, signal),
+    queryFn: ({ signal }) => listParsingRulePage({ limit: ruleIDs.length, ids: ruleIDs.join(",") }, signal),
     enabled: canReadParsingRules && ruleIDs.length > 0 && !id,
   });
   const hasFilters = Boolean(rule || query || protocolFilter !== "all" || statusFilter !== "all");
@@ -381,8 +381,8 @@ export function IngestPage({ id }: { id?: string }) {
                       <TableCell>
                         <ListRecordLink href={inputHref(input.id)} name={input.name} />
                       </TableCell>
-                      <TableCell className="hidden @min-[60rem]/list:table-cell">{input.vendor || "—"}</TableCell>
-                      <TableCell className="hidden @min-[60rem]/list:table-cell">{input.product || "—"}</TableCell>
+                      <TableCell className="hidden @min-[60rem]/list:table-cell">{input.vendor_name || "—"}</TableCell>
+                      <TableCell className="hidden @min-[60rem]/list:table-cell">{input.product_name || "—"}</TableCell>
                       <TableCell className="hidden sm:table-cell">{t(input.protocol)}</TableCell>
                       <TableCell className="hidden lg:table-cell">
                         {input.parsing_rule_id && canReadParsingRules ? (
@@ -411,7 +411,7 @@ export function IngestPage({ id }: { id?: string }) {
                         {input.stats ? format.number(input.stats.parse_failed) : t("noData")}
                       </TableCell>
                       <TableCell className="hidden max-w-36 text-xs leading-5 whitespace-normal tabular-nums sm:table-cell sm:max-w-none sm:text-sm">
-                        {input.stats
+                        {input.stats?.last_received
                           ? format.dateTime(new Date(input.stats.last_received), {
                               dateStyle: "medium",
                               timeStyle: "short",

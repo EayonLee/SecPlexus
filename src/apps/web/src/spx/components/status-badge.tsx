@@ -5,6 +5,10 @@ import { Badge } from "@/components/ui/badge";
 const statusVariants: Record<string, ComponentProps<typeof Badge>["variant"]> = {
   active: "success",
   success: "success",
+  ok: "success",
+  partial: "warning",
+  error: "destructive",
+  unverified: "secondary",
   won: "success",
   qualified: "success",
   disabled: "destructive",
@@ -21,6 +25,10 @@ const statusVariants: Record<string, ComponentProps<typeof Badge>["variant"]> = 
 };
 
 /** StatusBadge 统一业务状态的颜色语义，未知分类保持中性并保留原始文字。 */
-export function StatusBadge({ status = "", children }: { status?: string; children: ReactNode }) {
-  return <Badge variant={statusVariants[status] ?? "secondary"}>{children}</Badge>;
+export function StatusBadge({ id, status = "", children }: { id?: string; status?: string; children: ReactNode }) {
+  return (
+    <Badge id={id} variant={statusVariants[status] ?? "secondary"}>
+      {children}
+    </Badge>
+  );
 }

@@ -1,0 +1,1 @@
+<30>skyeye_dhcp serial_num="sensor-example" access_time="2025-01-01 00:00:01.000" sport="68" dip="255.255.255.255" dport="67" op="1" hops="" ciaddr="" yiaddr="" siaddr="" giaddr="" chaddr="" DHCP_Message="1" Gateway="" Domain_Name_Server="" Host_Name="" vendor_id="" sess_id="000123" vlan_id="" src_mac="02:00:00:00:00:01" dst_mac="02:00:00:00:00:02"

@@ -1,5 +1,7 @@
 # Go 模块目录与业务资源归属
 
+Ingest 的后续目录调整见[内部目录分层](../ingest-internal-layout/spec.md)。下文保留当时的迁移范围。
+
 **状态**　目录与命名约定已实施。本文记录存量代码改造范围，实施顺序及验收见[计划](plan.md)。后续新增代码遵循[后端工程结构与命名规范](../../development/backend-structure.md)，长期规则由该指南和根 [AGENTS.md](../../../AGENTS.md) 维护。
 
 ## 维护者的目标

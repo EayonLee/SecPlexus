@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -67,9 +68,9 @@ func run(ctx context.Context, args []string) error {
 			return errors.New("expected owned E2E database")
 		}
 		if _, err = connection.Exec(ctx, `
-			INSERT INTO ingest.parsing_rules (id, name, vendor, product, definition, builtin)
-			VALUES (gen_random_uuid(), 'E2E sample parser', 'Example', 'Gateway', $1, true)
-		`, ingestRuleFixture); err != nil {
+			INSERT INTO ingest.parsing_rules (id, name, vendor_name, product_name, description, rule_definition, samples, builtin)
+			VALUES (gen_random_uuid(), 'E2E sample parser', 'Example', 'Gateway', 'Example traffic and sign-in logs', $1::jsonb, $2, true)
+		`, ingestRuleFixture, []string{`{"kind":"traffic","source":"192.0.2.10","destination":"192.0.2.20"}`, `{"kind":"sign-in","account":"demo","destination":"192.0.2.20"}`}); err != nil {
 			return errors.New("cannot seed owned ingestion fixture")
 		}
 		return nil
@@ -154,27 +155,7 @@ func cleanAccounts(ctx context.Context, config *pgx.ConnConfig) error {
 	return nil
 }
 
-// ingestRuleFixture 仅在测试数据库中验证规则预览、复制和多类分流。
-const ingestRuleFixture = `{
-  "description": "Example traffic and sign-in logs",
-  "contract_version": "v1",
-  "parse": {"mode": "json"},
-  "branches": [
-    {
-      "id": "traffic",
-      "name": "Traffic",
-      "class_uid": 4001,
-      "match": [{"field": "kind", "equals": "traffic"}],
-      "field_map": {"source": "src_endpoint.ip", "destination": "dst_endpoint.ip"},
-      "constants": {"activity_id": 6}
-    },
-    {
-      "id": "sign-in",
-      "name": "Sign in",
-      "class_uid": 3002,
-      "match": [{"field": "kind", "equals": "sign-in"}],
-      "field_map": {"account": "user.name", "destination": "dst_endpoint.ip", "result": "status_id"},
-      "constants": {"activity_id": 1}
-    }
-  ]
-}`
+// ingestRuleFixture 验证有多种输出的规则定义。
+//
+//go:embed ingest-rule.json
+var ingestRuleFixture string

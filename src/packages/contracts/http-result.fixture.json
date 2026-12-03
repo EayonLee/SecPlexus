@@ -1,0 +1,24 @@
+{
+  "request_id": "97fc67f9-35bb-45fd-8c1c-32cf5ac0ecba",
+  "created": {
+    "status": 201,
+    "body": {
+      "code": "ok",
+      "message": "成功",
+      "data": { "name": "sample" },
+      "request_id": "97fc67f9-35bb-45fd-8c1c-32cf5ac0ecba"
+    }
+  },
+  "invalid": {
+    "status": 400,
+    "body": {
+      "code": "invalid_request",
+      "message": "请求参数不符合要求",
+      "data": null,
+      "request_id": "97fc67f9-35bb-45fd-8c1c-32cf5ac0ecba",
+      "field_errors": [
+        { "field": "samples[1]", "code": "sample_too_long", "limit": 500, "actual": 501 }
+      ]
+    }
+  }
+}

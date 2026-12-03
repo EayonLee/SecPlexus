@@ -11,7 +11,7 @@ function buildWorkspace(t, configuration, overrides = {}) {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(path.join(root, 'scripts'));
   mkdirSync(path.join(root, 'tools'));
-  for (const file of ['build.mjs', 'environment.mjs', 'endpoints.mjs']) {
+  for (const file of ['build.mjs', 'build-ingest.mjs', 'environment.mjs', 'endpoints.mjs']) {
     copyFileSync(fileURLToPath(new URL(file, import.meta.url)), path.join(root, 'scripts', file));
   }
   copyFileSync(fileURLToPath(new URL('../.env.example', import.meta.url)),path.join(root,'.env.example'));
@@ -25,12 +25,23 @@ require('node:fs').writeFileSync('web-build.json', JSON.stringify({
   internalToken: process.env.SPX_CONSOLE_IAM_TOKEN,
 }));
 `;
+  mkdirSync(path.join(root, 'src/apps/ingest'), { recursive: true });
+  const cargoFixture = `
+const fs = require('node:fs');
+const path = require('node:path');
+const target = process.argv[process.argv.indexOf('--target-dir') + 1];
+fs.mkdirSync(path.join(target, 'release'), { recursive: true });
+fs.writeFileSync(path.join(target, 'release', process.platform === 'win32' ? 'ingest.exe' : 'ingest'), 'Rust Ingest');
+`;
   if (process.platform === 'win32') {
     writeFileSync(path.join(root, 'tools/go.cmd'), '@exit /b 0\r\n');
+    writeFileSync(path.join(root, 'tools/cargo-fixture.cjs'), cargoFixture);
+    writeFileSync(path.join(root, 'tools/cargo.cmd'), `@"${process.execPath}" "%~dp0cargo-fixture.cjs" %*\r\n`);
     writeFileSync(path.join(root, 'tools/pnpm-fixture.cjs'), fixture);
     writeFileSync(path.join(root, 'tools/pnpm.cmd'), `@echo off\r\n"${process.execPath}" "%~dp0pnpm-fixture.cjs"\r\n`);
   } else {
     writeFileSync(path.join(root, 'tools/go'), `#!${process.execPath}\n`, { mode: 0o755 });
+    writeFileSync(path.join(root, 'tools/cargo'), `#!${process.execPath}\n${cargoFixture}`, { mode: 0o755 });
     writeFileSync(path.join(root, 'tools/pnpm'), `#!${process.execPath}\n${fixture}`, { mode: 0o755 });
   }
   const environment = { PATH: path.join(root, 'tools'), ...overrides };
@@ -45,6 +56,7 @@ require('node:fs').writeFileSync('web-build.json', JSON.stringify({
     env: environment, encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stderr);
+  assert.equal(readFileSync(path.join(root, 'bin', process.platform === 'win32' ? 'ingest.exe' : 'ingest'), 'utf8'), 'Rust Ingest');
   return { root, web: JSON.parse(readFileSync(path.join(root, 'web-build.json'), 'utf8')) };
 }
 

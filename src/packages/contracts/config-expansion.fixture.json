@@ -1,0 +1,15 @@
+{
+  "template": "default: '${SPX_CONTRACT_UNSET-a-b}'\nempty: '${SPX_CONTRACT_EMPTY-fallback}'\nempty_is_default: '${SPX_CONTRACT_EMPTY:-fallback}'\ncredential: '${SPX_CONTRACT_VALUE-}'\nnested: ['${SPX_CONTRACT_UNSET-127.0.0.1}']\n",
+  "unset": "SPX_CONTRACT_UNSET",
+  "environment": {
+    "SPX_CONTRACT_EMPTY": "",
+    "SPX_CONTRACT_VALUE": "quotes '\" : #\n${NOT_EXPANDED} \\"
+  },
+  "expected": {
+    "default": "a-b",
+    "empty": "",
+    "empty_is_default": "fallback",
+    "credential": "quotes '\" : #\n${NOT_EXPANDED} \\",
+    "nested": ["127.0.0.1"]
+  }
+}

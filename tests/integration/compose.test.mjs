@@ -53,6 +53,33 @@ test('bootstrap credentials are scoped to administrator initialization', (t) => 
   assert.equal(services.web.environment.SPX_CONSOLE_HOST, 'console');
 });
 
+test('each app owns its Dockerfile across both Compose variants', (t) => {
+  const builders = { iam: 'iam-migrate', console: 'console', ingest: 'event-topics', web: 'web' };
+  for (const external of [false, true]) {
+    const settings = external ? {
+      SPX_POSTGRESQL_HOST: 'pg.example',
+      SPX_REDIS_HOST: 'redis.example',
+      SPX_KAFKA_BROKERS: 'kafka.example:9092',
+      SPX_CLICKHOUSE_HOST: 'clickhouse.example',
+    } : {};
+    const services = composeConfig(t, settings, [], external);
+    for (const [app, name] of Object.entries(builders)) {
+      const { build } = services[name];
+      assert.equal(path.resolve(build.context), path.resolve(root));
+      assert.equal(build.dockerfile, `src/apps/${app}/Dockerfile`);
+      assert.equal(build.args?.APP, undefined);
+    }
+    for (const [builder, names] of Object.entries({
+      'iam-migrate': ['iam', 'iam-initialize'],
+      'event-topics': ['ingest', 'ingest-migrate', 'clickhouse-migrate', 'store-events'],
+    })) {
+      for (const name of names) {
+        assert.equal(services[name].image, services[builder].image);
+      }
+    }
+  }
+});
+
 test('the Web build can copy its public environment template', () => {
   const result = spawnSync('docker', ['build', '--output=type=cacheonly', '-f', '-', '.'], {
     cwd: root, encoding: 'utf8', input: 'FROM scratch\nCOPY src/apps/web/.env.example /web-env.example\n',
@@ -116,19 +143,27 @@ test('Compose applies supported Ingest capacity overrides to its server', (t) =>
     SPX_INGEST_INPUT_KAFKA_RELOAD_INTERVAL: '40s',
     SPX_INGEST_SYSLOG_RELOAD_INTERVAL: '15s',
     SPX_INGEST_WORKERS: '0',
-    SPX_INGEST_QUEUE_DEPTH: '2500',
-    SPX_INGEST_BATCH_SIZE: '100',
-    SPX_INGEST_FLUSH_INTERVAL: '750ms',
+    SPX_INGEST_SAMPLE_MAX_BYTES: '32768',
+    SPX_INGEST_SYSLOG_FRAME_MAX_BYTES: '131072',
+    SPX_INGEST_SYSLOG_HOST: '::',
   };
-  const { ingest } = composeConfig(t, settings);
-  for (const [key, value] of Object.entries(settings)) assert.equal(ingest.environment[key], value);
+  const externalDependencies = {
+    SPX_POSTGRESQL_HOST: 'pg.example',
+    SPX_REDIS_HOST: 'redis.example',
+    SPX_KAFKA_BROKERS: 'kafka.example:9092',
+    SPX_CLICKHOUSE_HOST: 'clickhouse.example',
+  };
+  for (const external of [false, true]) {
+    const config = external ? { ...externalDependencies, ...settings } : settings;
+    const { ingest } = composeConfig(t, config, [], external);
+    for (const [key, value] of Object.entries(settings)) assert.equal(ingest.environment[key], value, key);
+  }
 });
 
 test('the Ingest log level reaches the server and event writer', (t) => {
   const services = composeConfig(t, { SPX_INGEST_LOG_LEVEL: 'warn' });
   for (const service of ['ingest', 'store-events', 'ingest-migrate']) {
     assert.equal(services[service].environment.SPX_INGEST_LOG_LEVEL, 'warn');
-    assert.equal(services[service].environment.SPX_INGEST_LOG_FILE, '');
   }
 });
 
@@ -137,9 +172,7 @@ test('built-in Compose keeps service discovery, TLS termination and container lo
     SPX_POSTGRESQL_HOST: 'external.example', SPX_POSTGRESQL_PORT: '15432',
     SPX_REDIS_HOST: 'external.example', SPX_REDIS_PORT: '16379',
     SPX_KAFKA_BROKERS: 'external.example:9093',
-    SPX_INGEST_TLS_CERT_FILE: '/path/to/test.pem',
     SPX_CLICKHOUSE_HOST: 'external.example',
-    SPX_INGEST_LOG_FILE: 'logs/test.log',
   });
   const { environment } = services.ingest;
   assert.equal(environment.SPX_POSTGRESQL_HOST, 'postgresql');
@@ -148,8 +181,6 @@ test('built-in Compose keeps service discovery, TLS termination and container lo
   assert.equal(environment.SPX_CLICKHOUSE_HOST, 'clickhouse');
   assert.equal(services.postgresql.ports[0].published, '5432');
   assert.equal(services.redis.ports[0].published, '6379');
-  assert.equal(environment.SPX_INGEST_TLS_CERT_FILE, undefined);
-  assert.equal(environment.SPX_INGEST_LOG_FILE, '');
 });
 
 test('IAM authentication policy and the Kafka namespace reach their Compose consumers', (t) => {

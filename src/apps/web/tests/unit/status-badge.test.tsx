@@ -7,6 +7,10 @@ test("status badges retain labels and consistent semantic variants", () => {
   for (const [status, variant] of [
     ["active", "success"],
     ["success", "success"],
+    ["ok", "success"],
+    ["partial", "warning"],
+    ["error", "destructive"],
+    ["unverified", "secondary"],
     ["disabled", "destructive"],
     ["suspended", "destructive"],
     ["failure", "destructive"],

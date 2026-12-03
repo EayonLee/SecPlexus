@@ -175,7 +175,7 @@ export function ListPagination({
   total?: number;
   hasNext: boolean;
   onPage: (index: number) => void;
-  onSize: (size: number) => void;
+  onSize?: (size: number) => void;
   loading?: boolean;
 }) {
   const t = useTranslations("Common");
@@ -188,18 +188,20 @@ export function ListPagination({
         {total === undefined ? t("currentPage", { page: index + 1 }) : t("recordCount", { total })}
       </p>
       <div className="ml-auto flex flex-wrap items-center gap-3">
-        <div className="flex items-center gap-2">
-          <span className="whitespace-nowrap text-sm">{t("rowsPerPage")}</span>
-          <ListSelect
-            label={t("rowsPerPage")}
-            hideLabel
-            value={String(size)}
-            options={sizeOptions}
-            side="top"
-            className="w-20"
-            onChange={(v) => onSize(Number(v))}
-          />
-        </div>
+        {onSize && (
+          <div className="flex items-center gap-2">
+            <span className="whitespace-nowrap text-sm">{t("rowsPerPage")}</span>
+            <ListSelect
+              label={t("rowsPerPage")}
+              hideLabel
+              value={String(size)}
+              options={sizeOptions}
+              side="top"
+              className="w-20"
+              onChange={(v) => onSize(Number(v))}
+            />
+          </div>
+        )}
         {pages !== undefined && (
           <span className="whitespace-nowrap text-sm tabular-nums">
             {t("pageInfo", { page: index + 1, total: pages })}

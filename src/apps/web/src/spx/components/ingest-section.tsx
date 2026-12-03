@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 
+import { cn } from "cn";
+
 import { useTranslations } from "next-intl";
 import type { FieldError, UseFormRegisterReturn } from "react-hook-form";
 
@@ -20,9 +22,9 @@ export function IngestSection({
   required?: boolean;
 }) {
   return (
-    <section className="flex min-w-0 flex-col gap-4" aria-label={title}>
-      <div className="flex min-h-8 items-center justify-between gap-3">
-        <h2 className="font-heading text-base font-semibold">
+    <section className="@container/ingest-section flex min-w-0 flex-col gap-4" aria-label={title}>
+      <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <h2 className="min-w-0 font-heading text-base font-semibold wrap-anywhere">
           {title}
           {required && <span aria-hidden="true" className="ms-2 text-destructive before:content-['*']" />}
         </h2>
@@ -42,6 +44,7 @@ export function SourceIdentityFields({
   maxLength,
   required,
   readOnly,
+  className,
 }: {
   vendor: UseFormRegisterReturn;
   product: UseFormRegisterReturn;
@@ -50,10 +53,11 @@ export function SourceIdentityFields({
   maxLength?: number;
   required?: boolean;
   readOnly?: boolean;
+  className?: string;
 }) {
   const t = useTranslations("ParsingRules");
   return (
-    <FieldGroup className="grid gap-4 sm:grid-cols-2">
+    <FieldGroup className={cn("grid min-w-0 gap-4 @min-[28rem]/field-group:grid-cols-2", className)}>
       {(
         [
           ["vendor", vendor],

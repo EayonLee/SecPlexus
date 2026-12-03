@@ -86,6 +86,7 @@ export function WizardProgress({
   title: string;
   reachable?: number;
 }) {
+  const t = useTranslations("Ingest");
   return (
     <ol aria-label={title} className="grid grid-cols-2 gap-x-3 gap-y-2 @min-[36rem]:grid-cols-4">
       {labels.map((label, index) => {
@@ -107,6 +108,7 @@ export function WizardProgress({
               <Button
                 variant="ghost"
                 type="button"
+                aria-description={index < step ? t("stepCompleted") : undefined}
                 onClick={() => onNavigate(index)}
                 className={`${segment} h-full whitespace-normal`}
               >

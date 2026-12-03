@@ -11,6 +11,9 @@ current `main` branch.
 
 ### Added
 
+- Ingest: built-in Kafka and Syslog templates for 奇安信天眼. Vendor, product, rule name and description keep their Chinese names across interface languages.
+- Ingest and Web: parsing rules can keep up to 50 samples. The rule wizard and input validation display five samples per page. Rules can route mixed logs by ordered conditions and select the first populated source for a standard field.
+
 - IAM: login, revocable logical sessions, voluntary password change, administrator
   password reset, users, global roles, flat permissions, authorization and
   append-only audit.
@@ -18,7 +21,7 @@ current `main` branch.
   column comments, and typed constants for every closed value set.
 - Console: authorized identity context and health probes.
 - Ingest: HTTP, Syslog and Kafka inputs, versioned parsing rules, OCSF Event publication to Kafka, and a dedicated ClickHouse writer with Event lookup.
-- Web: data input management and parsing rule creation, preview and revision history.
+- Web: data input management and parsing rule creation and sample preview.
 - Web: real IAM pages for login, profile, users, roles and audit; English and
   Simplified Chinese; same-origin API proxy.
 - Cross-platform development entry: `make dev`, `make test`, `make build` and

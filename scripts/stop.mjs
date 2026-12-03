@@ -4,12 +4,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { clearRuntime, processAlive, readRuntime, writeRuntime } from './runtime.mjs';
+import { DEVELOPMENT_SHUTDOWN_TIMEOUT_MS } from './processes.mjs';
 
 const root = realpathSync(fileURLToPath(new URL('..', import.meta.url)));
 const apps = path.join(root, 'src/apps');
 
-function run(command, args) {
-  const result = spawnSync(command, args, { encoding: 'utf8', timeout: 15_000 });
+function run(command, args, timeout = 15_000) {
+  const result = spawnSync(command, args, { encoding: 'utf8', timeout });
   if (result.error) throw result.error;
   if (result.status !== 0) {
     throw new Error(`${command} failed: ${result.stderr.trim() || `exit ${result.status}`}`);
@@ -131,7 +132,7 @@ async function stopRegisteredProcesses() {
   }
   console.log(`Stopping ${selected.length} project service process(es).`);
   for (const entry of selected) signalPid(entry.pid, 'SIGTERM');
-  const deadline = Date.now() + 5_000;
+  const deadline = Date.now() + DEVELOPMENT_SHUTDOWN_TIMEOUT_MS;
   while (selected.some(registeredAlive) && Date.now() < deadline) await delay(200);
   const remaining = selected.filter(registeredAlive);
   for (const entry of remaining) signalPid(entry.pid, 'SIGKILL');
@@ -223,7 +224,7 @@ async function stopExistingListeners() {
   }
   console.log(`Stopping ${selected.size} project service process(es).`);
   signal(remaining(), 'SIGTERM');
-  const deadline = Date.now() + 5_000;
+  const deadline = Date.now() + DEVELOPMENT_SHUTDOWN_TIMEOUT_MS;
   while (remaining().length && Date.now() < deadline) await delay(200);
   signal(remaining(), 'SIGKILL');
   await delay(100);
@@ -256,7 +257,7 @@ function stopContainers() {
   });
   if (ids.length) {
     console.log(`Stopping ${ids.length} project container(s); data and volumes are retained.`);
-    run('docker', ['stop', '--time', '10', ...ids]);
+    run('docker', ['stop', ...ids], DEVELOPMENT_SHUTDOWN_TIMEOUT_MS + 15_000);
   }
   return ids.length;
 }

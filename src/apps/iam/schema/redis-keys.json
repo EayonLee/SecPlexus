@@ -1,0 +1,22 @@
+[
+  {
+    "name": "IAMLoginIP",
+    "description": "按请求来源限制登录。",
+    "template": "spx:iam:ratelimit:ip:{digest}",
+    "parameters": [{ "name": "digest", "encoding": "sha256_lower_hex" }],
+    "redis_type": "string",
+    "value": "十进制请求计数",
+    "ttl_seconds": 60,
+    "writer": "IAM authentication"
+  },
+  {
+    "name": "IAMLoginAccount",
+    "description": "按规范化账号限制登录。",
+    "template": "spx:iam:ratelimit:account:{digest}",
+    "parameters": [{ "name": "digest", "encoding": "sha256_lower_hex" }],
+    "redis_type": "string",
+    "value": "十进制请求计数",
+    "ttl_seconds": 900,
+    "writer": "IAM authentication"
+  }
+]

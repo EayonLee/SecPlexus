@@ -1,6 +1,6 @@
 # 运行日志与错误定位
 
-Go 服务沿用标准 `log/slog`，通过 `src/packages/go/logging` 创建 JSON 日志和轮转文件；请求内用 `logging.From(ctx)` 自动带上 request_id。无需再安装另一套框架。日志级别、stdout 和轮转字段仍由模块 config.yaml 配置，本机默认 logs/iam.log、logs/ingest.log、logs/console.log，容器使用 stdout。Web 使用 Next instrumentation，容器同样由运行平台收集 stdout。
+Go 服务通过 `src/packages/go/logging` 和 `log/slog` 输出 JSON。Rust 服务通过 `spx-logging` 和 tracing 输出 JSON。两者由模块 YAML 配置级别、stdout、文件和轮转，遵守同一套事件、关联标识和脱敏约定。本地默认文件包括 `logs/iam.log`、`logs/ingest.log`、`logs/ingest.store.log` 和 `logs/console.log`。容器由运行平台收集 stdout。Rust Ingest 由 Tower 传递请求标识，接入和管理接口按需要在日志事件中写入 `request_id`。
 
 ## 开发与评审
 
@@ -19,9 +19,9 @@ Go 服务沿用标准 `log/slog`，通过 `src/packages/go/logging` 创建 JSON 
 
 ## 从一条失败请求定位
 
-1. 从 API Result 的 request_id 或 X-Request-ID 找到 `http.completed`。看 route、method、status 和 duration_ms，route 是注册模板，不含查询值。成功的 /health/ready 以 Debug 输出，其他路由按实际配置级别查看。
+1. 从 API Result 的 request_id 或 X-Request-ID 找到 Go 的 `http.completed` 或 Ingest 的 `ingest.http.completed`。看 route、method、status 和 duration_ms，route 是注册模板，不含查询值。探针故障按组件提供的就绪状态定位。Ingest HTTP 访问日志省略固定的就绪探针。
 2. IAM 管理操作看 `iam.management.completed` 的 operation、actor_id、target_id、phase 和 outcome。phase 区分锁、身份复核、授权、修改、审计和提交；只有数据库提交成功才记录 committed。事务审计仍是数据库中的事实来源，运行日志不替代审计。
-3. IAM 和 Ingest 的运行连接池都装配了 [pgx QueryTracer](../../src/packages/go/postgresql/logging.go)。用同一请求号查 `postgresql.failed` 的 SQLSTATE、约束或表名。一秒及以上的成功查询产生 `postgresql.slow`。连接池取连接失败可能发生在执行查询之前，此时从业务事件和就绪检查定位。
+3. IAM 的运行连接池都装配了 [pgx QueryTracer](../../src/packages/go/postgresql/logging.go)。用同一请求号查 `postgresql.failed` 的 SQLSTATE、约束或表名。一秒及以上的成功查询产生 `postgresql.slow`。连接池取连接失败可能发生在执行查询之前，此时从业务事件和就绪检查定位。
 4. Console 内部调用看 `rpc.failed` 的 reason、code、status、upstream_request_id。transport 区分连接/TLS/超时，decode_result 等表示协议异常，authorization_rejected 是上游拒绝；用 upstream_request_id 到 IAM 查对应请求。上游标识仅作关联，不当身份凭据。
 5. Web 服务端的 `web.request_failed` 包含框架 route/route_type、error_kind 与 digest；digest 可关联 Next 服务端错误记录。这个入口不记录请求对象或原始错误文本。Web 代理的 web.proxy_forwarded 表示已收到上游首部并转交响应流，不冒充流已发送完成；upstream_request_id 可关联 Go 请求。代理连接失败返回同一标识的 503 Result 和响应头。浏览器 APIError 保留 requestID；协议或网络故障输出受控阶段，非 JSON 401/503 仍正确失效身份或标记不可用。
 
@@ -29,19 +29,19 @@ Go 服务沿用标准 `log/slog`，通过 `src/packages/go/logging` 创建 JSON 
 
 | 入口 | 关键事件 | 诊断信息 |
 |---|---|---|
-| IAM / Console / Ingest HTTP | http.completed、http.panic | 请求关联、匹配路由、状态/字节/耗时；panic 类型和代码栈位置 |
+| IAM / Console HTTP | http.completed、http.panic | 请求关联、匹配路由、状态/字节/耗时；panic 类型和代码栈位置 |
 | IAM 请求来源与 CSRF | security.csrf_rejected、security.origin_rejected | 来源或 CSRF 拒绝。普通绑定失败查看 HTTP 结果及处理函数，不假设有独立的校验日志 |
 | 登录及二次认证 | auth.login_failed、auth.login_rejected、auth.reauthenticate_failed、auth.login_succeeded、auth.reauthenticated | 失败类别；成功仅在 SCS 持久化之后记录用户和逻辑会话 ID |
 | 会话加载/提交/补偿/撤销 | session.load_failed、session.commit_failed、session.compensation_failed、session.revoked | 失败阶段、数据库诊断、已验证资源标识；不记录 Cookie/token |
 | 能力鉴权 | iam.authorization_allowed、iam.authorization_rejected、iam.authorization_failed | action、决定标识、耗时；正常高频鉴权只在 Debug |
-| 管理写操作 | iam.management.completed、ingest.management.completed | IAM 创建/修改用户、角色、授权及密码重置共用事务入口，记录阶段和提交结果 |
+| 管理写操作 | iam.management.completed、ingest.management.completed | IAM 记录管理阶段与结果。Ingest 接入和规则在提交后记录动作、操作、目标和请求 ID。 |
 | 改密 | iam.password_changed | 更新凭据和撤销旧会话的事务已提交；不记录新旧密码 |
 | PostgreSQL / Redis | dependency.failed、dependency.unready、dependency.recovered | 区分建连与就绪故障，看 dependency 和可用的受控错误类别 |
 | 内部 IAM 调用 | rpc.completed、rpc.failed | 请求和上游请求关联、action、受控失败阶段、TLS/网络错误类别 |
-| Ingest HTTP 接收 | ingest.receive_rejected、ingest.submit_aborted、ingest.delivery_unconfirmed | 查限额、限流器、并发容量或发布确认。queued 为已入队数，confirmed 为已观察到回执数，confirmed_prefix 为从头连续确认、可向设备报告的条数 |
-| Ingest 解析与发布 | parse.degraded、parse.summary、parse.recovered、parse.overflow、publish.retry | 按 input_id、parsing_rule_id 和 parsing_rule_version 查首次异常、每分钟原因计数和恢复。超出跟踪上限的异常合计输出 |
-| Ingest 事件回查 | ingest.event.read_failed | 通过 event_id、window_ms 和安全错误字段定位。decode_event 表示 ClickHouse 已返回响应，但存储的内容无法解码为 JSON |
-| Ingest 存储消费 | ingest.events.batch_failed、ingest.events.quarantined | phase 区分写库、投递隔离主题、提交位移。stored_confirmed 和 quarantine_confirmed 是该批已获确认的数量，首条记录的 Kafka 坐标用于定位 |
+| Rust Ingest HTTP | ingest.http.completed、ingest.authorization.denied、ingest.authorization.unavailable | 完成记录包含请求 UUID、方法、路由模式、状态与耗时。用拒绝或授权依赖失败区分权限与故障。 |
+| Ingest 详情回查 | ingest.storage.read_failed、ingest.observation.read_failed、audit.write_failed | 区分 ClickHouse 读取失败、Redis 诊断不可用及 IAM 审计写入失败。只有独立授权与审计均完成后，才返回原文。 |
+| Ingest 数据接入 | ingest.inputs.refresh_failed、ingest.input.stopped | 查接入刷新与通道启动，按来源 ID 定位。 |
+| Ingest 归档与审计 | ingest.events.store_starting、ingest.events.store_stopped、audit.delivery_failed、audit.delivery_recovered、audit.delivery_rejected | 核对 Kafka 位点、ClickHouse 结构及待投递审计。 |
 | 启动、关闭与迁移 | service.stopping、service.listener_failed、migration.completed、migration.failed | 生命周期阶段、耗时和安全诊断；初始化/就绪失败仍失败退出或返回 503 |
 | Next 服务端与代理 | service.started、web.request_failed、web.proxy_forwarded、web.proxy_failed | 框架路由类型、错误类型/digest、上游请求标识与连接失败类别；不记录 URL 查询 |
 | 浏览器 API 边界 | api.failed、api.protocol_failed | 请求标识、HTTP 状态、网络/协议阶段；按统一 code 驱动登录失效和业务提示 |
@@ -58,8 +58,8 @@ HTTP 结果、业务结果和依赖诊断各有用途；不要在每一层反复
 
 正常浏览器导航可能取消尚未完成的请求。确认请求上下文已取消时，IAM 和数据库层记录 Debug 取消事件；不将其归类为内部 500 或数据库故障。其他依赖超时、断连和真实服务错误仍按既定级别诊断。
 
-当前 HTTP 接入由[共享 Gin 中间件](../../src/packages/go/httpx/middleware/gin.go)使用原生 FullPath/Writer 和受控 CustomRecoveryWithWriter 实现；禁止启用 Gin 默认请求转储输出凭据。IAM 的[错误映射](../../src/apps/iam/internal/handler/errors.go)在 SCS 提交屏障内处理 `c.Error/Abort`。
+Go 应用 HTTP 由[共享 Gin 中间件](../../src/packages/go/httpx/middleware/gin.go)使用原生 FullPath/Writer 和受控 CustomRecoveryWithWriter 实现；禁止启用 Gin 默认请求转储输出凭据。IAM 的[错误映射](../../src/apps/iam/internal/handler/errors.go)在 SCS 提交屏障内处理 `c.Error/Abort`。
 
-HTTP 推送按拒绝原因记录窗口内首例，持续限流、并发过载和限流后端故障分别用 `ingest.receive_rejection_summary` 汇总一分钟的总次数。客户端取消请求不会触发限流服务故障告警。解析窗口内首次出现 `engine_panic` 单独以 Error 记录，即使该接入此前已发生格式错误。
+HTTP 推送按进程和原因记录接收拒绝。并发额度耗尽、限流和限流后端不可用使用不同原因。Syslog 分帧、加压及发布失败用同一窗口汇总，并按接入累计丢弃数。首例记录 `ingest.receive_rejected`，结束的 UTC 分钟用 `ingest.receive_rejection_summary` 给出次数。在线解析阻塞任务发生 panic 时记录 `ingest.engine_panic`，省略 panic 内容。归档任务各自记录 `ingest.archive.failed` 和 `ingest.archive.recovered`，记录归档通道；原文进度查询失败使用 `ingest.archive.progress_failed`。
 
-Ingest 审计投递按 `dependency` 区分队列读取（`audit_outbox.list`）、标记拒绝（`audit_outbox.reject`）、确认后删除（`audit_outbox.delete`）和 IAM 确认（`audit_delivery`）。重复 SQL 失败按操作和 SQLSTATE 汇总，首次失败、原因变化以及同一操作恢复各记录一次。单条审计被永久拒绝时，通过 `audit.delivery_rejected` 的 audit_id 查待处理记录。
+Rust Ingest 在审计出箱首次投递失败时记录警告，恢复时记录结果。永久拒绝带 `audit_id`，按该标识检查保留的出箱记录。权限内的原文访问审计保留决定、用户、会话和可信资源标识，日志与审计均省略原文字节。 [Ingest 运行入口](../../src/apps/ingest/README.md) · [OWASP 审计记录](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html#which-events-to-log)

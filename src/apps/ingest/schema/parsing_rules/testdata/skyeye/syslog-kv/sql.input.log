@@ -1,0 +1,1 @@
+<30>skyeye_sql serial_num="sensor-example" access_time="2025-01-01 00:00:01.000" sip="192.0.2.10" sport="50000" dip="198.51.100.20" dport="443" proto="mysql" version="" db_type="" user="example-user" db_name="" ret_code="" sql_info="" normal_ret="" vendor_id="" sess_id="000123" vlan_id="" src_mac="02:00:00:00:00:01" dst_mac="02:00:00:00:00:02"

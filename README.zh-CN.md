@@ -147,7 +147,7 @@ flowchart LR
 
 | 层次 | 选择 |
 | --- | --- |
-| 服务 | Go 1.27、Gin、sqlc、Goose、pgx；规划中的 correlator、agent-runtime、SOAR、ai-policy 使用 Python；Web 使用 Next.js 16 + React 19 |
+| 服务 | IAM 与 Console 使用 Go 1.27、Gin、sqlc、Goose、pgx；Ingest 使用 Rust 1.95、Tokio、Axum、SQLx；规划中的 correlator、agent-runtime、SOAR、ai-policy 使用 Python；Web 使用 Next.js 16 + React 19 |
 | 数据 | PostgreSQL 16、Redis 7、Kafka、ClickHouse。S3 兼容对象存储属于规划 |
 | AI（规划） | 图编排 agent runtime、`llm-gateway`（Bifrost core）、NeMo Guardrails、`ai-gateway`（agentgateway） |
 | 工具 | pnpm、GNU Make、Biome、Vitest、Playwright、Go test |
@@ -159,6 +159,7 @@ flowchart LR
 | 工具 | 版本或要求 |
 | --- | --- |
 | Go | 1.27.4 |
+| Rust | 用 [rustup](https://rustup.rs/) 安装 Cargo，仓库锁定工具链 1.95.0 |
 | Node.js | 22.12 及以上；建议 24 |
 | pnpm | 10.32.1 |
 | GNU Make | 三个平台执行根命令都需要 |
@@ -178,7 +179,7 @@ cd SecPlexus
 make config
 
 # 2. 编辑 .env：
-#    - 首次登录默认为 admin / secplexus123456，可在首次部署前覆盖
+#    - 首次启动前在 .env 设置独立的 SPX_IAM_BOOTSTRAP_PASSWORD
 #    - 设置 SPX_IAM_CSRF_KEY（恰好 32 字节；openssl rand -hex 16）
 #    - 分别设置 SPX_CONSOLE_IAM_TOKEN 和 SPX_INGEST_IAM_TOKEN
 #      （每个 32–512 字节，分别执行 openssl rand -hex 32 生成）
@@ -196,7 +197,7 @@ make dev
 
 源码模式需另开终端运行 `make event-store ACTION=store-events`，将 Kafka 中的事件写入 ClickHouse。
 
-打开 <http://127.0.0.1:5173>，使用 `admin` / `secplexus123456` 或首次部署时设置的凭据登录。可在个人资料中修改密码。重复启动保留当前密码。
+打开 <http://127.0.0.1:5173>，使用首次启动前在 `.env` 设置的管理员凭据登录。可在个人资料中修改密码。重复启动保留当前密码。
 
 配置根目录的 `.env` 后，运行 `make compose-up` 构建并启动 Web、IAM、Console、Ingest、
 PostgreSQL、Redis、Kafka 和 ClickHouse。启动顺序包含数据库迁移、管理员初始化和主题初始化。
@@ -217,9 +218,9 @@ Windows 上精确停止它启动的进程树。全部配置项与反向代理设
 | `make preview [MODULES="..."]` | 启动后端并预览已构建的 Web。 |
 | `make compose-up [SERVICES="..."]` | 构建并启动 Compose 清单中的服务。 |
 | `make stop` | 停止当前工作区应用与容器，保留数据。 |
-| `make test` | 运行脚本、Go 与 Web 单元测试。 |
+| `make test` | 运行脚本、Go、Rust 与 Web 单元测试。 |
 | `make test-e2e ARGS="--docker"` | 运行 Playwright 浏览器套件。 |
-| `make integration ARGS="--docker --clickhouse"` | 运行 Go 集成测试。 |
+| `make integration ARGS="--docker --clickhouse"` | 运行 Go 和 Rust 集成测试。 |
 | `make typecheck` / `make lint` | TypeScript 类型检查 / Biome lint。 |
 | `make vet` / `make lint-go` / `make vuln-go` | Go vet、golangci-lint、govulncheck。 |
 | `make catalogs` / `make catalogs-generate` | 检查 / 生成共享结果码与权限目录。 |
@@ -249,6 +250,7 @@ docs/             架构、开发指南与计划
 | 文档 | 内容 |
 | --- | --- |
 | [架构](docs/design/architecture/README.md) | 系统上下文、技术架构与部署视图。 |
+| [开发指南](docs/development/README.md) | 按改动类型查找代码、契约和验证入口。 |
 | [配置](docs/development/configuration.md) | 环境变量、启动、日志与反向代理。 |
 | [测试](docs/development/testing.md) | 测试分层、命令、隔离与清理。 |
 | [数据库设计](docs/development/database-design.md) | 命名、类型、枚举、注释、索引、迁移与规模规则。 |

@@ -88,6 +88,22 @@
     "status": "active"
   },
   {
+    "key": "ingest.events.read_raw",
+    "description": "查看已留存的原始日志",
+    "risk_level": "high",
+    "delegable": true,
+    "requires_recent_auth": false,
+    "status": "active"
+  },
+  {
+    "key": "ingest.events.download_raw",
+    "description": "下载已留存的原始日志",
+    "risk_level": "high",
+    "delegable": true,
+    "requires_recent_auth": false,
+    "status": "active"
+  },
+  {
     "key": "ingest.input.read",
     "description": "查看数据接入",
     "risk_level": "normal",

@@ -1,0 +1,64 @@
+[
+  {
+    "name": "rate_limit",
+    "description": "按接入分配 HTTP 请求令牌。",
+    "template": "spx:ingest:rate:{input}",
+    "parameters": [
+      {
+        "name": "input",
+        "encoding": "uuid"
+      }
+    ],
+    "redis_type": "hash",
+    "fields": {
+      "tokens": "剩余令牌数",
+      "stamp": "Redis UTC Unix 毫秒"
+    },
+    "ttl_formula_seconds": "ceil(capacity / rate_per_second) + 60",
+    "writer": "Ingest HTTP receive"
+  },
+  {
+    "name": "traffic",
+    "description": "按接入与 UTC 分钟保存流量统计。",
+    "template": "spx:ingest:traffic:{input}:{minute}",
+    "parameters": [
+      {
+        "name": "input",
+        "encoding": "uuid"
+      },
+      {
+        "name": "minute",
+        "encoding": "utc_unix_minute"
+      }
+    ],
+    "redis_type": "hash",
+    "fields": {
+      "received": "收到的报文数",
+      "parsed": "全部候选归一化成功的报文数",
+      "partial": "同时产生事件和诊断的报文数",
+      "unclassified": "仅包含无法识别类的候选报文数",
+      "parse_failed": "其余解析失败的报文数",
+      "confirmed": "所有输出已确认的报文数",
+      "output_events": "Kafka 已确认的标准事件数",
+      "last_received": "最后一次接收的 UTC Unix 毫秒",
+      "last_confirmed": "最后一次报文确认的 UTC Unix 毫秒",
+      "skipped": "原始报文未命中规则"
+    },
+    "ttl_seconds": 420,
+    "writer": "Ingest traffic flush"
+  },
+  {
+    "name": "recent_diagnostics",
+    "description": "按接入保存最近 20 条 Kafka 已确认诊断的定位索引。",
+    "template": "spx:ingest:diagnostics:{input}",
+    "parameters": [
+      {
+        "name": "input",
+        "encoding": "uuid"
+      }
+    ],
+    "redis_type": "zset",
+    "ttl_seconds": 900,
+    "writer": "Ingest diagnostics flush"
+  }
+]

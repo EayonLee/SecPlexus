@@ -47,11 +47,11 @@
 - `src/apps/ingest/internal/channel/kafkachannel/` `broker_integration_test.go`、`consumer.go`、`consumer_test.go`
 - `src/apps/ingest/internal/channel/syslogchannel/` `channel.go`、`channel_test.go`、`disable_test.go`、`encoding_test.go`
 - `src/apps/ingest/internal/handler/` `admin.go`、`admin_diagnostics_test.go`、`extract.go`、`management_lists.go`、`mapping_revisions.go`
-- `src/apps/ingest/internal/input/` `activation.go`、`entry.go`
+- `src/apps/ingest/internal/service/input/` `activation.go`、`entry.go`
 - `src/apps/ingest/internal/model/` `input.go`、`management_lists.go`
 - `src/apps/ingest/internal/normalizer/` `apply.go`、`bench_test.go`、`branches.go`、`contract.go`、`contract_test.go`、`definition.go`、`definition_test.go`、`encoding_test.go`、`normalizer_test.go`、`process.go`、`rule.go`、`scenarios_test.go`
 - `src/apps/ingest/internal/observation/` `store_integration_test.go`
-- `src/apps/ingest/internal/pipeline/` `deadletter_test.go`、`diagnostics.go`、`input_stats_test.go`、`mixed.go`、`mixed_test.go`、`ocsf_contract_test.go`、`outcome_test.go`、`panic_diagnostics_test.go`、`pipeline.go`、`pipeline_test.go`、`protocol_stats_test.go`、`published_corpus_test.go`、`shutdown_test.go`
+- `src/apps/ingest/internal/service/pipeline/` `deadletter_test.go`、`diagnostics.go`、`input_stats_test.go`、`mixed.go`、`mixed_test.go`、`ocsf_contract_test.go`、`outcome_test.go`、`panic_diagnostics_test.go`、`pipeline.go`、`pipeline_test.go`、`protocol_stats_test.go`、`published_corpus_test.go`、`shutdown_test.go`
 - `src/apps/ingest/internal/repository/` `admin_store.go`、`comments_integration_test.go`、`database_integration_test.go`、`input_constraints_integration_test.go`、`input_loader.go`、`input_loader_integration_test.go`、`inputs.go`、`kafka_execution.go`、`management_lists.go`、`management_lists_integration_test.go`、`mapping_metadata_integration_test.go`、`mapping_revisions.go`、`mappings.go`、`mappings_integration_test.go`、`request_validation_integration_test.go`
 - `src/apps/ingest/internal/repository/queries/` `inputs.sql`、`kafka_boundaries.sql`、`management_lists.sql`、`mappings.sql`
 - `src/apps/ingest/internal/repository/sqlcgen/` `inputs.sql.go`、`kafka_boundaries.sql.go`、`management_lists.sql.go`、`mappings.sql.go`、`models.go`

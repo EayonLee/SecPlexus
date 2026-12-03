@@ -21,7 +21,7 @@ const cases = [
     eventClass: "HTTP 活动",
     classUID: 4002,
     sample: { method: "GET" },
-    fields: [["http_request.http_method", "method", "string"]],
+    fields: [["http_request.http_method", "method"]],
     expected: { http_request: { http_method: "GET" } },
   },
   {
@@ -37,9 +37,9 @@ const cases = [
       ],
     },
     fields: [
-      ["src_endpoint.ip", "src", "string"],
-      ["query.hostname", "query", "string"],
-      ["answers", "records", "array"],
+      ["src_endpoint.ip", "src"],
+      ["query.hostname", "query"],
+      ["answers", "records"],
     ],
     expected: {
       src_endpoint: { ip: "192.0.2.9" },
@@ -72,31 +72,47 @@ for (const scenario of cases) {
     try {
       await page.goto("/ingest/parsing-rules/new");
       await main.getByLabel("名称", { exact: true }).fill(ruleName);
-      await main.getByLabel("数据源厂商", { exact: true }).fill("Field QA");
-      await main.getByLabel("数据源产品", { exact: true }).fill("Isolated");
+      await main.getByLabel("厂商", { exact: true }).fill("Field QA");
+      await main.getByLabel("产品", { exact: true }).fill("Isolated");
       await main.getByLabel("规则描述", { exact: true }).fill(scenario.name);
-      await main.getByRole("combobox", { name: "事件类型", exact: true }).click();
-      await page.getByRole("option", { name: scenario.eventClass, exact: true }).click();
-      await main.getByRole("textbox", { name: "日志样本", exact: true }).fill(sample);
-      await main.getByRole("button", { name: "下一步", exact: true }).click();
-      await main.getByRole("button", { name: "下一步", exact: true }).click();
-      await expect(main.locator('[data-mapping-path="activity_id"]')).toBeVisible();
-      for (const [target, source, type] of scenario.fields) {
-        let row = main.locator(`[data-mapping-path="${target}"]`);
-        if (!(await row.count())) {
-          await main.getByRole("button", { name: "添加字段映射", exact: true }).click();
-          const picker = main.getByRole("combobox", { name: "搜索标准字段", exact: true });
-          await picker.fill(target);
-          await page.getByRole("option", { name: new RegExp(target.replaceAll(".", "\\.")) }).click();
-          row = main.locator(`[data-mapping-path="${target}"]`);
-        }
-        const picker = row.getByRole("combobox").first();
-        await picker.fill(source);
-        await page.getByRole("option", { name: `${source} ${type}`, exact: true }).click();
+      await main.getByRole("textbox", { name: "样本 1", exact: true }).fill(sample);
+      const editor = main.getByRole("textbox", { name: "VRL 脚本", exact: true });
+      await editor.focus();
+      await page.keyboard.insertText('log = parse_json!(.message)\n. = {"fields": log}');
+      const parse = main.getByRole("button", { name: "解析样例日志", exact: true });
+      await parse.click();
+      await expect(parse).toBeDisabled();
+      await main.getByRole("combobox", { name: "添加事件类型", exact: true }).click();
+      await page.getByRole("option", { name: new RegExp(`${scenario.eventClass}$`) }).click();
+      for (const target of ["activity_id", "severity_id"]) {
+        await main.getByRole("row").filter({ hasText: target }).getByRole("combobox", { name: "默认值" }).click();
+        await page.getByRole("option", { name: "未知", exact: true }).click();
       }
-      await main.getByRole("button", { name: "下一步", exact: true }).click();
-      await expect(main.getByText("解析成功", { exact: true })).toBeVisible();
-      await main.getByRole("button", { name: "下一步", exact: true }).click();
+      await main
+        .getByRole("row")
+        .filter({ has: page.locator("code").filter({ hasText: /^time$/ }) })
+        .getByRole("combobox", { name: "类型", exact: true })
+        .click();
+      await page.getByRole("option", { name: "接收时间", exact: true }).click();
+      for (const [target, source] of scenario.fields) {
+        const row = main.getByRole("row").filter({
+          has: page.getByText(target, { exact: true }),
+        });
+        const picker = row.getByRole("combobox", { name: "源字段", exact: true });
+        await picker.fill(`/${source}`);
+        await page.getByRole("option", { name: new RegExp(`/${source}(?:\\s|$)`) }).click();
+        await expect(picker).toHaveValue(`/${source}`);
+      }
+      await main.getByRole("button", { name: "预览标准事件", exact: true }).click();
+      const preview = main.getByRole("region", { name: "事件预览" });
+      await preview.getByText("OCSF JSON", { exact: true }).click();
+      const eventJson = preview.locator("pre");
+      await expect(eventJson).toBeVisible();
+      expect(JSON.parse((await eventJson.textContent()) ?? "")).toMatchObject({
+        class_uid: scenario.classUID,
+        ...scenario.expected,
+      });
+      await main.getByRole("button", { name: "保存", exact: true }).click();
       const savedRule = main.getByRole("link", { name: ruleName, exact: true });
       await expect(savedRule).toBeVisible();
       if (scenario.classUID === 4002) {
@@ -106,25 +122,22 @@ for (const scenario of cases) {
         await detail.goto(href);
         const detailMain = detail.getByRole("main");
         await expect(detailMain.getByLabel("名称", { exact: true })).toHaveValue(ruleName);
-        await detailMain.getByRole("list", { name: "解析规则" }).getByRole("button", { name: "字段映射" }).click();
-        const method = detailMain.locator('[data-mapping-path="http_request.http_method"]');
-        await expect(method.getByRole("combobox").first()).toHaveValue("method");
-        await expect(method.getByRole("combobox").first()).toBeDisabled();
+        const method = detailMain.getByRole("row").filter({ hasText: "http_request.http_method" });
+        await expect(method.getByRole("cell", { name: "/method", exact: true })).toBeVisible();
+        await expect(method.getByRole("combobox")).toHaveCount(0);
         await detailMain.getByRole("button", { name: "编辑", exact: true }).click();
-        await detailMain.getByRole("textbox", { name: "日志样本", exact: true }).fill(sample);
-        await detailMain.getByRole("button", { name: "下一步", exact: true }).click();
-        await detailMain.getByRole("button", { name: "下一步", exact: true }).click();
-        await expect(method.getByRole("combobox").first()).toHaveValue("method");
-        await expect(method.getByRole("combobox").first()).toBeEnabled();
+        const source = method.getByRole("combobox", { name: "源字段", exact: true });
+        await expect(source).toHaveValue("/method");
+        await expect(source).toBeEnabled();
         await detail.setViewportSize({ width: 1000, height: 800 });
         await expect(method).toBeVisible();
         expect(await detail.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1000);
-        await detailMain.getByRole("button", { name: "语言", exact: true }).click();
-        await expect(detailMain.getByRole("button", { name: "Language", exact: true })).toBeVisible();
+        await detail.getByRole("button", { name: "语言", exact: true }).click();
+        await expect(detail.getByRole("button", { name: "Language", exact: true })).toBeVisible();
         await expect(method).toContainText("HTTP Method");
-        await expect(method.getByRole("combobox").first()).toHaveValue("method");
-        await detailMain.getByRole("button", { name: "Language", exact: true }).click();
-        await expect(detailMain.getByRole("button", { name: "语言", exact: true })).toBeVisible();
+        await expect(method.getByRole("combobox", { name: "Source field", exact: true })).toHaveValue("/method");
+        await detail.getByRole("button", { name: "Language", exact: true }).click();
+        await expect(detail.getByRole("button", { name: "语言", exact: true })).toBeVisible();
         await detail.close();
       }
       const rules = (await (await admin.get("/api/v1/ingest/parsing-rules", { params: { q: ruleName } })).json()).data
@@ -140,7 +153,10 @@ for (const scenario of cases) {
       await main.getByRole("button", { name: "下一步" }).click();
       await main.getByRole("textbox", { name: "日志样本", exact: true }).fill(sample);
       await main.getByRole("button", { name: "验证样本" }).click();
-      await expect(main.getByRole("region", { name: "事件预览" })).toContainText("解析成功");
+      await expect(
+        main.getByRole("region", { name: "样本试算" }).getByRole("button", { name: scenario.eventClass, exact: true }),
+      ).toBeVisible();
+      await expect(main.getByRole("definition").filter({ hasText: /^解析成功$/ })).toBeVisible();
       await main.getByRole("button", { name: "下一步" }).click();
       await main.getByRole("button", { name: "下一步", exact: true }).click();
       const credential = main.getByRole("region", { name: "设备令牌" });
@@ -185,7 +201,10 @@ for (const scenario of cases) {
       expect(event).toMatchObject({
         class_uid: scenario.classUID,
         ...scenario.expected,
-        metadata: { spx: { input_id: input.id, parsing_rule_id: rule.id, "parse.outcome": "ok" } },
+        metadata: {
+          spx: { input_id: input.id, "parse.outcome": "ok" },
+          transformation_info_list: [expect.objectContaining({ uid: rule.id, name: ruleName })],
+        },
       });
       expect(Number.isSafeInteger(event.time)).toBe(true);
       if (!environment.SPX_E2E_VERIFY_EVENT_STORE) {
@@ -194,12 +213,15 @@ for (const scenario of cases) {
       }
       const params = { from: new Date(event.time).toISOString(), to: new Date(event.time + 1).toISOString() };
       await expect
-        .poll(async () => {
-          const response = await admin.get(`/api/v1/ingest/events/${event.metadata.uid}`, { params });
-          if (response.status() === 404) return null;
-          expect(response.status()).toBe(200);
-          return (await response.json()).data;
-        }, { timeout: 30_000 })
+        .poll(
+          async () => {
+            const response = await admin.get(`/api/v1/ingest/events/${event.metadata.uid}`, { params });
+            if (response.status() === 404) return null;
+            expect(response.status()).toBe(200);
+            return (await response.json()).data;
+          },
+          { timeout: 30_000 },
+        )
         .toEqual(event);
     } finally {
       await device.dispose();

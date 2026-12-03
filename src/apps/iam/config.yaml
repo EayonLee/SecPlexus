@@ -27,7 +27,7 @@ service_clients:
     # ingest 调用 IAM 的独立服务凭据，长度 32–512 字节。
     token: "${SPX_INGEST_IAM_TOKEN-}"
     # 启动时读取权限键以校验契约；具体管理操作仍校验原用户会话。
-    actions: [ingest.events.read, ingest.input.read, ingest.input.write, ingest.parsing_rule.read, ingest.parsing_rule.write, iam.audit.write, iam.permissions.read]
+    actions: [ingest.events.read, ingest.events.read_raw, ingest.events.download_raw, ingest.input.read, ingest.input.write, ingest.parsing_rule.read, ingest.parsing_rule.write, iam.audit.write, iam.permissions.read]
 
 # PostgreSQL
 postgresql:
@@ -57,7 +57,7 @@ redis:
 bootstrap:
   username: "${SPX_IAM_BOOTSTRAP_USERNAME-admin}"
   # 首次登录密码，可覆盖为 12–128 个字符。
-  password: "${SPX_IAM_BOOTSTRAP_PASSWORD-secplexus123456}"
+  password: "${SPX_IAM_BOOTSTRAP_PASSWORD-}"
 
 # 账号与登录策略
 auth:
