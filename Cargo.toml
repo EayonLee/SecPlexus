@@ -29,3 +29,6 @@ uuid = { version = "1", features = ["serde"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"
+
+[profile.dev]
+debug = "line-tables-only"

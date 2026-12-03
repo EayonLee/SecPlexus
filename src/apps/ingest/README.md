@@ -110,6 +110,8 @@ HTTP 和 DNS 事件提供 `connection_info` 时，该对象必须包含 `directi
 
 用 [rustup](https://rustup.rs/) 安装 Rust。仓库根目录的 `rust-toolchain.toml` 选择版本。启动脚本优先使用 PATH 中的 Cargo，其次检查 rustup 的标准安装目录。直接运行 Cargo 命令时，在当前终端加载 rustup 的环境配置或将 Cargo 的 `bin` 目录加入 PATH。
 
+开发和测试构建默认仅保留文件名和行号，用于定位错误堆栈并缩小 `target/debug/`。需要在调试器里查看局部变量时，用 `CARGO_PROFILE_DEV_DEBUG=2` 运行开发构建。 [Cargo 调试信息级别](https://doc.rust-lang.org/cargo/reference/profiles.html#debug)
+
 实时接入共用一个编译缓存和同一池 CPU 额度。规则 ID 与版本决定可复用的编译产物。同一版本的并发缓存未命中合并编译，达到容量时逐条淘汰。阻塞任务持有实际使用的 CPU 和报文字节额度，调用方取消等待后也按任务生命周期释放。 [执行预算与缓存](src/inputs/execution.rs)
 
 ```sh
