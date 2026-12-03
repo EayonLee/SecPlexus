@@ -157,7 +157,7 @@ jobs:
       - name: Catalogs and migration boundaries
         run: pnpm catalogs:check
 
-      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548 # v6.1.0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.14'
 
@@ -242,7 +242,7 @@ jobs:
           persist-credentials: false
 
       - name: Audit workflows and action pinning (zizmor)
-        uses: zizmorcore/zizmor-action@45d7276c9ca790aabd705e31ca99c6185c3e76dd # v0.8.1
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         with:
           # 只要高危项阻断，避免低价值噪声把 CI 变成摆设。
           min-severity: high
