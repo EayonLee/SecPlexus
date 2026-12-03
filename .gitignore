@@ -119,3 +119,6 @@ bin/*.exe
 .dsh-tmp/
 .local/
 .tmp-exec-out.txt
+
+# Rust workspace build outputs
+/target/
