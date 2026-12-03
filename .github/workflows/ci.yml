@@ -32,6 +32,16 @@ jobs:
         if: runner.os == 'Windows'
         run: choco install make -y --no-progress
 
+      - name: Install OpenSSL development files (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          & "$env:VCPKG_INSTALLATION_ROOT/vcpkg.exe" install openssl:x64-windows
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $openSsl = Join-Path $env:VCPKG_INSTALLATION_ROOT 'installed/x64-windows'
+          "OPENSSL_DIR=$openSsl" >> $env:GITHUB_ENV
+          "OPENSSL_ROOT_DIR=$openSsl" >> $env:GITHUB_ENV
+          (Join-Path $openSsl 'bin') >> $env:GITHUB_PATH
+
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: '1.27.4'
@@ -151,7 +161,7 @@ jobs:
         run: cargo run --locked -p spx-ingest -- migrate
         env:
           SPX_POSTGRESQL_HOST: 127.0.0.1
-          SPX_POSTGRESQL_PORT: ${{ job.services.postgres.ports[5432] }}
+          SPX_POSTGRESQL_PORT: ${{ job.services.postgres.ports['5432'] }}
           SPX_POSTGRESQL_USER: spx_ci
           SPX_POSTGRESQL_PASSWORD: spx_ci
           SPX_POSTGRESQL_DATABASE: spx_ingest_sqlx
@@ -161,13 +171,13 @@ jobs:
         working-directory: src/apps/ingest
         run: cargo sqlx prepare --check -- --locked
         env:
-          DATABASE_URL: postgres://spx_ci:spx_ci@127.0.0.1:${{ job.services.postgres.ports[5432] }}/spx_ingest_sqlx?sslmode=disable
+          DATABASE_URL: postgres://spx_ci:spx_ci@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/spx_ingest_sqlx?sslmode=disable
           SQLX_OFFLINE: "false"
 
       - name: Verify installed Ingest rules and repository constraints
         run: cargo test --locked -p spx-ingest --test rule_repository -- --ignored
         env:
-          SPX_TEST_POSTGRESQL_URL: postgres://spx_ci:spx_ci@127.0.0.1:${{ job.services.postgres.ports[5432] }}/spx_ingest_sqlx?sslmode=disable
+          SPX_TEST_POSTGRESQL_URL: postgres://spx_ci:spx_ci@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/spx_ingest_sqlx?sslmode=disable
 
   quality:
     name: Static checks

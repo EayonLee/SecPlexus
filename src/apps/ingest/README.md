@@ -106,7 +106,7 @@ HTTP 和 DNS 事件提供 `connection_info` 时，该对象必须包含 `directi
 
 ### Rust 开发
 
-构建使用仓库固定的 Rust 工具链。librdkafka 构建需要 C 工具链、CMake、pkg-config 和 OpenSSL 开发库。
+构建使用仓库固定的 Rust 工具链。librdkafka 需要 C 工具链、CMake 和 OpenSSL 开发库。Linux 和 macOS 使用 `pkg-config` 查找系统库。Windows x64 安装 Visual Studio C++ Build Tools，通过 vcpkg 安装 `openssl:x64-windows`，将 `OPENSSL_DIR` 和 `OPENSSL_ROOT_DIR` 指向 vcpkg 的 `installed/x64-windows`，并将其中的 `bin` 加到 PATH 以加载 OpenSSL DLL。 [rust-openssl 构建文档](https://docs.rs/openssl/latest/openssl/#building) · [Windows CI 配置](../../../.github/workflows/ci.yml)
 
 用 [rustup](https://rustup.rs/) 安装 Rust。仓库根目录的 `rust-toolchain.toml` 选择版本。启动脚本优先使用 PATH 中的 Cargo，其次检查 rustup 的标准安装目录。直接运行 Cargo 命令时，在当前终端加载 rustup 的环境配置或将 Cargo 的 `bin` 目录加入 PATH。
 
