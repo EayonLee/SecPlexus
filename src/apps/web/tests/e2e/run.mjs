@@ -43,6 +43,7 @@ const useDocker = process.argv.includes("--docker");
 const withClickHouse = process.argv.includes("--clickhouse");
 
 let external;
+let kafkaBrokers;
 let clickhouseURL;
 let migratedDatabaseURL;
 const kafkaNamespace = `spx-e2e-${randomBytes(16).toString("hex")}`;
@@ -57,9 +58,10 @@ const ownedTopics = [];
 const directory = mkdtempSync(path.join(tmpdir(), "spx-e2e-"));
 const name = `spx-e2e-${randomBytes(5).toString("hex")}`;
 const kafkaAdmin = path.join(directory, `kafka-admin${executableSuffix}`);
-function kafkaOperation(action, name, brokers = external?.SPX_TEST_KAFKA_BROKERS) {
+function kafkaOperation(action, name) {
+  if (!kafkaBrokers) throw new Error("Kafka test endpoint is not configured.");
   const result = spawnSync(kafkaAdmin, [action, name], {
-    env: { ...systemEnv, SPX_TEST_KAFKA_BROKERS: brokers },
+    env: { ...systemEnv, SPX_TEST_KAFKA_BROKERS: kafkaBrokers },
     stdio: "inherit",
   });
   if (result.status !== 0) throw new Error(`Kafka ${action} failed for ${name}`);
@@ -144,6 +146,7 @@ try {
   assertStackAvailable(root, true);
   if (!useDocker) {
     external = testDependencies({ withClickHouse: true });
+    kafkaBrokers = external.SPX_TEST_KAFKA_BROKERS;
     clickhouseURL = external.SPX_TEST_CLICKHOUSE_URL;
     if (!clickhouseURL) throw new Error("Browser tests require an isolated SPX_TEST_CLICKHOUSE_URL.");
   }
@@ -166,7 +169,6 @@ try {
   const redis = `${name}-redis`;
   let databaseURL;
   let redisURL;
-  let kafkaBrokers = external?.SPX_TEST_KAFKA_BROKERS;
   if (useDocker) {
     const dockerDatabase = `spx_e2e_${randomBytes(16).toString("hex")}`;
     command(
@@ -243,7 +245,7 @@ try {
     }
   }
   for (const topic of [inputTopic, eventTopic, eventFailureTopic, sourceRecordTopic]) {
-    kafkaOperation("create-topic", topic, kafkaBrokers);
+    kafkaOperation("create-topic", topic);
     if (!useDocker) ownedTopics.push(topic);
   }
   stage("test dependencies ready");
