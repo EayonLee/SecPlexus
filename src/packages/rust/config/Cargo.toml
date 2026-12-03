@@ -7,9 +7,9 @@ publish.workspace = true
 
 [dependencies]
 serde.workspace = true
-serde_yaml_ng = "0.10"
 thiserror.workspace = true
 url.workspace = true
+yaml_serde = "0.10.7"
 
 [lints]
 workspace = true

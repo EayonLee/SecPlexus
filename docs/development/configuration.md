@@ -67,7 +67,7 @@ Go 共享客户端位于 [redis](../../src/packages/go/redis)，Rust 共享客�
 根入口先按“进程环境 > 根.env”合并并过滤到所属模块。根`.env`遵循 dotenv 语义（由 Node `node:util` 的`parseEnv`解析）：**未加引号时，值中的`#`及其后内容被当作注释丢弃**。含`#`、空格或其它特殊字符的值必须用单引号或双引号包裹，例如`SPX_IAM_BOOTSTRAP_PASSWORD="SecPlexus#2026"`；反斜杠转义`\#`不生效。校验错误会报出实际接收到的字符数以暴露此类截断，例如`bootstrap.password must contain a valid 12–128 character administrator password (got 9)`。后端字段优先级为：**进程环境 > 根.env > YAML字面值**；模块 YAML 是默认值的唯一来源，不维护另一份 Viper 默认表。显式空值保留，随后进行类型及业务配置校验。仅 YAML 字段声明的变量参与映射，不自动扫描任意环境键。模块独立运行不读取根.env。
 
 
-YAML 使用标准参数表达式 `${NAME-default}`（未设置才后备）或 `${NAME:-default}`（未设置或空值后备）。变量名称、优先级与默认值都在字段旁声明；Go 通过 mapstructure 转换标量。Rust 通过 `spx-config` 展开整个 YAML 字符串节点内的表达式，Serde 绑定模块结构。两种加载方式都限制配置文件为 64 KiB，并在边界校验部署设置。错误不输出秘密值。修改配置后重启。服务调用方是以服务ID为键的`service_clients`映射；凭证和action白名单属于同一配置项，不能以数组顺序猜测调用方。
+YAML 使用标准参数表达式 `${NAME-default}`（未设置才后备）或 `${NAME:-default}`（未设置或空值后备）。变量名称、优先级与默认值都在字段旁声明；Go 通过 mapstructure 转换标量。Rust 的 `spx-config` 使用 YAML Organization 维护的 [`yaml_serde`](https://docs.rs/crate/yaml_serde/0.10.7) 解析节点，再展开整个字符串节点内的表达式，最后由 Serde 绑定模块结构。两种加载方式都限制配置文件为 64 KiB，并在边界校验部署设置。错误不输出秘密值。修改配置后重启。服务调用方是以服务ID为键的`service_clients`映射；凭证和action白名单属于同一配置项，不能以数组顺序猜测调用方。
 
 ## 运行
 

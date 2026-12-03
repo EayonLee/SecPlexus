@@ -43,7 +43,7 @@ IAM 的 resource handler 使用 [Go 公共结果](../../../src/packages/go/resul
 
 ### 配置、日志和持久化
 
-当前 Cargo 锁定的主要版本为 Axum 0.8.9、Tokio 1.54.1、SQLx 0.9.1、redis-rs 1.8.3、rust-rdkafka 0.40.0、ClickHouse Rust 客户端 0.15.3、serde_yaml_ng 0.10.0 和 tracing-subscriber 0.3.23。保留当前依赖，用可观察的故障、契约和运行测试衡量需要更换或补充的部分。
+当前 Cargo 锁定的主要版本为 Axum 0.8.9、Tokio 1.54.1、SQLx 0.9.1、redis-rs 1.8.3、rust-rdkafka 0.40.0、ClickHouse Rust 客户端 0.15.3、yaml_serde 0.10.7 和 tracing-subscriber 0.3.23。保留当前依赖，用可观察的故障、契约和运行测试衡量需要更换或补充的部分。
 
 - **配置**。当前 `spx-config` 使用 serde 和 YAML 解析库，先解析结构，再展开标量，防止环境变量改变结构。实际自维护部分是平台 `${VAR-default}` 语义。Go 支持更完整的 POSIX 表达式，Rust 对只支持的两种形式应有可执行的契约边界。现有共享样例还要覆盖嵌套表达式处理、Unicode、变量值含 YAML 字符、未设置和显式空值。顶层拒绝未知字段，子配置还要逐个核对。建议用已有依赖树中的 `serde_path_to_error` 取得安全字段路径，错误输出禁止包含实际值。仅当产品需要多来源覆盖时再评估通用配置框架。间隔单位按平台约定验证后再判断是否适合复用通用时长库。[Serde 字段路径](https://docs.rs/serde_path_to_error/0.1.20/serde_path_to_error/) · [config-rs 配置源](https://docs.rs/config/latest/config/)
 - **日志**。Rust 用 tracing、subscriber 和文件轮转组件，Go 用 slog。SecPlexus 自维护的 JSON 格式保持顶层字段一致，当前 formatter 只写 event fields，需要测试 span-only 属性能否在请求和后台任务中找到。复用 tracing 的 span/事件与现成轮转。验证 UTC 时间、PID 1 退出前刷出日志、服务名、事件名、请求 ID、失败分类、脱敏、轮转和保留时间。字段契约可共享，writer 和日志上下文按语言使用原生实现。[tracing-subscriber 格式扩展点](https://docs.rs/tracing-subscriber/latest/tracing_subscriber/fmt/format/trait.FormatEvent.html)

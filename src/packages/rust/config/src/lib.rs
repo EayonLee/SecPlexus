@@ -4,9 +4,9 @@
 use std::{env, fs, io::Read as _, net::IpAddr, path::Path, time::Duration};
 
 use serde::de::DeserializeOwned;
-use serde_yaml_ng::Value;
 use thiserror::Error;
 use url::Host;
+use yaml_serde::Value;
 
 /// 公开配置错误只描述阶段和字段。原始 YAML 可能含有凭据。
 #[derive(Debug, Error)]
@@ -17,9 +17,9 @@ pub enum Error {
     /// 配置超过可读取的 64 KiB 上限。
     #[error("Service configuration exceeds 64 KiB")]
     TooLarge,
-    /// YAML 或目标字段类型错误。
+    /// YAML 或目标字段类型错误。解析器诊断可能含原值，不能带过配置边界。
     #[error("Invalid service configuration syntax")]
-    Syntax(#[from] serde_yaml_ng::Error),
+    Syntax,
     /// 环境变量表达式或编码无法解释。
     #[error("Invalid configuration environment variable")]
     Environment,
@@ -46,13 +46,13 @@ pub fn load<T: DeserializeOwned>(path: Option<&Path>, embedded: &str) -> Result<
     if raw.len() > MAX_CONFIG_BYTES {
         return Err(Error::TooLarge);
     }
-    let mut value: Value = serde_yaml_ng::from_str(raw)?;
+    let mut value: Value = yaml_serde::from_str(raw).map_err(|_| Error::Syntax)?;
     expand(&mut value, &|key| match env::var(key) {
         Ok(value) => Ok(Some(value)),
         Err(env::VarError::NotPresent) => Ok(None),
         Err(env::VarError::NotUnicode(_)) => Err(Error::Environment),
     })?;
-    Ok(serde_yaml_ng::from_value(value)?)
+    yaml_serde::from_value(value).map_err(|_| Error::Syntax)
 }
 
 /// 验证主机和端口，返回包含 IPv6 方括号的监听地址。
@@ -137,7 +137,16 @@ mod tests {
     struct Fixture {
         template: String,
         environment: std::collections::BTreeMap<String, String>,
-        expected: serde_yaml_ng::Value,
+        expected: Value,
+    }
+
+    #[test]
+    fn configuration_errors_do_not_expose_scalar_values() {
+        let error =
+            load::<std::collections::BTreeMap<String, u16>>(None, "port: sample-private-value")
+                .unwrap_err();
+        assert!(!format!("{error:?}").contains("sample-private-value"));
+        assert!(!error.to_string().contains("sample-private-value"));
     }
 
     #[test]
@@ -146,7 +155,7 @@ mod tests {
             "../../../contracts/config-expansion.fixture.json"
         ))
         .unwrap();
-        let mut value: Value = serde_yaml_ng::from_str(&fixture.template).unwrap();
+        let mut value: Value = yaml_serde::from_str(&fixture.template).unwrap();
         expand(&mut value, &|key| Ok(fixture.environment.get(key).cloned())).unwrap();
         assert_eq!(value, fixture.expected);
     }
