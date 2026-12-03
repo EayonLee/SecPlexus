@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,15 +33,17 @@ const target = process.argv[process.argv.indexOf('--target-dir') + 1];
 fs.mkdirSync(path.join(target, 'release'), { recursive: true });
 fs.writeFileSync(path.join(target, 'release', process.platform === 'win32' ? 'ingest.exe' : 'ingest'), 'Rust Ingest');
 `;
+  // Cargo is launched as a native executable, even on Windows. Node runs the
+  // fixture named "build" when the launcher passes Cargo's first argument.
+  writeFileSync(path.join(root, 'build'), cargoFixture);
   if (process.platform === 'win32') {
     writeFileSync(path.join(root, 'tools/go.cmd'), '@exit /b 0\r\n');
-    writeFileSync(path.join(root, 'tools/cargo-fixture.cjs'), cargoFixture);
-    writeFileSync(path.join(root, 'tools/cargo.cmd'), `@"${process.execPath}" "%~dp0cargo-fixture.cjs" %*\r\n`);
+    copyFileSync(process.execPath, path.join(root, 'tools/cargo.exe'));
     writeFileSync(path.join(root, 'tools/pnpm-fixture.cjs'), fixture);
     writeFileSync(path.join(root, 'tools/pnpm.cmd'), `@echo off\r\n"${process.execPath}" "%~dp0pnpm-fixture.cjs"\r\n`);
   } else {
     writeFileSync(path.join(root, 'tools/go'), `#!${process.execPath}\n`, { mode: 0o755 });
-    writeFileSync(path.join(root, 'tools/cargo'), `#!${process.execPath}\n${cargoFixture}`, { mode: 0o755 });
+    symlinkSync(process.execPath, path.join(root, 'tools/cargo'));
     writeFileSync(path.join(root, 'tools/pnpm'), `#!${process.execPath}\n${fixture}`, { mode: 0o755 });
   }
   const environment = { PATH: path.join(root, 'tools'), ...overrides };
