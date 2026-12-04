@@ -135,7 +135,7 @@ func Migrate(ctx context.Context, dsn string) (err error) {
 			errors.As(err, &pgErr) && pgErr.Code == duplicateRelation {
 			// 基线事务未提交。保留旧表和账本，由库所有者确认如何恢复。
 			ctx = logging.With(ctx, "reason", "baseline_conflict", "migration_version", failed.Failed.Source.Version)
-			return fmt.Errorf("Ingest baseline conflicts with existing database objects: check the database and follow the PostgreSQL recovery steps in src/apps/ingest/README.md: %w", err)
+			return fmt.Errorf("ingest baseline conflicts with existing database objects: check the database and follow the PostgreSQL recovery steps in src/apps/ingest/README.md: %w", err)
 		}
 		return fmt.Errorf("could not apply migrations: %w", err)
 	}
