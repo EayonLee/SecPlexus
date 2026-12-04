@@ -5,10 +5,12 @@ package repository_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 	"github.com/pressly/goose/v3/database"
@@ -98,6 +100,48 @@ func TestMigrationRejectsNewerLedgerAndPreservesSchema(t *testing.T) {
 	var version int
 	if err := pool.QueryRow(ctx, "SELECT max(version_id) FROM ingest_before_baseline.goose_db_version WHERE is_applied").Scan(&version); err != nil || version != 15 {
 		t.Fatalf("previous ledger changed: %d, %v", version, err)
+	}
+}
+
+func TestMigrationRejectsUntrackedBaselineAndSupportsRecovery(t *testing.T) {
+	pool := testutil.UnmigratedPool(t)
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, "CREATE SCHEMA ingest; CREATE TABLE ingest.audit_outbox (marker text); INSERT INTO ingest.audit_outbox VALUES ('retained')"); err != nil {
+		t.Fatal(err)
+	}
+
+	var out bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&out, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	dsn := pool.Config().ConnConfig.ConnString()
+	var pgErr *pgconn.PgError
+	if err := repository.Migrate(ctx, dsn); !errors.As(err, &pgErr) || pgErr.Code != "42P07" {
+		t.Fatalf("expected the original duplicate relation error: %v", err)
+	}
+	if !strings.Contains(out.String(), `"reason":"baseline_conflict"`) {
+		t.Fatal("migration failure did not identify the baseline conflict")
+	}
+
+	var applied, baselineFunction bool
+	if err := pool.QueryRow(ctx, `SELECT
+		EXISTS (SELECT 1 FROM ingest.goose_db_version WHERE version_id > 0 AND is_applied),
+		to_regprocedure('ingest.record_parsing_rule_revision()') IS NOT NULL`).Scan(&applied, &baselineFunction); err != nil || applied || baselineFunction {
+		t.Fatalf("failed baseline was applied or left its function behind: applied=%v function=%v err=%v", applied, baselineFunction, err)
+	}
+	if _, err := pool.Exec(ctx, "ALTER SCHEMA ingest RENAME TO ingest_before_baseline"); err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.Migrate(ctx, dsn); err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.VerifySchema(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	var marker string
+	if err := pool.QueryRow(ctx, "SELECT marker FROM ingest_before_baseline.audit_outbox").Scan(&marker); err != nil || marker != "retained" {
+		t.Fatalf("recovery altered previous data: %q, %v", marker, err)
 	}
 }
 
