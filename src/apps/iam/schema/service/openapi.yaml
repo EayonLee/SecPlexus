@@ -1,0 +1,122 @@
+openapi: 3.1.2
+info:
+  title: SecPlexus IAM service API
+  version: "1"
+security:
+  - serviceCredential: []
+paths:
+  /api/v1/iam/authorize:
+    post:
+      operationId: authorizeRequest
+      description: Authenticate the service and authorize the original session, action and CSRF context.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthorizeRequest'
+      responses:
+        '200':
+          description: Verified user-session grant.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Result'
+                  - properties:
+                      data: { $ref: '#/components/schemas/Decision' }
+        '401': { $ref: '#/components/responses/Rejected' }
+        '403': { $ref: '#/components/responses/Rejected' }
+        '429': { $ref: '#/components/responses/Rejected' }
+        '503': { $ref: '#/components/responses/Rejected' }
+  /api/v1/iam/permission-catalog:
+    get:
+      operationId: servicePermissionCatalog
+      description: List the actions granted to the authenticated service credential.
+      responses:
+        '200':
+          description: Granted actions.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Result'
+                  - properties:
+                      data:
+                        type: object
+                        required: [keys]
+                        properties:
+                          keys: { type: array, items: { type: string } }
+        '403': { $ref: '#/components/responses/Rejected' }
+  /api/v1/iam/audit-events:
+    post:
+      operationId: recordServiceAudit
+      description: Record a service audit fact. Retry with its original event ID and occurrence time.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AuditEvent' }
+      responses:
+        '204': { description: Audit fact accepted. }
+        '400': { $ref: '#/components/responses/Rejected' }
+        '403': { $ref: '#/components/responses/Rejected' }
+        '503': { $ref: '#/components/responses/Rejected' }
+components:
+  securitySchemes:
+    serviceCredential: { type: http, scheme: bearer }
+  responses:
+    Rejected:
+      description: A rejected operation with a result code from the platform catalog.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Result'
+              - properties:
+                  data: { type: 'null' }
+  schemas:
+    Result:
+      type: object
+      required: [code, message, request_id, data]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        request_id: { type: string, format: uuid }
+        data: {}
+    AuthorizeRequest:
+      type: object
+      required: [action, method, path]
+      properties:
+        action: { type: string }
+        method: { type: string }
+        path: { type: string }
+        cookie: { type: string }
+        csrf_token: { type: string }
+        origin: { type: string }
+    Decision:
+      type: object
+      required: [allowed, decision_id, principal]
+      properties:
+        allowed: { const: true }
+        decision_id: { type: string, format: uuid }
+        principal:
+          type: object
+          required: [user_id, session_id]
+          properties:
+            user_id: { type: string, format: uuid }
+            session_id: { type: string, format: uuid }
+    AuditEvent:
+      type: object
+      required: [action, target_type, outcome, request_id]
+      properties:
+        event_id: { type: string, format: uuid }
+        occurred_at: { type: string, format: date-time }
+        action: { type: string }
+        target_type: { type: string }
+        target_id: { type: string, format: uuid }
+        outcome: { enum: [success, denied, failure] }
+        reason: { type: string }
+        request_id: { type: string, format: uuid }
+        decision_id: { type: string, format: uuid }
+        metadata: { type: object }

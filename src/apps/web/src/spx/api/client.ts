@@ -11,6 +11,7 @@ const fieldErrorsSchema = z
       field: z.string().min(1).max(128),
       code: z.string().min(1).max(64),
       limit: z.int().positive().optional(),
+      actual: z.int().nonnegative().optional(),
     }),
   )
   .max(32);

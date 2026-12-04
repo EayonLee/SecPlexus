@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -46,10 +46,7 @@ test('every public module setting has the same default in the root template', ()
 for (const [script, args] of [['start.mjs', ['dev']], ['start.mjs', ['preview']], ['compose.mjs', []]]) {
   test(`${script} ${args.join(' ')} prepares missing configuration before launching services`, (t) => {
     const root = workspace(t);
-    mkdirSync(path.join(root, 'scripts'));
-    for (const file of ['environment.mjs', 'endpoints.mjs', 'processes.mjs', 'runtime.mjs', script]) {
-      copyFileSync(fileURLToPath(new URL(file, import.meta.url)), path.join(root, 'scripts', file));
-    }
+    cpSync(fileURLToPath(new URL('.', import.meta.url)), path.join(root, 'scripts'), { recursive: true });
     writeFileSync(path.join(root, '.env.example'), 'SPX_WEB_BIND_HOST=127.0.0.1\n');
     const result = spawnSync(process.execPath, [path.join(root, 'scripts', script), ...args], {
       env: { PATH: '' }, encoding: 'utf8',
@@ -122,8 +119,8 @@ test('only IAM receives authoritative administrator credentials and modules rema
 });
 for (const command of ['dev', 'preview']) {
   test(`${command} rejects incomplete configuration before launching applications or infrastructure`, (t) => {
-    const root = workspace(t); mkdirSync(path.join(root, 'scripts'));
-    for (const file of ['environment.mjs', 'endpoints.mjs', 'processes.mjs', 'runtime.mjs', 'start.mjs']) copyFileSync(fileURLToPath(new URL(file, import.meta.url)), path.join(root, 'scripts', file));
+    const root = workspace(t);
+    cpSync(fileURLToPath(new URL('.', import.meta.url)), path.join(root, 'scripts'), { recursive: true });
     writeFileSync(path.join(root, '.env'), 'SPX_WEB_BIND_HOST=127.0.0.1\n');
     const result = spawnSync(process.execPath, [path.join(root, 'scripts/start.mjs'), command], { env: { PATH: '' }, encoding: 'utf8' });
     assert.equal(result.status, 1); assert.match(result.stderr, /Missing module config.yaml/); assert.doesNotMatch(result.stderr, /Docker|pnpm failed/);

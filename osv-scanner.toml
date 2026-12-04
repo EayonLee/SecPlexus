@@ -1,7 +1,7 @@
 # OSV-Scanner 配置：全量扫描，仅忽略已评估且当前无修复路径的项。
 #
 # 规则：每条忽略必须写明原因与到期日；到期后 osv-scanner 会重新报出，强制复审。
-# 只允许忽略构建期（devDependency / CLI）依赖，运行期依赖不允许忽略。
+# 运行期漏洞必须修复。VRL 首次合入的三条停止维护通告按编号限时处理，见安全例外登记。
 
 [[IgnoredVulns]]
 id = "GHSA-gcqx-w48m-w2h4"
@@ -24,3 +24,19 @@ reason = "not reachable: TrustedOrigins is never set and our own Origin allowlis
 id = "GHSA-fc5q-39xc-vjpf"
 effectiveUntil = 2027-03-31
 reason = "build-only: glob patterns come from our own tooling, never from request input"
+
+# VRL 首次合入的停止维护通告，到期自动恢复拦截。
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+effectiveUntil = 2027-01-04
+reason = "temporary unmaintained advisory: VRL and the Ingest workspace still use chrono"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0555"
+effectiveUntil = 2027-01-04
+reason = "temporary unmaintained advisory: the VRL compiler still uses chrono-tz"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0449"
+effectiveUntil = 2027-01-04
+reason = "temporary unmaintained advisory: VRL still brings in unsafe-libyaml through serde_yaml_ng"

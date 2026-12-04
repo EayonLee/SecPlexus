@@ -1,6 +1,14 @@
 [
+  "src/apps/ingest/src/inputs/protocol.gen.rs",
+  "src/apps/ingest/src/kafka/resources.gen.rs",
+  "src/apps/ingest/src/observation/keys.gen.rs",
+  "src/apps/ingest/src/parsing_rules/builtin.gen.rs",
   "src/apps/web/src/auth/permissions.gen.ts",
   "src/apps/web/src/auth/result.gen.ts",
+  "src/apps/web/src/spx/api/ingest/protocol.gen.ts",
   "src/packages/go/iamclient/permissions.gen.go",
-  "src/packages/go/result/codes.gen.go"
+  "src/packages/go/redis/key/iam.gen.go",
+  "src/packages/go/result/codes.gen.go",
+  "src/packages/rust/http/src/codes.gen.rs",
+  "src/packages/rust/iam-client/src/permissions.gen.rs"
 ]

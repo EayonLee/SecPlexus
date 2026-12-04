@@ -24,7 +24,8 @@ x-events: &events
   SPX_KAFKA_RETENTION_DAYS:
   SPX_KAFKA_NAMESPACE:
   SPX_INGEST_LOG_LEVEL:
-  SPX_INGEST_LOG_FILE: ''
+  SPX_INGEST_LOG_STDOUT: "true"
+  SPX_INGEST_LOG_FILE: ""
 
 x-clickhouse: &clickhouse
   SPX_CLICKHOUSE_USERNAME: ${SPX_CLICKHOUSE_USERNAME-secplexus}
@@ -155,7 +156,7 @@ services:
       retries: 30
   event-topics:
     image: &ingest-image ${COMPOSE_PROJECT_NAME:-secplexus}-ingest:local
-    build: { context: ., dockerfile: deploy/docker/go.Dockerfile, args: { APP: ingest } }
+    build: { context: ., dockerfile: src/apps/ingest/Dockerfile }
     command: [init-event-topics]
     environment: *events
     depends_on: { kafka: { condition: service_healthy } }
@@ -167,7 +168,6 @@ services:
     environment:
       <<: *postgresql
       SPX_INGEST_LOG_LEVEL:
-      SPX_INGEST_LOG_FILE: ''
     depends_on: { postgresql: { condition: service_healthy } }
     logging: *logging
   clickhouse-migrate:
@@ -179,18 +179,25 @@ services:
     logging: *logging
   store-events:
     image: *ingest-image
+    stop_grace_period: 20s
     pull_policy: never
-    entrypoint: [/bin/sh, -ec, '/usr/local/bin/spx-entrypoint check-kafka --store && /usr/local/bin/spx-entrypoint check-event-store && exec /usr/local/bin/spx-entrypoint store-events']
+    entrypoint: [/bin/sh, -ec, '/usr/local/bin/ingest check-kafka --store && exec /usr/local/bin/ingest store-events']
     environment:
       <<: [*clickhouse, *events]
+      SPX_INGEST_ARCHIVE_HEALTH_PORT: ${SPX_INGEST_ARCHIVE_HEALTH_PORT:-8083}
     depends_on:
       event-topics: { condition: service_completed_successfully }
       clickhouse-migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: [CMD-SHELL, 'wget -q -O- http://127.0.0.1:$$SPX_INGEST_ARCHIVE_HEALTH_PORT/health/ready']
+      interval: 5s
+      timeout: 3s
+      retries: 12
     restart: unless-stopped
     logging: *logging
   iam-migrate:
     image: &iam-image ${COMPOSE_PROJECT_NAME:-secplexus}-iam:local
-    build: { context: ., dockerfile: deploy/docker/go.Dockerfile, args: { APP: iam } }
+    build: { context: ., dockerfile: src/apps/iam/Dockerfile }
     command: [migrate]
     environment:
       <<: *postgresql
@@ -205,7 +212,7 @@ services:
     environment:
       <<: *iam
       SPX_IAM_BOOTSTRAP_USERNAME: ${SPX_IAM_BOOTSTRAP_USERNAME-admin}
-      SPX_IAM_BOOTSTRAP_PASSWORD: ${SPX_IAM_BOOTSTRAP_PASSWORD-secplexus123456}
+      SPX_IAM_BOOTSTRAP_PASSWORD: ${SPX_IAM_BOOTSTRAP_PASSWORD-}
     logging: *logging
     depends_on: { iam-migrate: { condition: service_completed_successfully } }
   iam:
@@ -222,7 +229,7 @@ services:
       timeout: 3s
       retries: 30
   console:
-    build: { context: ., dockerfile: deploy/docker/go.Dockerfile, args: { APP: console } }
+    build: { context: ., dockerfile: src/apps/console/Dockerfile }
     environment:
       SPX_CONSOLE_BIND_HOST: 0.0.0.0
       SPX_CONSOLE_PORT: ${SPX_CONSOLE_PORT:-8080}
@@ -241,8 +248,9 @@ services:
       retries: 30
   ingest:
     image: *ingest-image
+    stop_grace_period: 20s
     pull_policy: never
-    entrypoint: [/bin/sh, -ec, '/usr/local/bin/spx-entrypoint check-kafka && exec /usr/local/bin/spx-entrypoint serve']
+    entrypoint: [/bin/sh, -ec, '/usr/local/bin/ingest check-kafka && exec /usr/local/bin/ingest serve']
     environment:
       <<: [*postgresql, *redis, *events, *clickhouse]
       # 未设置时使用 Ingest config.yaml 的默认值。显式的 0 由 Ingest 解释。
@@ -252,11 +260,11 @@ services:
       SPX_INGEST_HTTP_RATE_BURST:
       SPX_INGEST_INPUT_KAFKA_RELOAD_INTERVAL:
       SPX_INGEST_SYSLOG_RELOAD_INTERVAL:
+      SPX_INGEST_SYSLOG_HOST:
+      SPX_INGEST_SYSLOG_FRAME_MAX_BYTES:
+      SPX_INGEST_SAMPLE_MAX_BYTES:
       SPX_INGEST_WORKERS:
-      SPX_INGEST_QUEUE_DEPTH:
       SPX_INGEST_MAX_IN_FLIGHT_BYTES:
-      SPX_INGEST_BATCH_SIZE:
-      SPX_INGEST_FLUSH_INTERVAL:
       SPX_INGEST_BIND_HOST: 0.0.0.0
       SPX_INGEST_PORT: ${SPX_INGEST_PORT:-8082}
       SPX_INGEST_IAM_TOKEN: ${SPX_INGEST_IAM_TOKEN-}
@@ -274,7 +282,7 @@ services:
       timeout: 3s
       retries: 30
   web:
-    build: { context: ., dockerfile: deploy/docker/web.Dockerfile }
+    build: { context: ., dockerfile: src/apps/web/Dockerfile }
     environment:
       SPX_IAM_HOST: iam
       SPX_IAM_PORT: ${SPX_IAM_PORT:-8081}

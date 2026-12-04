@@ -1,0 +1,5 @@
+[
+  { "name": "Http", "value": "http", "description": "设备经 HTTP 发送原始报文。" },
+  { "name": "Syslog", "value": "syslog", "description": "设备经 TCP 或 UDP 发送 Syslog。" },
+  { "name": "Kafka", "value": "kafka", "description": "Ingest 从登记的外部 Kafka 主题拉取报文。" }
+]

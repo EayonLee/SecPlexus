@@ -1,0 +1,26 @@
+[package]
+name = "spx-connections"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+postgres = ["dep:sqlx"]
+redis = ["dep:redis", "dep:rustls"]
+kafka = ["dep:rdkafka"]
+clickhouse = ["dep:clickhouse"]
+
+[dependencies]
+serde.workspace = true
+spx-config = { path = "../config" }
+thiserror.workspace = true
+url.workspace = true
+sqlx = { workspace = true, features = ["runtime-tokio", "tls-rustls-ring-native-roots", "postgres"], optional = true }
+redis = { workspace = true, features = ["tokio-rustls-comp", "connection-manager"], optional = true }
+rdkafka = { workspace = true, optional = true }
+clickhouse = { workspace = true, features = ["lz4", "rustls-tls-ring", "rustls-tls-native-roots"], optional = true }
+rustls = { workspace = true, optional = true }
+
+[lints]
+workspace = true

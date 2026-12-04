@@ -7,6 +7,7 @@ import { loadEnvironment, moduleEnvironment, webEnvironment } from './environmen
 import { endpoint, serviceConnection, webEndpoints, webListener, webOrigin } from './endpoints.mjs';
 import { terminateProcessTree } from './processes.mjs';
 import { assertStackAvailable, clearRuntime, writeRuntime } from './runtime.mjs';
+import { buildIngest } from './build-ingest.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 // Windows cannot launch a PE image without the .exe extension, so builds keep it there.
@@ -97,7 +98,8 @@ async function main() {
     const prepared = {};
     for (const module of ['iam', 'console', 'ingest'].filter(module => modules.includes(module))) {
       const output = path.join(buildDirectory, module + executableSuffix);
-      run('go', ['build', '-o', output, `./src/apps/${module}/cmd`]);
+      if (module === 'ingest') buildIngest(root, output, { release: command !== "dev" });
+      else run('go', ['build', '-o', output, `./src/apps/${module}/cmd`]);
       const moduleEnv = moduleEnvironment((module === 'console' || module === 'ingest') && services.iam ? {...env,...serviceConnection(env,'iam',services.iam)} : env, module);
       const inspected = spawnSync(output, ['check-config', '--config', configs[module], '--print-endpoints'], { cwd: root, env: moduleEnv, encoding: 'utf8' });
       if (inspected.error || inspected.status !== 0) {
@@ -110,16 +112,30 @@ async function main() {
     const webEnv = modules.includes('web') ? { ...webEnvironment(env), ...webEndpoints(env, services) } : undefined;
     if (webEnv) run(process.execPath, ['src/apps/web/scripts/serve.mjs', 'check-config', ...(command === 'dev' ? ['--development'] : [])], webEnv);
     if (command === 'check-config') { console.log(`SecPlexus ${modules.join(', ')} configuration valid (offline).`); return; }
+    if (prepared.ingest) {
+      run(prepared.ingest.output, ['check-database', '--config', configs.ingest], prepared.ingest.moduleEnv);
+    }
     if (prepared.iam) {
       run(prepared.iam.output, ['migrate', '--config', configs.iam], prepared.iam.moduleEnv);
       run(prepared.iam.output, ['initialize-administrator', '--config', configs.iam], prepared.iam.moduleEnv);
     }
-    // ingest 的表归它自己：不迁移就启动会在首个管理请求上失败。
-    if (prepared.ingest) run(prepared.ingest.output, ['migrate', '--config', configs.ingest], prepared.ingest.moduleEnv);
+    const archiveArgs = ['store-events', '--config', configs.ingest];
+    let archive;
+    // 接收和归档共用迁移后的存储契约。
+    if (prepared.ingest) {
+      for (const action of ['migrate', 'migrate-event-store', 'init-event-topics']) {
+        run(prepared.ingest.output, [action, '--config', configs.ingest], prepared.ingest.moduleEnv);
+      }
+      run(prepared.ingest.output, ['check-kafka', '--store', '--config', configs.ingest], prepared.ingest.moduleEnv);
+      archive = launch(prepared.ingest.output, archiveArgs, prepared.ingest.moduleEnv, 'ingest-store');
+    }
     for (const module of ['iam', 'console', 'ingest'].filter(module => modules.includes(module))) {
       const { output, moduleEnv } = prepared[module];
       const args = ['serve', '--config', configs[module]];
-      function build() { run('go', ['build', '-o', `${output}.next`, `./src/apps/${module}/cmd`]); }
+      function build() {
+        if (module === 'ingest') buildIngest(root, `${output}.next`, { release: false });
+        else run('go', ['build', '-o', `${output}.next`, `./src/apps/${module}/cmd`]);
+      }
       let current = launch(output, args, moduleEnv, module);
       await ready(services[module], current);
       if (command === 'dev') {
@@ -128,13 +144,31 @@ async function main() {
           if (stopping) return;
           if (rebuilding) { pending = true; return; }
           rebuilding = true;
-          try { build(); await terminate(current); if (!stopping) { renameSync(`${output}.next`, output); current = launch(output, args, moduleEnv, module); } }
-          catch (error) { console.error(`${module}: ${error.message} The existing process is retained when compilation fails.`); }
-          finally { rebuilding = false; if (pending) { pending = false; void rebuild(); } }
+          try {
+            try { build(); }
+            catch (error) { console.error(`${module}: ${error.message} The existing services are still running.`); return; }
+            await terminate(current);
+            // 新版本同时用于接收和归档。等待旧归档退出后再替换可执行文件。
+            if (module === 'ingest') await terminate(archive);
+            if (stopping) return;
+            renameSync(`${output}.next`, output);
+            if (module === 'ingest') archive = launch(output, archiveArgs, moduleEnv, 'ingest-store');
+            current = launch(output, args, moduleEnv, module);
+          } catch (error) {
+            console.error(`${module}: Could not restart the development services (${error.message}).`);
+            stopping = true;
+            finish(1);
+          } finally {
+            rebuilding = false;
+            if (pending) { pending = false; void rebuild(); }
+          }
         }
-        for (const directory of [`src/apps/${module}`, 'src/packages/go']) {
+        const sourceDirectories = module === 'ingest'
+          ? ['src/apps/ingest', 'src/packages/rust']
+          : [`src/apps/${module}`, 'src/packages/go'];
+        for (const directory of sourceDirectories) {
           const watcher = watch(path.join(root, directory), { recursive: true }, (_, filename) => {
-            if (!filename || !/\.(go|sql)$/.test(filename) || filename.endsWith('_test.go')) return;
+            if (!filename || !/\.(go|sql|rs|json|vrl|toml)$/.test(filename) || filename.endsWith('_test.go')) return;
             clearTimeout(timer); timer = setTimeout(() => void rebuild(), 200);
           });
           watchers.push(watcher);

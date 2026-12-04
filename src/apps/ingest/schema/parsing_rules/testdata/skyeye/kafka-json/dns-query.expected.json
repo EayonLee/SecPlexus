@@ -1,0 +1,18 @@
+{
+  "branch": "dns-query",
+  "fields": {
+    "class_uid": 4003,
+    "activity_id": 1,
+    "src_endpoint.ip": "198.51.100.20",
+    "dst_endpoint.ip": "192.0.2.53",
+    "src_endpoint.port": 55000,
+    "dst_endpoint.port": 53,
+    "query.hostname": "example.test"
+  },
+  "absent": [
+    "duration",
+    "answers",
+    "rcode_id"
+  ],
+  "issues": []
+}

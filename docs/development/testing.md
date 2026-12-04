@@ -1,5 +1,12 @@
 # 测试分层与用例维护
 
+| 目标 | 入口 |
+| --- | --- |
+| 开发中验证规则与模型 | `make test` 和所属应用的测试命令 |
+| 验证数据库、消息及接口契约 | `make integration ARGS="--clickhouse"`，或按模块 README 运行指定隔离组件测试 |
+| 验证用户旅程与权限 | Web 的 Playwright，用同源入口和真实后端 |
+| 验证吞吐、延迟、资源和恢复 | 发布模式微基准、目标环境长稳及故障演练，按[容量规范](../plans/event-contract/performance.md)分别记结果 |
+
 ## 改动类型与必需测试层
 
 下表是判定依据，不是建议。新增或修改功能时按第一列找到对应行，逐项满足「必须具备」，不得以其他层替代。表中没有的行按最接近的类别判断；无法判断时提升一层，不要降级。
@@ -66,7 +73,7 @@ make install-browsers
 make test-e2e
 ```
 
-以上入口在macOS、Linux、PowerShell与`cmd.exe`中统一通过GNU Make执行；Makefile配方不依赖POSIX shell，平台差异由Node脚本承担。`make test`先由[scripts/test-scripts.mjs](../../scripts/test-scripts.mjs)枚举脚本测试，再运行Go与Web单测，不依赖shell通配符展开。
+以上入口在macOS、Linux、PowerShell与`cmd.exe`中统一通过GNU Make执行；Makefile配方不依赖POSIX shell，平台差异由Node脚本承担。`make test`先由[scripts/test-scripts.mjs](../../scripts/test-scripts.mjs)枚举脚本测试，再运行 Go、Rust 与 Web 单测，不依赖shell通配符展开。
 
 CI 的 `Integration (ubuntu-24.04)` 任务使用 `make integration ARGS="--docker --clickhouse"`。该任务启动临时 PostgreSQL、Redis、Kafka 和 ClickHouse，结束后只清理本次资源。宿主机使用与 PostgreSQL 服务端主版本相同的 `pg_dump`。ClickHouse 必须执行空库迁移、重复执行、历史事件回读和备份恢复。本地使用独占的外部 ClickHouse 时，设置 `SPX_TEST_CLICKHOUSE_URL`（账号密码使用 URI 编码），授予测试账号创建及删除临时库、测试用户和授权的权限，再传入 `--clickhouse`；配置了文件备份目标时可显式设置 `SPX_TEST_CLICKHOUSE_BACKUPS=1` 复验恢复。只有显式传入 `--clickhouse` 才运行事件存储测试。
 外部 Redis 优先使用专用测试库。测试仅清理随机测试账号/会话拥有的精确键，共享来源桶保留并按原 TTL 到期，禁止 FLUSH 或前缀清理。PG测试连接需要创建独立测试库的权限；测试只删除自己创建的`spx_test_<UUID>`数据库。
@@ -85,6 +92,10 @@ Playwright使用单worker、有界条件等待和零重试。禁用trace与视�
 ```sh
 GOTOOLCHAIN=go1.27.4 go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./src/...
 ```
+
+SQLx 离线元数据使用迁移后的隔离 PostgreSQL 复核。IAM 的 Go 与 Rust 客户端共用协议样例，生成检查同时核对 Redis 键、结果码、权限、接入协议及 PostgreSQL 枚举。Ingest 的设备推送、审计、归档和回查覆盖真实依赖，浏览器用例通过同源入口请求相同服务。[Ingest 验证入口](../../src/apps/ingest/README.md#本地启动与验证) · [共享契约](../../src/packages/README.md#跨语言契约)
+
+Ingest 同一次 Cargo 检查编译所有随版本安装的内置规则，并执行全部分发样例。真实 PostgreSQL 用例再核对安装、升级及重复迁移的结果。固定 OCSF 编译产物用于独立验证标准字段与平台扩展。新增内置资源随权威目录进入这些门禁。性能数据从 `cargo bench --locked -p spx-ingest --bench sample-processing` 与隔离容量测试分别取得，常规 CI 只把可重复的正确性用作硬性门禁。
 
 自动化检查及其触发条件见 [CI 工作流](../../.github/workflows/ci.yml)。
 
@@ -110,7 +121,7 @@ GOTOOLCHAIN=go1.27.4 go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./src/...
 - `.gitleaks.toml` 只允许排除本地/构建产物（`node_modules`、`.next`、`logs`、`.spx`、`.env`）。
   禁止在 `allowlist.paths` 里加业务代码路径；误报用 `[[rules.allowlists]]` 精确到规则与正则。
 - `osv-scanner.toml` 的每条 `[[IgnoredVulns]]` 必须写明 `reason` 与 `effectiveUntil`（不超过 6 个月），
-  到期后 osv-scanner 会重新报出，强制复审。只允许忽略构建期依赖，运行期依赖必须修或升级。
+  到期后 osv-scanner 会重新报出，强制复审。运行期漏洞必须修复或升级。VRL 首次合入的三条停止维护通告是按编号登记的限时例外，见[安全例外登记](security-exceptions.md#vrl-停止维护通告限时例外)。
 
 ## 环境和稳定性
 
@@ -163,9 +174,9 @@ manual模式创建相同的独立双副本栈，在权限0600的临时文件中�
 ## 可信入口与生命周期回归
 
 全栈 E2E 启动 Web、IAM、Console 和 Ingest。可以提供上面的三项测试连接，或显式 `--docker` 创建测试组件。远程 PG 只创建/删除本次随机临时库；Redis 只删除该库唯一账号/会话的精确键，不执行 FLUSH 或全平台前缀清理，也不删除共享来源桶。共用 DB 时来源桶仍共享计数并按原 TTL 到期，测试账号必须唯一。使用共享组件前需明确确认环境。备份恢复集成另需兼容版本的 pg_dump/pg_restore。
-接入配置刷新测试会写 Redis 实例成员租约。使用外部依赖时，可通过 `SPX_TEST_ISOLATED_REDIS_URL` 指定本次测试独占的 Redis；容器测试入口自动使用本次创建的实例。
+接入配置刷新测试默认使用 `SPX_TEST_REDIS_URL`，也可通过 `SPX_TEST_ISOLATED_REDIS_URL` 指定单独的测试 Redis。每次运行使用唯一的成员集合和快照确认键，结束时按键名清理。
 
-Kafka 集成入口的 `--docker` 模式会启动临时 broker，实测最早位移、发布失败重投和同实体的生产批次内顺序。使用自备隔离 broker 时：`SPX_TEST_KAFKA_BROKERS=host:9092 go test -tags=integration ./src/apps/ingest/internal/input/channel/kafkachannel/`。
+Ingest 使用 `cargo test --workspace --locked` 执行非外部测试。用 `make integration ARGS="--clickhouse"` 运行显式隔离的 PostgreSQL、Redis、Kafka 和 ClickHouse 测试。
 
 共享 HTTP 生命周期的真实监听测试覆盖后一个绑定失败释放前者、多个监听并行停止接收、默认及自定义 BaseContext 的活跃事件流观察退出取消，并保留自定义上下文值及无强杀退出；执行 `go test -race ./src/packages/go/httpx`。服务自身的资源仍由各 bootstrap 拥有，测试不停止已有进程。定向 Axios 边界测试使用真实本机 HTTP 响应覆盖迟到 401、错误密码及无效写入确认，不以手写 mock 实现代替网络/Axios 行为。
 

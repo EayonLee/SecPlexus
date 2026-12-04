@@ -57,7 +57,7 @@ try {
   target.pathname = `/${database}`;
   const dsn = target.toString();
 
-  for (const [module, directory] of [["iam", "migrations"], ["ingest", "migrations/postgresql"]]) {
+  for (const [module, directory] of [["iam", "migrations"]]) {
     run("go", [
       "run", `github.com/pressly/goose/v3/cmd/goose@${gooseVersion}`,
       "-env", "none", "-dir", `src/apps/${module}/${directory}`, "-table", `${module}_vet_versions`, "up",

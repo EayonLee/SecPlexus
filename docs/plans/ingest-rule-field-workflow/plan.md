@@ -11,11 +11,16 @@
 
 5. 搜索下拉继续复用模板的紧凑筛选布局。使用 Base UI 的弹层内输入和触发器定位，浏览器验证选项单行、窄屏定位、空输入搜索、取消恢复选中值及键盘筛选。 [Base UI Combobox](https://base-ui.com/react/components/combobox)
 
+## 向导的信息与反馈
+
+- 基于模板 Mail 的样本与详情分栏和 Tasks 的行菜单安排提取、映射。映射表就地显示当前样本的原始值或已验证的标准化值，复杂条件和默认值按需打开。华为公开图示将解析器管理与采集通道分开，腾讯 CLS 的效果预览并列对照原报文与提取值。这些参考支持按任务分步显示信息，外观使用 SecPlexus 主题。 [华为安全云脑最佳实践](https://support.huaweicloud.com/bestpractice-secmaster/secmaster-bestpractice-pdf.pdf#page=42) · [腾讯云 CLS JSON 模式](https://cloud.tencent.com/document/product/614/17419)
+- 枚举默认值由一个选择状态驱动摘要、触发器与已选项。验证零值、清空、共享继承、字符串枚举及 HTTP 活动类型的来源。状态色复用 Web 语义标签，检查明暗主题及文字。
+
 ## 契约依据
 
 Event 的唯一领域标准是 **OCSF 1.10.0**，锁定提交为 `2d209039d9c476ab76e83fb58b6f99374d40a994`。类别、事件类、活动、字段定义、枚举、继承、对象约束和 Profile 都由该提交提供。公共映射和条件组从同一版本的编译结果派生。每项纳入目录的标准定义须能定位到该版本的类、字典、对象或 Profile。 [上游版本](https://github.com/ocsf/ocsf-schema/blob/2d209039d9c476ab76e83fb58b6f99374d40a994/version.json) · [Base Event](https://github.com/ocsf/ocsf-schema/blob/2d209039d9c476ab76e83fb58b6f99374d40a994/events/base_event.json) · [Network 基类](https://github.com/ocsf/ocsf-schema/blob/2d209039d9c476ab76e83fb58b6f99374d40a994/events/network/network.json#L116-L121) · [Authentication 类](https://github.com/ocsf/ocsf-schema/blob/2d209039d9c476ab76e83fb58b6f99374d40a994/events/iam/authentication.json#L144-L154)
 
-各数据源的格式、字段和编码按来源版本在接入模板中转换。外部产品资料用于找样本、确认原始日志用法、评估覆盖优先级和交互。第一步选类型、第三步先列目标字段及使用 Shadcn Dashboard 组件属于 SecPlexus 界面设计。
+各数据源的格式、字段和编码按来源版本在接入模板中转换。外部产品资料用于找样本、确认原始日志用法、评估覆盖优先级和交互。第三步选类型并列出目标字段及使用 Shadcn Dashboard 组件属于 SecPlexus 界面设计。
 
 ## 事件类型命名与覆盖范围
 
@@ -74,7 +79,7 @@ OCSF 将类别、事件类、具体活动及结果分别编码。类别编号和
 
 ### 业务与向导
 
-新建自定义规则一条规则对应一个 OCSF 事件类，在第一步与解析类型同排配置。来源可能承载多种日志时，可在上游按已有的来源类型或流分开接入。历史规则和内置模板继续使用已保存的匹配分支。日志分流只在这些配置需要时呈现。选择器按上游 `category_uid` 分组，显示发布目录的类别名。网络活动类别列出独立的网络活动、HTTP 活动和 DNS 活动三个事件类型。
+新建自定义规则一条规则对应一个 OCSF 事件类，在第三步按样例选择事件类型。来源可能承载多种日志时，可在上游按已有的来源类型或流分开接入。历史规则和内置模板继续使用已保存的匹配分支。日志分流只在这些配置需要时呈现。选择器按上游 `category_uid` 分组，显示发布目录的类别名。网络活动类别列出独立的网络活动、HTTP 活动和 DNS 活动三个事件类型。
 
 调研采用同一 OCSF 版本的类别和输出编码。火山引擎文档同时列出分类 4 和事件类型 4001，并将后者解释为网络连接和流量。阿里云按目标标准化结构组织规则，腾讯云在接入层选择日志类型和解析策略组。AiSOC 在源配置和 normalizer 内判定输出类，使用按来源维护的事件目录。源端分流方式用于接入参考，SecPlexus 的标准字段与枚举仍由锁定的 OCSF 目录决定。 [火山引擎日志字段](https://docs.volcengine.com/docs/Multi-cloudsecurityplatform/LogManagementOverview-1?lang=zh) · [阿里云标准化规则](https://help.aliyun.com/zh/security-center/user-guide/standardized-log-access-rules) · [腾讯云接入流程](https://cloud.tencent.com/document/product/1011/112763) · [AiSOC normalization](https://github.com/beenuar/AiSOC/blob/b079731462d968fa8b3ebe5e9dedaac51c4156d2/services/ingest/internal/normalizer/normalizer.go)
 
@@ -105,7 +110,7 @@ OCSF 将类别、事件类、具体活动及结果分别编码。类别编号和
 ## 次序
 
 1. **先核对契约。** 对现行类编译上游约束、枚举及父对象语义，逐项审定中文和平台限制。确定默认展示的公共与类专属字段，优先保证所有必填组在页面上有可选路径。用目录与 DTO 的回归夹具检查生成和 Web 读取均保留条件约束，先验证只读接口。
-2. **类型和目标优先的向导。** 新建规则在第一步选一个事件类型。已有多类型规则在第二步处理日志分流。第三步实现固定标准行、源字段选择、类内添加和字段详情。按当前选择加载类字段，复用已查询的类详情。保留复制和读取现有定义。补充源字段批量抽屉复用 RHF、Zod、`useFieldArray` 和 Field 控件。
+2. **类型和目标优先的向导。** 新建规则在第三步选一个事件类型，或根据实测字段值分别映射。复杂匹配条件在同一步的侧栏中维护。第三步实现固定标准行、源字段选择、类内添加和字段详情。按当前选择加载类字段，复用已查询的类详情。保留复制和读取现有定义。补充源字段批量抽屉复用 RHF、Zod、`useFieldArray` 和 Field 控件。
 3. **配置校验和运行校验。** 配置阶段确认字段组可满足、同作用域目标和路径无冲突、类型和默认值合法、分流可达。编译期保留现有运行时完整性行为，逐条样本和真实运行校验实际值，缺失和非法结果走既有诊断。服务端复用验证路径并返回位置。先清点在用规则和模板能否通过新的写入检查，必要时提供就地修正入口；已存在的修订继续按当前格式可读。
 4. **字段处理和默认值。** 扩展 Go 有序处理计划和既有规则 DTO。保留 `trim`、`json` 行为；新处理优先复用 Go 标准库。默认值编译到映射投影，按源路径存在性选择，在类型、值域及类作用域通过校验后可用。核查现有 PG 顶层 JSON 约束，沿用修订事务。
 5. **前向发布。** 先交付验证和回读能力，再打开新界面及规则写入。提前核对模板、修订与草稿的来回转换。新操作和默认值启用前保证所有 Ingest 实例已能读取其定义。回退部署前核对新定义是否已被使用，沿用支持读新规则的运行版本和历史规则修订恢复路径。已应用迁移保留。

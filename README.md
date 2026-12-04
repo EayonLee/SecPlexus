@@ -167,7 +167,7 @@ The diagram shows the target architecture. The current implementation includes I
 
 | Layer | Choices |
 | --- | --- |
-| Services | Go 1.27, Gin, sqlc, Goose, pgx; Python for the planned correlator, agent-runtime, SOAR and ai-policy; Next.js 16 and React 19 for Web |
+| Services | Go 1.27, Gin, sqlc, Goose, pgx for IAM and Console; Rust 1.95, Tokio, Axum and SQLx for Ingest; Python for the planned correlator, agent-runtime, SOAR and ai-policy; Next.js 16 and React 19 for Web |
 | Data | PostgreSQL 16, Redis 7, Kafka and ClickHouse. S3-compatible object storage is planned |
 | AI (planned) | Graph-orchestrated agent runtime, `llm-gateway` (Bifrost core), NeMo Guardrails, `ai-gateway` (agentgateway) |
 | Tooling | pnpm, GNU Make, Biome, Vitest, Playwright, Go test |
@@ -179,6 +179,7 @@ The diagram shows the target architecture. The current implementation includes I
 | Tool | Version / requirement |
 | --- | --- |
 | Go | 1.27.4 |
+| Rust | [rustup](https://rustup.rs/) with Cargo. The repository selects 1.95.0 |
 | Node.js | 22.12 or newer; 24 recommended |
 | pnpm | 10.32.1 |
 | GNU Make | Required for the root commands on all platforms |
@@ -198,7 +199,7 @@ cd SecPlexus
 make config
 
 # 2. Edit .env:
-#    - initial login defaults to admin / secplexus123456 (override before deployment)
+#    - set a unique SPX_IAM_BOOTSTRAP_PASSWORD before the first start
 #    - set SPX_IAM_CSRF_KEY (exactly 32 bytes; openssl rand -hex 16)
 #    - set distinct SPX_CONSOLE_IAM_TOKEN and SPX_INGEST_IAM_TOKEN values
 #      (32–512 bytes each; run openssl rand -hex 32 separately for each token)
@@ -216,7 +217,7 @@ Application containers can also connect to existing infrastructure using the [ex
 
 For a source deployment, run `make event-store ACTION=store-events` in a separate terminal to persist Events from Kafka to ClickHouse.
 
-Open <http://127.0.0.1:5173> and sign in with `admin` / `secplexus123456` or the initial credentials supplied in `.env`. Change the password under Profile. Restarting preserves the current password.
+Open <http://127.0.0.1:5173> and sign in with the initial administrator credentials supplied in `.env`. Change the password under Profile. Restarting preserves the current password.
 
 After filling in `.env`, `make compose-up` builds and starts Web, IAM, Console, Ingest,
 PostgreSQL, Redis, Kafka and ClickHouse. It initializes the administrator, database schemas
@@ -239,9 +240,9 @@ setting and the reverse-proxy setup.
 | `make preview [MODULES="..."]` | Run the backends and preview the built Web app. |
 | `make compose-up [SERVICES="..."]` | Build and start the services in the Compose file. |
 | `make stop` | Stop this checkout's applications and containers; keep data. |
-| `make test` | Run script, Go and Web unit tests. |
+| `make test` | Run script, Go, Rust and Web unit tests. |
 | `make test-e2e ARGS="--docker"` | Run the Playwright browser suite. |
-| `make integration ARGS="--docker --clickhouse"` | Run Go integration tests. |
+| `make integration ARGS="--docker --clickhouse"` | Run Go and Rust integration tests. |
 | `make typecheck` / `make lint` | TypeScript type check / Biome lint. |
 | `make vet` / `make lint-go` / `make vuln-go` | Go vet, golangci-lint, govulncheck. |
 | `make catalogs` / `make catalogs-generate` | Check / regenerate shared result-code and permission catalogs. |
@@ -273,6 +274,7 @@ comments, enums, indexes and migrations follow
 | Document | Contents |
 | --- | --- |
 | [Architecture](docs/design/architecture/README.md) | System context, technical architecture and deployment view. |
+| [Development guide](docs/development/README.md) | Where to find code, contracts and verification for each type of change. |
 | [Configuration](docs/development/configuration.md) | Environment variables, startup, logging and reverse proxy. |
 | [Testing](docs/development/testing.md) | Test layers, commands, isolation and cleanup. |
 | [Database design](docs/development/database-design.md) | Naming, types, enums, comments, indexes, migrations and scale rules. |

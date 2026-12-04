@@ -1,0 +1,2 @@
+!kafka-json/*.input.log
+!syslog-kv/*.input.log

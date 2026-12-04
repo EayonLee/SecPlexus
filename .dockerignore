@@ -27,3 +27,4 @@ certs
 **/*.tsbuildinfo
 
 **/.agents
+**/target

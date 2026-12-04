@@ -4,8 +4,6 @@ import { permissions } from "../../src/auth/permissions.gen";
 import { zCreateInputBody, zUpdateInputBody } from "../../src/spx/api/ingest/schemas";
 import { ingestPages, settingsPages, visibleIngestPages } from "../../src/spx/iam/navigation";
 import { inputEndpoint, inputTrialKey } from "../../src/spx/pages/ingest-model";
-import { mixedDefinition, readEventValue } from "../../src/spx/pages/parsing-rule-model";
-import { readParsingRuleCatalog } from "../../src/spx/pages/parsing-rule-catalog";
 
 // 导航是权限的第一道可见性：用户看不到自己无权访问的入口。
 // 这里断言的是"配置与权限键的对应关系"，不是渲染结果。
@@ -70,41 +68,14 @@ test("requires connection settings for Kafka and Syslog inputs", () => {
 describe("input list and preview", () => {
   test("requires a new sample run when the bound parsing rule version or sample changes", () => {
     const current = { id: "a", version: 2 };
-    const saved = inputTrialKey(current, ["CEF"]);
-    expect(inputTrialKey({ ...current }, ["CEF"])).toBe(saved);
-    expect(inputTrialKey({ ...current, version: 3 }, ["CEF"])).not.toBe(saved);
-    expect(inputTrialKey(current, ["updated"])).not.toBe(saved);
-    expect(inputTrialKey(undefined, ["CEF"])).not.toBe(saved);
+    const saved = inputTrialKey(current, ["CEF"], "Vendor", "Product");
+    expect(inputTrialKey(current, ["CEF"], "", "Product")).not.toBe(saved);
+    expect(inputTrialKey(current, ["CEF"], "Vendor", "")).not.toBe(saved);
+    expect(inputTrialKey({ ...current }, ["CEF"], "Vendor", "Product")).toBe(saved);
+    expect(inputTrialKey({ ...current, version: 3 }, ["CEF"], "Vendor", "Product")).not.toBe(saved);
+    expect(inputTrialKey(current, ["updated"], "Vendor", "Product")).not.toBe(saved);
+    expect(inputTrialKey(undefined, ["CEF"], "Vendor", "Product")).not.toBe(saved);
   });
-});
-
-test("catalog facets survive partial definitions and field previews follow actual OCSF paths", () => {
-  const info = readParsingRuleCatalog({
-    vendor: " Acme ",
-    product: "Edge",
-    description: "Traffic",
-    parse: { mode: "json" },
-    field_map: { src: "src_endpoint.ip" },
-  });
-  expect(info).toMatchObject({ description: "Traffic", mode: "json" });
-  expect(readParsingRuleCatalog(null).description).toBe("");
-  expect(readParsingRuleCatalog({ parse: { mode: "legacy" } }).mode).toBeUndefined();
-  expect(readEventValue({ src_endpoint: { ip: "192.0.2.5" } }, "src_endpoint.ip")).toBe("192.0.2.5");
-  expect(readEventValue({ activity_id: 0 }, "activity_id")).toBe("0");
-  expect(readEventValue({ value: "" }, "value")).toBe("");
-  expect(readEventValue({ value: false }, "value")).toBe("false");
-  expect(readEventValue({}, "constructor.name")).toBe("—");
-});
-
-test.each([{ match: undefined }, { match: null }, { match: [] }])("accepts unconditional API rules with $match", ({ match }) => {
-  const definition = mixedDefinition.parse({
-    contract_version: "v1",
-    parse: { mode: "delimiter", delimiter: { separator: "|" } },
-    branches: [{ id: "network", name: "Network", class_uid: 4001, field_map: { field_1: "src_endpoint.ip" }, match }],
-  });
-  expect(definition.parse.mode).toBe("delimiter");
-  expect(definition.branches[0].class_uid).toBe(4001);
-  expect(definition.branches[0].match).toEqual(match);
 });
 
 test("a Syslog input only exposes a copyable endpoint when it has a port", () => {

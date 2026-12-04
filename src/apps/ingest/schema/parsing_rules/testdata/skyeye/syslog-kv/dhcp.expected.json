@@ -1,0 +1,14 @@
+{
+  "branch": "dhcp-discover",
+  "fields": {
+    "class_uid": 4004,
+    "activity_id": 1,
+    "dst_endpoint.ip": "255.255.255.255",
+    "dst_endpoint.port": 67
+  },
+  "absent": [
+    "src_endpoint",
+    "status_id"
+  ],
+  "issues": []
+}

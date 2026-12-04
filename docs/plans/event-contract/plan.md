@@ -36,7 +36,7 @@ Event 契约进入实施阶段。以下保留实施前的差距与验收条件�
 | 高 | 通用分类回退为 `6003`，组装器沿用规则预填的 `metadata.uid` 和 `metadata.version`。这会影响分类、消息身份和写入时的版本解释。 | 无规则、无法分类、报文截断、篡改平台保留路径分别有可诊断结果。标准记录的正文 UID 与发布 ID 一致。规则编译覆盖常量、直接映射及父对象赋值。 |
 | 中 | 采集源可能只提供地址，也可能同时提供端口。ClickHouse 投影保留端口。 | 以含端口与缺端口两种样本验证提取、整数转换、范围及 NULL。用已知发生时间的样本核对时间单位，区分来源厂商、产品和平台处理组件。 |
 
-[正常启动装配](../../../src/apps/ingest/internal/bootstrap/serve.go) · [流水线与正文组装](../../../src/apps/ingest/internal/pipeline/pipeline.go) · [topic 选择](../../../src/apps/ingest/internal/publish/kafka.go) · [死信测试](../../../src/apps/ingest/internal/pipeline/deadletter_test.go) · [内置规则](../../../src/apps/ingest/migrations/postgresql/00002_fortigate_cef.sql)
+[正常启动装配](../../../src/apps/ingest/internal/bootstrap/serve.go) · [流水线与正文组装](../../../src/apps/ingest/internal/service/pipeline/pipeline.go) · [topic 选择](../../../src/apps/ingest/internal/publish/kafka.go) · [死信测试](../../../src/apps/ingest/internal/service/pipeline/deadletter_test.go) · [内置规则](../../../src/apps/ingest/migrations/postgresql/00002_fortigate_cef.sql)
 
 ## 性能与资源预算
 

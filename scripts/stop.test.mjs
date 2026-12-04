@@ -9,7 +9,7 @@ import { test } from 'node:test';
 
 const scripts = fileURLToPath(new URL('.', import.meta.url));
 
-function workspace(t, files = ['stop.mjs', 'runtime.mjs']) {
+function workspace(t, files = ['stop.mjs', 'runtime.mjs', 'processes.mjs']) {
   const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'spx-stop-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(path.join(root, 'scripts'), { recursive: true });

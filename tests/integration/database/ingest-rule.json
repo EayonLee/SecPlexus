@@ -1,0 +1,84 @@
+{
+  "match_conditions": null,
+  "parser": {
+    "type": "vrl",
+    "source": "log = parse_json!(.message)\nif log.kind == \"sign-in\" {\n    . = {\"class_uid\": 3002, \"fields\": {\"account\":log.account,\"destination\":log.destination}}\n} else {\n    . = {\"class_uid\": 4001, \"fields\": {\"source\":log.source,\"destination\":log.destination}}\n}\n"
+  },
+  "additional_fields": [],
+  "event_contract_version": "v1",
+  "output_mappings": [
+    {
+      "class_uid": 4001,
+      "fields": [
+        {
+          "target_path": "time",
+          "default": {
+            "type": "received_at"
+          }
+        },
+        {
+          "target_path": "activity_id",
+          "default": {
+            "type": "integer",
+            "value": "6"
+          }
+        },
+        {
+          "target_path": "severity_id",
+          "default": {
+            "type": "integer",
+            "value": "0"
+          }
+        },
+        {
+          "target_path": "src_endpoint.ip",
+          "source_path": "/source"
+        },
+        {
+          "target_path": "dst_endpoint.ip",
+          "source_path": "/destination"
+        }
+      ]
+    },
+    {
+      "class_uid": 3002,
+      "fields": [
+        {
+          "target_path": "time",
+          "default": {
+            "type": "received_at"
+          }
+        },
+        {
+          "target_path": "activity_id",
+          "default": {
+            "type": "integer",
+            "value": "1"
+          }
+        },
+        {
+          "target_path": "severity_id",
+          "default": {
+            "type": "integer",
+            "value": "0"
+          }
+        },
+        {
+          "target_path": "status_id",
+          "default": {
+            "type": "integer",
+            "value": "1"
+          }
+        },
+        {
+          "target_path": "user.name",
+          "source_path": "/account"
+        },
+        {
+          "target_path": "dst_endpoint.ip",
+          "source_path": "/destination"
+        }
+      ]
+    }
+  ]
+}

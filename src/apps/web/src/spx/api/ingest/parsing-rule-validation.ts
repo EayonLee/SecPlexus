@@ -1,6 +1,8 @@
 import { z } from "zod";
 
-export const parsingRuleTextLimits = { name: 100, vendor: 120, product: 120, description: 1000 };
+export const maxParsingRuleSamples = 50;
+
+export const parsingRuleTextLimits = { name: 100, vendor_name: 120, product_name: 120, description: 1000 };
 export type ParsingRuleTextField = keyof typeof parsingRuleTextLimits;
 
 function parsingRuleText(field: ParsingRuleTextField) {
@@ -16,7 +18,7 @@ function parsingRuleText(field: ParsingRuleTextField) {
     const clean = text.slice(first, last);
     const limit = parsingRuleTextLimits[field];
     const tooLong = clean.length > limit && (clean.length > 2 * limit || [...clean].length > limit);
-    const error = prohibited.test(text) ? "invalid_characters" : !clean ? "required" : tooLong ? "too_long" : undefined;
+    const error = prohibited.test(text) ? "invalid_characters" : !clean && !multiline ? "required" : tooLong ? "too_long" : undefined;
     if (!error) return clean;
     ctx.addIssue({ code: "custom", message: error });
     return z.NEVER;
@@ -25,20 +27,9 @@ function parsingRuleText(field: ParsingRuleTextField) {
 
 export const parsingRuleMetadata = z.object({
   name: parsingRuleText("name"),
-  vendor: parsingRuleText("vendor"),
-  product: parsingRuleText("product"),
-  description: parsingRuleText("description"),
+  vendor_name: parsingRuleText("vendor_name"),
+  product_name: parsingRuleText("product_name"),
+  description: parsingRuleText("description").nullish(),
 });
 
 export const parsingRuleTextFields = parsingRuleMetadata.keyof();
-
-const jsonObject = z.object({});
-
-/** Checks the browser-visible shape. Ingest still decides whether the object yields fields. */
-export function isJSONLogSample(sample: string) {
-  try {
-    return jsonObject.safeParse(JSON.parse(sample)).success;
-  } catch {
-    return false;
-  }
-}

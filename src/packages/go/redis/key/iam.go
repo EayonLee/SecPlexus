@@ -9,11 +9,6 @@ import (
 // Template 表示带固定 spx 前缀的 Redis 键模板。
 type Template string
 
-const (
-	IAMLoginIP      Template = "spx:iam:ratelimit:ip:%s"      // 按来源地址限制登录。
-	IAMLoginAccount Template = "spx:iam:ratelimit:account:%s" // 按账号限制登录。
-)
-
 // Format 将已摘要的业务标识代入模板，不接受可配置前缀。
 func (t Template) Format(identifier string) string { return fmt.Sprintf(string(t), identifier) }
 

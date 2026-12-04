@@ -10,11 +10,11 @@
 | `src/apps/ingest/config.yaml` | Ingest 监听、共享依赖、数据接入通道、事件主题与写入 |
 | `src/apps/web/.env.example` → `.env.local` | Web独立运行的Next.js配置 |
 
-根 `.env.example` 集中列出部署选项，复制为 `.env` 后填写。常用项直接设置，低频项解除注释后覆盖。启动入口合并进程环境和根 `.env`，再按模块和运行角色注入。Go 模块的 `config.yaml` 声明运行默认值。私有 `.env` 和日志保存在本地。
+根 `.env.example` 集中列出部署选项，复制为 `.env` 后填写。常用项直接设置，低频项解除注释后覆盖。启动入口合并进程环境和根 `.env`，再按模块和运行角色注入。Go 与 Rust 模块的 `config.yaml` 声明运行默认值。私有 `.env` 和日志保存在本地。
 
 ## PostgreSQL 与 Redis
 
-IAM 和 Ingest 共用 PostgreSQL 与 Redis。Compose 按服务名定位自带实例，根模板集中维护客户端连接地址、端口、库和账号。PostgreSQL 共用一个部署数据库，表和迁移账本按模块 schema 管理，Redis 用键前缀区分模块。Console 调用 IAM，当前无需连接 PostgreSQL 或 Redis。
+IAM 和 Ingest 共用 PostgreSQL 与 Redis。Compose 按服务名定位自带实例，根模板集中维护客户端连接地址、端口、库和账号。PostgreSQL 共用一个部署数据库，表按模块 schema 管理，迁移账本归模块所有，Redis 用键前缀区分模块。Console 调用 IAM，当前无需连接 PostgreSQL 或 Redis。
 
 源码和外接 Compose 使用同一份根 `.env`。PostgreSQL、Redis、ClickHouse 的 `HOST` 填 IP 或域名，`PORT` 填服务端口。IPv6 主机直接填写地址。账号和密码填写原值。Kafka 的 `SPX_KAFKA_BROKERS` 填一个或多个可达的 `host:port`，用逗号隔开。broker 元数据通告的地址也必须对应用可达。
 
@@ -33,31 +33,30 @@ docker compose --project-directory . --env-file .env -f deploy/compose/compose.y
 
 PostgreSQL 使用 `SPX_POSTGRESQL_SSLMODE=verify-full` 校验证书和主机。Redis 设置 `SPX_REDIS_TLS=true`，ClickHouse 设置 `SPX_CLICKHOUSE_TLS=true` 并填写 HTTPS 端口。将签发方加入应用运行环境的信任库。pgx 也支持通过 `PGSSLROOTCERT` 指定根证书文件。Kafka 使用 `ssl` 或 `sasl_ssl`，私有 CA 填 `SPX_KAFKA_TLS_CA_FILE`。容器部署时，用只读挂载将证书提供给所有实际消费者和相应初始化任务，配置使用容器内路径。切换前先核对目标数据库和 Kafka 命名空间，连接变更只影响后续读写。
 
-### 数据库迁移：按模块拆分，三条纪律
+### 数据库迁移
 
-迁移 SQL 放在每个模块自己的 `migrations/` 目录（如 `src/apps/iam/migrations/`），随模块二进制经 `go:embed` 发布，由各自模块的 `migrate` 命令执行；不建中央迁移目录或中央迁移器。理由：模块是独立部署单元，Go 的 embed 规则也无法引用包目录之外的文件；GitHub 大型项目（Sourcegraph、Supabase、Temporal）的规律一致——迁移目录的拆分单位是可部署单元/数据库归属，不是「库在同一个实例」。
+各后端的迁移位于所属模块的 `migrations/`，由模块的 `migrate` 命令执行。表、索引和迁移账本由同一模块管理，模块间通过 API 和稳定标识关联，禁止跨 schema 外键。根启动入口按既定顺序调用迁移，Compose 通过一次性任务和成功依赖控制启动。
 
-所有模块共享一个 PostgreSQL，因此迁移必须遵守三条纪律：
+| 模块 | 迁移工具与账本 |
+|---|---|
+| IAM（Go） | goose Provider、`WithSessionLocker` 和 `iam.goose_db_version` |
+| Ingest（Rust） | SQLx Migrator 的原生迁移锁与 `public.spx_ingest_migrations`。停止旧接入后的切换与恢复参见 [Ingest README](../../src/apps/ingest/README.md) |
 
-1. **版本账本放自己 schema 里**，路径 `<module>.goose_db_version`（IAM 现行 `iam.goose_db_version`）。账本与表结构同生共死：`DROP SCHEMA iam CASCADE` 就是一次完整重置，不会出现「账本记着已应用、schema 却是空的」这种错位；一个模块的迁移历史也不影响其他模块部署。
-2. **统一使用 goose Provider + `WithSessionLocker`**。goose 的 advisory lock ID 是固定常量（`crc64("goose")`），所有模块的迁移天然互斥排队，避免并发 DDL；不要绕开锁自造并行迁移。
-3. **禁止跨 schema 外键**。模块 A 的迁移不得 `REFERENCES` 模块 B 的表——那会把两个模块的迁移顺序、回滚顺序和表生命周期绑死。跨模块引用存标识符，关系通过对方模块的 API 解析。此规则由 `pnpm catalogs:check` 中的 `scripts/migrations-check.mjs` 机器强制：跨 schema `REFERENCES` 或一个模块触碰多个 schema 都会使检查失败。
-
-根启动按固定顺序逐模块执行 `migrate`（见 `scripts/start.mjs`）；新增模块时在该处登记，且模块间不得有共享库对象的迁移依赖。
+跨 schema 引用和 DDL 归属遵守[数据库规范](database-design.md)。共享 PostgreSQL 连接配置由 `spx-connections` 提供，Rust 应用直接使用 SQLx 来执行自己的迁移及事务。
 
 ## Redis 键模板
 
-共享客户端和键模板位于 [redis](../../src/packages/go/redis)。键使用 `spx:<模块>:` 前缀，后续键段由所属模块定义，例如 `spx:iam:ratelimit:account:<sha256>`。新增键由所属模块维护。同一部署的副本共用连接与前缀。
+Go 共享客户端位于 [redis](../../src/packages/go/redis)，Rust 共享客户端位于 [spx-connections](../../src/packages/rust/connections/src/redis.rs)。键使用 `spx:<模块>:` 前缀，后续键段由所属模块定义，例如 `spx:iam:ratelimit:account:<sha256>`。每个业务所有者在 `schema/redis-keys.json` 定义键模板、参数、值与过期语义。由目录任务生成实际消费的声明，生产代码和测试清理共用构造入口。同一部署的副本共用连接与前缀。[IAM](../../src/apps/iam/schema/redis-keys.json) · [Ingest](../../src/apps/ingest/schema/redis-keys.json)
 
 ## 服务位置、监听与浏览器入口
 
 同机源码启动时使用本机地址，Compose 使用服务名。默认只需配置应用端口。开发入口为 `http://127.0.0.1:<SPX_WEB_PORT>`，端口改变后，IAM 的浏览器可信来源一同派生。通过域名、服务器 IP 或反向代理访问时填写实际的 `SPX_WEB_ORIGIN`，例如 `https://sec.example.com`。
 
-独立部署时，使用 `SPX_<APP>_HOST` 和 `SPX_<APP>_PORT` 配置调用目标。只有明确需要监听其他网卡时才设置 `SPX_<APP>_BIND_HOST`。Go 服务跟随模块 YAML 的监听默认值，Compose 在容器内部指定监听地址。Web 的容器内端口与宿主机发布端口由 Compose 管理。
+独立部署时，使用 `SPX_<APP>_HOST` 和 `SPX_<APP>_PORT` 配置调用目标。只有明确需要监听其他网卡时才设置 `SPX_<APP>_BIND_HOST`。Go 和 Rust 服务跟随模块 YAML 的监听默认值，Compose 在容器内部指定监听地址。Web 的容器内端口与宿主机发布端口由 Compose 管理。
 
-外部 HTTPS 通常由反向代理终止。独立运行 Ingest 时可以通过 `SPX_INGEST_TLS_CERT_FILE`、`SPX_INGEST_TLS_KEY_FILE` 启用原生 TLS。证书须覆盖就绪检查和 Web 上游使用的地址。私有 CA 可用 `NODE_EXTRA_CA_CERTS`，Web 可用 `SPX_INGEST_ORIGIN=https://<host>:<port>` 指定上游。
+外部 HTTPS 由反向代理终止，Ingest 接入监听使用 HTTP。连接独立的上游代理时，可用 `SPX_INGEST_ORIGIN` 指定完整来源，私有 CA 由 Web 进程的 `NODE_EXTRA_CA_CERTS` 提供。
 
-同机启动读取实际 Go 监听结果，对未填写的连接位置推导可连接地址；不能将 `0.0.0.0` 用作客户端目标。进程环境、根 `.env` 的明确服务位置保持优先。
+同机启动读取后端实际监听配置，对未填写的连接位置推导可连接地址；不能将 `0.0.0.0` 用作客户端目标。进程环境、根 `.env` 的明确服务位置保持优先。
 
 `make dev` / `make preview` 默认启动本地全部模块。选择 `MODULES="web"` 时，Web 在运行时连接已有的 IAM、Console 和可选的 Ingest。Ingest 地址可由 `SPX_INGEST_HOST/PORT` 提供，显式 `SPX_INGEST_ORIGIN` 优先。修改 Web 的上游后重启 Web 即可生效。`MODULES="iam"` 或 `MODULES="console"` 单独启动指定后端。
 
@@ -65,10 +64,10 @@ PostgreSQL 使用 `SPX_POSTGRESQL_SSLMODE=verify-full` 校验证书和主机。R
 
 ## 环境变量
 
-根入口先按“进程环境 > 根.env”合并并过滤到所属模块。根`.env`遵循 dotenv 语义（由 Node `node:util` 的`parseEnv`解析）：**未加引号时，值中的`#`及其后内容被当作注释丢弃**。含`#`、空格或其它特殊字符的值必须用单引号或双引号包裹，例如`SPX_IAM_BOOTSTRAP_PASSWORD="SecPlexus#2026"`；反斜杠转义`\#`不生效。校验错误会报出实际接收到的字符数以暴露此类截断，例如`bootstrap.password must contain a valid 12–128 character administrator password (got 9)`。Go字段优先级为：**进程环境 > 根.env > YAML字面值**；模块 YAML 是默认值的唯一来源，不维护另一份 Viper 默认表。显式空值保留，随后进行类型及业务配置校验。仅 YAML 字段声明的变量参与映射，不自动扫描任意环境键。模块独立运行不读取根.env。
+根入口先按“进程环境 > 根.env”合并并过滤到所属模块。根`.env`遵循 dotenv 语义（由 Node `node:util` 的`parseEnv`解析）：**未加引号时，值中的`#`及其后内容被当作注释丢弃**。含`#`、空格或其它特殊字符的值必须用单引号或双引号包裹，例如`SPX_IAM_BOOTSTRAP_PASSWORD="SecPlexus#2026"`；反斜杠转义`\#`不生效。校验错误会报出实际接收到的字符数以暴露此类截断，例如`bootstrap.password must contain a valid 12–128 character administrator password (got 9)`。后端字段优先级为：**进程环境 > 根.env > YAML字面值**；模块 YAML 是默认值的唯一来源，不维护另一份 Viper 默认表。显式空值保留，随后进行类型及业务配置校验。仅 YAML 字段声明的变量参与映射，不自动扫描任意环境键。模块独立运行不读取根.env。
 
 
-YAML 使用标准参数表达式 `${NAME-default}`（未设置才后备）或 `${NAME:-default}`（未设置或空值后备）。变量名称、优先级与默认值都在字段旁声明；环境标量由 mapstructure 官方 Hook 转换为整数、布尔、列表和时长。未知字段、重复键、额外文档、非法类型与超过64KiB配置在加载边界拒绝，错误不输出秘密值。修改配置后重启。服务调用方是以服务ID为键的`service_clients`映射；凭证和action白名单属于同一配置项，不能以数组顺序猜测调用方。
+YAML 使用标准参数表达式 `${NAME-default}`（未设置才后备）或 `${NAME:-default}`（未设置或空值后备）。变量名称、优先级与默认值都在字段旁声明；Go 通过 mapstructure 转换标量。Rust 的 `spx-config` 使用 YAML Organization 维护的 [`yaml_serde`](https://docs.rs/crate/yaml_serde/0.10.7) 解析节点，再展开整个字符串节点内的表达式，最后由 Serde 绑定模块结构。两种加载方式都限制配置文件为 64 KiB，并在边界校验部署设置。错误不输出秘密值。修改配置后重启。服务调用方是以服务ID为键的`service_clients`映射；凭证和action白名单属于同一配置项，不能以数组顺序猜测调用方。
 
 ## 运行
 
@@ -84,7 +83,13 @@ make compose-up
 
 源码开发连接已准备好的依赖。验证事件完整链路，还须初始化 Kafka 主题、迁移 ClickHouse 并在独立进程运行 `store-events`。见 [Ingest 启动说明](../../src/apps/ingest/README.md#本地启动与验证)。
 
-`make dev` 先离线校验选中的应用，再连接依赖、迁移并执行首次管理员初始化。首次登录默认为 `admin` / `secplexus123456`。迁移同步权限目录，重复初始化保留登录信息。管理员在个人资料中改密后须重新登录。
+`make dev` 先离线校验选中的应用，再连接依赖、迁移并执行首次管理员初始化。首次启动前在根 `.env` 设置管理员初始密码。迁移同步权限目录，重复初始化保留登录信息。管理员在个人资料中改密后须重新登录。
+
+### 未发布开发基线的重建
+
+未发布的表结构被替换时，为当前工作区分配空的开发资源。可复用同一套开发服务，在私有 `.env` 中设置工作区专用的 `SPX_POSTGRESQL_DATABASE`、`SPX_KAFKA_NAMESPACE`、`SPX_CLICKHOUSE_DATABASE` 和独立的 `SPX_REDIS_DB`。PostgreSQL 数据库需预先创建并由开发运行角色持有。运行 `make dev` 统一初始化 IAM、Ingest、事件主题和归档；空库的首次登录使用配置中的初始化管理员。核对三个后端的 `/health/ready`、Web 登录以及规则样例预览，再停止并重启一次验证重复初始化。
+
+Kafka 命名空间和 ClickHouse 库一起切换，以免归档启动时消费另一个环境的主题。普通启动只应用当前基线及初始化任务。开发资源的创建、重建和销毁各自显式执行。 [PostgreSQL 创建数据库](https://www.postgresql.org/docs/16/sql-createdatabase.html) · [SQLx 数据库与迁移命令](https://github.com/transact-rs/sqlx/blob/main/sqlx-cli/README.md) · [Supabase 开发工作流](https://github.com/supabase/supabase/blob/master/apps/docs/content/guides/local-development/cli-workflows.mdx)
 
 本地开发用 PostgreSQL、Redis 是持久资源：`make compose-up SERVICES="postgresql redis"` 创建或启动同一套容器，数据使用命名卷保存；以后可在 Docker Desktop 中直接启动已有容器，也可重复执行该命令。`make stop`只停止它们，不删除容器、卷或账号数据。普通启动、停止和测试清理都不能对这套开发资源执行 `down -v`、`rm -v` 或全局 prune；自动化测试另用隔离测试资源（临时数据库或显式测试容器），并仅清理本次测试资源。
 
@@ -125,7 +130,7 @@ Web独立运行使用Next.js原生.env.example→.env.local；NEXT_PUBLIC_*不�
 | `SPX_IAM_CSRF_KEY` | 必填，恰好 32 字节；`openssl rand -hex 16` 可生成 | 首次启动前填写；所有 IAM 副本保持一致 |
 | `SPX_CONSOLE_IAM_TOKEN` | 必填，32–512 字节；`openssl rand -hex 32` 可生成 | 首次启动前填写；IAM 和 Console 使用同一个值 |
 | `SPX_INGEST_IAM_TOKEN` | 必填，32–512 字节，使用独立值 | 首次启动前填写；IAM 和 Ingest 使用同一个值 |
-| `SPX_IAM_BOOTSTRAP_USERNAME/PASSWORD` | 默认 `admin` / `secplexus123456`，自定义初始口令为 12–128 字符 | 设置唯一系统管理员 |
+| `SPX_IAM_BOOTSTRAP_USERNAME/PASSWORD` | 用户名默认 `admin`，初始密码由部署方设置，长度 12–128 字符 | 设置唯一系统管理员 |
 | `SPX_WEB_PORT` | 根模板 `5173`；独立 Web 必填 | 修改 Web 本机监听端口 |
 | `SPX_<APP>_HOST`、`SPX_<APP>_PORT` | 根入口默认推导同机地址。IAM、Console、Ingest 分别使用 8081、8080、8082 | 独立运行且调用方与服务分开部署时设置连接目标 |
 | `SPX_KAFKA_BROKERS` | 源码默认 `127.0.0.1:9092`，自带 Compose 使用 `kafka:9092` | 独立运行时填写实际 broker 地址，多个地址用逗号分隔 |
@@ -183,7 +188,7 @@ include /run/secrets/secplexus-edge-header.conf;
 
 ### 安全响应头
 
-Go 服务（IAM、Console、Ingest）与 Web 都下发同一组头，取值依据 [OWASP HTTP Headers Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Headers_Cheat_Sheet.html)：
+Go 服务（IAM、Console）与 Web 下发以下安全响应头。浏览器通过 Web 获取 Ingest 管理接口，Ingest 自身的 HTTP 响应也携带 `X-Content-Type-Options: nosniff`。取值依据 [OWASP HTTP Headers Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Headers_Cheat_Sheet.html)：
 
 | 头 | 值 | 作用 |
 |---|---|---|

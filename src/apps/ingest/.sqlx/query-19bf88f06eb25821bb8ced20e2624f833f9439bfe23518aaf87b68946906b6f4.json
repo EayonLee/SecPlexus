@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE ingest.audit_outbox SET rejected_at = now() WHERE id = $1 AND rejected_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "19bf88f06eb25821bb8ced20e2624f833f9439bfe23518aaf87b68946906b6f4"
+}

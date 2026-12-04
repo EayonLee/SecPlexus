@@ -1,0 +1,1 @@
+{"message_type":2,"skyeye_dns":{"host":"example.test","dns_type":1,"sip":"192.0.2.53","dip":"198.51.100.20","sport":53,"dport":55000,"reply_code":0,"cname":["alias.example.test","target.example.test"],"ttl":120}}

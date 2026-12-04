@@ -64,7 +64,7 @@ Splunk 把输入机制叫 "input type"（TCP / UDP / HEC）。我们的三种取
 
 | 现 | 新 | 位置 |
 |---|---|---|
-| `internal/source` 包 | `internal/input` | 代码 |
+| `internal/source` 包 | `internal/service/input` | 代码 |
 | `source.Entry` | `input.Entry` | 代码 |
 | `Entry.Transport` / `source.Transport` | `Entry.Protocol` / `input.Protocol` | 代码 |
 | `source.Lookup` | `input.Lookup` | 代码 |

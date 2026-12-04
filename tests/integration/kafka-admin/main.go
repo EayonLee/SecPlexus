@@ -30,7 +30,7 @@ func main() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		err = client.Ping(ctx)
 		cancel()
-	case regexp.MustCompile(`^spx-e2e-[0-9a-f]{32}\.(input|ingest\.(events|event-failures))$`).MatchString(name):
+	case regexp.MustCompile(`^spx-e2e-[0-9a-f]{32}\.(input|ingest\.(events|event-failures|source-records))$`).MatchString(name):
 		switch action {
 		case "create-topic":
 			err = kafkafixture.CreateTopic(client, name, 1)
@@ -40,7 +40,7 @@ func main() {
 			log.Fatal("invalid test topic operation")
 		}
 	case action == "delete-group" && (regexp.MustCompile(`^spx-ingest-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`).MatchString(name) ||
-		regexp.MustCompile(`^spx-e2e-[0-9a-f]{32}-ingest-events$`).MatchString(name)):
+		regexp.MustCompile(`^spx-e2e-[0-9a-f]{32}-ingest-(events|source-records)$`).MatchString(name)):
 		err = kafkafixture.DeleteGroup(client, name)
 	default:
 		log.Fatal("invalid test resource")

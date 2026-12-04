@@ -66,18 +66,23 @@ describe("platform localization", () => {
         });
         expect(
           translate("value", {
+            value: "HTTP",
             names: "Edge",
             fields: "Source IP",
             carried: 1,
             version: 2,
+            line: 2,
+            column: 3,
             passed: 1,
             field: "message",
             source: "host",
             target: "normalized_host",
             count: 2,
+            bytes: 65537,
             label: "TCP",
             total: 2,
             limit: 120,
+            actual: 240,
             first: 1,
             last: 2,
             current: 1,

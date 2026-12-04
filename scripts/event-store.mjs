@@ -1,9 +1,10 @@
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadEnvironment, moduleEnvironment } from './environment.mjs';
+import { buildIngest } from './build-ingest.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const action = process.argv[2] ?? 'check-store-config';
@@ -15,8 +16,7 @@ try {
   const directory = mkdtempSync(path.join(tmpdir(), 'spx-event-store-'));
   try {
     const executable = path.join(directory, process.platform === 'win32' ? 'ingest.exe' : 'ingest');
-    const built = spawnSync('go', ['build', '-o', executable, './src/apps/ingest/cmd'], { cwd: root, stdio: 'inherit' });
-    if (built.status !== 0) throw new Error('Could not build the Ingest event storage command.');
+    buildIngest(root, executable);
 
     const child = spawn(executable, [action, '--config', 'src/apps/ingest/config.yaml'], { cwd: root, env, stdio: 'inherit' });
     const stop = () => child.kill('SIGTERM');

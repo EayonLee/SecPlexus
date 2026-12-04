@@ -1,0 +1,97 @@
+frame = parse_regex!(.message, r'(?s)^(?P<record><[0-9]{1,3}>skyeye_[a-z0-9]+)\s+(?P<body>.*)$')
+kind = frame.record
+body = string!(frame.body)
+received_at = %received_at
+
+. = { "class_uid": 0, "activity_id": 0, "severity_id": 0, "time": received_at }
+
+if kind == "<30>skyeye_tcpflow" || kind == "<30>skyeye_udpflow" || kind == "<30>skyeye_ssl" ||
+   kind == "<30>skyeye_weblog" || kind == "<30>skyeye_login" || kind == "<30>skyeye_ftpop" ||
+   kind == "<30>skyeye_dhcp" {
+    fields = parse_key_value!(strip_whitespace(body), accept_standalone_key: false)
+    protocol = null
+    use_session = false
+
+    if kind == "<30>skyeye_tcpflow" {
+        .class_uid = 4001
+        .activity_id = 6
+        protocol = 6
+        use_session = true
+    } else if kind == "<30>skyeye_udpflow" {
+        .class_uid = 4001
+        .activity_id = 6
+        protocol = 17
+        use_session = true
+    } else if kind == "<30>skyeye_ssl" {
+        .class_uid = 4001
+        .activity_id = 6
+        use_session = true
+        if is_string(fields.version) && fields.version != "" {
+            .tls = { "version": fields.version }
+            if is_string(fields.server_name) && fields.server_name != "" {
+                .tls.sni = fields.server_name
+            }
+        }
+    } else if kind == "<30>skyeye_weblog" {
+        .class_uid = 4002
+        use_session = true
+        .http_request = { "http_method": upcase(to_string(fields.method) ?? "") }
+        status = to_int(fields.status) ?? 0
+        if status >= 100 && status <= 599 {
+            .http_response = { "code": status }
+        }
+        target = to_string(fields.uri) ?? ""
+        uri = parse_regex(target, r'^(?:https?://[^/?#]+)?(?P<path>/[^?#]*)(?:\?[^#]*)?$') ?? {}
+        if is_string(uri.path) {
+            .http_request.url = { "path": uri.path }
+            authority = to_string(fields.host) ?? ""
+            host = parse_regex(authority, r'^(?P<hostname>\[[0-9A-Fa-f:.]+\]|[^:@/?#\[\]\s]+)(?::[0-9]+)?$') ?? {}
+            if is_string(host.hostname) {
+                .http_request.url.hostname = host.hostname
+            }
+        }
+    } else if kind == "<30>skyeye_login" {
+        .class_uid = 3002
+        .activity_id = 1
+        if is_string(fields.user) && fields.user != "" {
+            .user = { "name": fields.user }
+        }
+    } else if kind == "<30>skyeye_ftpop" && fields.op == "QUIT" {
+        .class_uid = 4008
+        .activity_id = 99
+        .activity_name = "QUIT"
+        .command = "QUIT"
+    } else if kind == "<30>skyeye_dhcp" && fields.DHCP_Message == "1" && fields.op == "1" {
+        .class_uid = 4004
+        .activity_id = 1
+    }
+
+    if .class_uid != 0 {
+        if .class_uid != 4004 && is_string(fields.sip) && fields.sip != "" {
+            .src_endpoint = { "ip": fields.sip }
+            if is_string(fields.sport) && fields.sport != "" {
+                .src_endpoint.port = to_int!(fields.sport)
+            }
+        }
+        if is_string(fields.dip) && fields.dip != "" {
+            .dst_endpoint = { "ip": fields.dip }
+            if is_string(fields.dport) && fields.dport != "" {
+                .dst_endpoint.port = to_int!(fields.dport)
+            }
+        }
+        session = fields.sess_id
+        if protocol != null || (use_session && is_string(session) && session != "") {
+            .connection_info = { "direction_id": 0 }
+            if protocol != null {
+                .connection_info.protocol_num = protocol
+            }
+            if use_session && is_string(session) && session != "" {
+                .connection_info.uid = session
+            }
+        }
+    }
+}
+
+class_uid = .class_uid
+del(.class_uid)
+. = {"class_uid": class_uid, "fields": .}

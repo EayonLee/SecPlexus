@@ -96,7 +96,7 @@ Use the corresponding block from `next-shadcn-admin-dashboard`. The selected ref
 | Profile and IAM forms | `products/_components/add-product-drawer.tsx`, shadcn Alert Dialog | Short forms use a dialog. User and role details and long forms use the Product drawer's 32rem maximum width, aligned header and body, and a scrollable form body. Editable forms keep their footer in reach. Deletion uses an alert dialog with the record name. |
 | Input and parsing-rule lists | `roles/_components/roles.tsx`, `products/_components/products.tsx` | Header actions, a bordered list surface, compact search and filters, muted table headers and row actions. Keep server pagination and permission checks. |
 | Input setup and diagnostics | Layout Controls option groups, searchable Combobox, Profile detail rows | A single form spans source, connection and parser settings, then review. Only the review action creates the input. The result and detail share the receiver diagnostics. The HTTP token expires from the view on dismissal or reload. |
-| Parsing-rule wizard | Product Form field groups, Tasks toolbar, Invoice editable rows and preview, standalone Mail list/details, Infrastructure collapsible groups | Setup collects raw samples. Extraction shows filtered sample fields and a per-field processing sheet. Mapping uses grouped, keyboard-searchable field choices across the v1 catalog. The wizard shows the selected event class and maps its standard fields. New rules select one class in Setup. The editor advances to Review only after Ingest verifies all submitted samples and required branches. Sample-specific errors appear beside the affected mapping, with keyboard focus on the first error. |
+| Parsing-rule wizard | Products form and Sheet, Tasks table actions, Invoice editable rows and preview | Configure the rule, parse log samples explicitly, map fields, and review verified output. Mixed inputs edit priority and mappings in the same step. |
 
 Business references guide the setup, validation and diagnosis workflow. Render it with the template components and project tokens. Add only controls backed by a real action. The template's MIT attribution is retained in [Third-party notices](THIRD_PARTY_NOTICES.md). Web lint disallows raw page headings and direct Sheet/Empty imports in business pages. The existing layout E2E compares the workbench's computed title typography across routes.
 
@@ -109,7 +109,7 @@ The Data ingestion sidebar group has two links: Data ingestion and Parsing rules
 | Concern | Implementation | Data behavior |
 | --- | --- | --- |
 | Search and choices | `SearchField`, `ListSelect`, `ListSearchTrigger`, `ListSearchContent`, `ListSearchOption`, `ListDateFilter` | Long search text uses an ellipsis and retains its full accessible label. Searchable filters share the compact Select trigger styling. The popup opens with an empty search field and single-line choices that truncate when needed. Ingest filters and paginates on the server. IAM directories support debounced search and immediate submission with Enter. Calendar dates preserve the selected day in the API. |
-| Results and actions | `ListSurface`, `Toolbar`, shadcn Table, Button and DropdownMenu, `CollectionBoundary` | Show editable fields, last receipt and failure counts from real input records. Parsing rules expose format, event type, source, update time and data input counts when authorized. Use ListRecordLink for long record names. Use the named list container to adapt columns to the space remaining beside local navigation. At narrow widths, keep the name and row actions on screen. For rules, keep source and data input count alongside them. Open the name to inspect a record and use the row menu to edit. |
+| Results and actions | `ListSurface`, `Toolbar`, shadcn Table, Button and DropdownMenu, `CollectionBoundary` | Show editable fields, last receipt and failure counts from real input records. Parsing rules expose name, vendor, product, origin, update time and data input counts when authorized. Use ListRecordLink for long record names. Use the named list container to adapt columns to the space remaining beside local navigation. At narrow widths, keep the name and row actions on screen. Open the name to inspect a record and use the row menu to edit. |
 | Paging | `ListPagination` | The parsing-rule footer is the baseline for all lists. Known totals appear on the left, with page size, position and navigation on the right. Audit uses issued cursors and shows position with previous/next. Inputs and rules page the filtered API collection and retain query, filters and position in the URL. Changing a filter or page size starts on the first page. |
 
 Biome rejects raw business-page controls and bypass imports. This follows the approach of [Primer React's design-system lint rules](https://github.com/primer/eslint-plugin-primer-react). Browser checks also open the result filter, apply it to the audit request, follow the link from a rule to its inputs, and enter the input editor from the row menu.
@@ -118,19 +118,13 @@ Biome rejects raw business-page controls and bypass imports. This follows the ap
 
 Inputs display their configured state separately from reception evidence. The details page groups identity, protocol settings, the bound rule and current-process reception statistics. Bulk enable and disable apply to selected inputs on the current page. The confirmation identifies the affected subset. Failed rows stay selected for retry.
 
-Search parsing rules by name, description, vendor, or product and filter by event type, format, or origin. Search data inputs by name, vendor, or product and filter by parsing rule, protocol, or status. Both management lists default to 20 rows and keep their filters and page in the URL. A rule name opens its four-step read-only view. Create and edit use the same wizard sections and controls. Read permission exposes the saved definition and validation summary. Re-running extraction or validating draft samples requires rule write permission. The data input count uses input read permission and opens the input list with that rule selected. The input filter shares the binding picker's remote search. Layout follows the template's Invoice form and Tasks toolbar.
+Search parsing rules by name, description, vendor, or product. Search data inputs by name, vendor, or product and filter by parsing rule, protocol, or status. Both lists default to 20 rows and retain search and pagination in the URL. A rule name opens its read-only workbench. The data input count uses input read permission and opens the input list filtered to that rule. The input filter shares the binding picker's remote search. Layout follows the template's Invoice form and Tasks toolbar.
 
-The two lists retain the local dashboard template's toolbar, table and pagination structure. Input creation and details live in their own components. The parsing-rule wizard opens independently of its list, with setup, extraction, mapping and review steps. Each available step is a full-width control with a centered label. The step and footer action use the same checks. Setup shows the options for the selected parser type. Optional source encoding is under Advanced settings in the extraction step. The wizard keeps samples and drafts in the active session. Both extraction and complete validation use authenticated endpoints, with requests cancelled or discarded when their draft changes. Choices come from the current v1 directory; the browser caches it using the existing identity-scoped TanStack Query lifecycle. Template routes are evaluated by operator task: Products and Roles for listings, Tasks for search, Profile for details, Mail for selecting and reading a sample, Invoice for adaptive editable rows, and Infrastructure for grouped operational status.
-
-Extraction and field mapping display three-line read-only samples beside the main work area. Focus a sample to inspect its values. Process text fields in the compact SheetPanel used for management forms, and add output mappings in the mapping step. Revalidate after changing the mapping or samples. The rule editor uses one definition. Saving requires a successful sample run.
-
-Rule descriptions, regular expressions, editable log samples and read-only sample previews use the shared three-line Textarea. Long content scrolls inside the field. The first step checks JSON with the browser parser and uses Ingest extraction for all supported formats. Format errors appear under the affected sample.
+The single-page workbench groups identity, samples, VRL, and event preview. Run all entered samples explicitly. The sample list displays up to five at a time, with a maximum of 50. The selected sample controls the event preview. Editing samples, script, vendor, or product invalidates preview results, and late responses from earlier drafts are discarded. Compile diagnostics can focus their position in the script. Previewing a draft and saving require rule write permission. Save revalidates the submitted draft on the server and checks the existing rule version on update.
 
 ### Event field catalog and release compatibility
 
-Ingest owns the versioned event catalog. The rule editor uses the same-origin class and field endpoints to show a searchable target path, the localized name, field type, cardinality, requirement and enum meanings. The selected field and source sample drive the mapping preview. Web owns layout and interaction copy. Storage projection and release procedure are documented in the Ingest module. [API client](src/spx/api/ingest/event-schema.ts) · [Ingest README](../ingest/README.md#event-字段与存储设计)
-
-Class details are cached by catalog revision and class within the existing identity boundary. A catalog request failure leaves the draft available and provides retry. The form uses the contract version from the selected class detail. Release the compatible Ingest API before the Web editor and verify authorized and denied requests, field selection, sample validation, saving and reopening with a real session.
+Ingest owns the versioned OCSF catalog and validates the events produced by rule mappings. Web uses the event catalog to display localized event class names. Operators can inspect OCSF field paths and the resulting event JSON. The parsing rule workbench and data input verification use the same VRL API. Web owns interaction copy and layout. Release the compatible Ingest API with Web and verify authorized and denied requests, previewing, saving, and reopening with a real session. [API client](src/spx/api/ingest/event-schema.ts) · [Ingest README](../ingest/README.md#event-字段与存储设计)
 
 ## Internationalization
 
@@ -193,20 +187,10 @@ Root startup injects the shared environment. Run `make config` from the reposito
 
 字段类型在选项、选中值和表格中统一使用 `ValueTypeBadge`。字段错误、区域提醒和操作完成提示遵循[表单反馈规范](../../../DESIGN.md#form-feedback)。
 
-数据接入和解析规则是独立菜单。接入向导依次选择来源、填写连接、验证样本和确认。步骤与主表单同宽，在宽屏旁置实时摘要，窄屏随步骤纵向排列。接入点和解析规则的新建、编辑和详情页共用 `IngestWorkflow`。页首最右侧固定「返回列表」，多步流程将进度条置于正文卡片顶部。右下角依次排列「上一步」「下一步」，确认步骤的「下一步」执行提交。接入点在独立编辑页修改来源和规则，保存后回到详情；详情按连接、来源和接收诊断分组。查看规则可从该详情直接进入。
+数据接入和解析规则是独立菜单。接入向导依次选择来源、填写连接、验证样本和确认。步骤与主表单同宽，在宽屏旁置实时摘要，窄屏随步骤纵向排列。协议选项、连接和诊断字段按各分区可用宽度折行。接入的新建、编辑和详情页共用 `IngestWorkflow`。页首最右侧固定「返回列表」，多步流程将进度条置于正文卡片顶部。右下角依次排列「上一步」「下一步」，确认步骤的「下一步」执行提交。接入详情和编辑沿用创建时的四步向导；详情允许直接切换步骤，连接信息和运行诊断单独展示。详情的样本验证展示绑定规则留存的样本和对应预览；修改接入来源或绑定时，使用拟接入的数据重新试算。查看规则可从该详情直接进入。
 
-规则工作区按内容宽度安排配置和样本结果。新建时在基础配置选定事件类型，在字段映射中选择源字段和默认值，最后核对归一化结果。字段 Combobox 读取对应契约版本，数字编码放在字段详情或输出预览。内置规则使用四步只读向导，可复制为自定义规则。临时样本保留在表单会话内。列表和表单的模板对应关系见 [页面线框](../../../docs/plans/ingest-mixed-event-parsing/plan.md#页面线框)。
+解析规则采用单页工作台。基础信息沿用模板 Product Form，解析配置沿用 Invoice 的输入和结果布局，窄正文改为纵排。本地 Monaco 显示 VRL 行号和编译诊断。用户先解析样例取得源字段，再映射到事件类，最后预览标准事件。映射表显示标准字段、源字段、原字段值和默认值。源字段、事件目录、实际执行及保存复核由 Ingest 提供。规则列表保留名称、厂商和产品搜索。
 
-基础配置沿用模板产品表单的字段布局。名称和日志样本使用同级标签，样本数量显示在标签行右侧。查看详情时，同一位置显示样本验证结果。规则描述、正则表达式、日志样本输入和只读展示共用三行文本框，长内容在框内滚动。基础配置用浏览器检查 JSON 样本，并通过 Ingest 提取接口验证各解析类型。格式问题显示在对应样本下方。
-
-Chromium 验收使用独立运行目录。配置隔离的 `SPX_TEST_CLICKHOUSE_URL` 后可用 `pnpm --filter @secplexus/web test:e2e --clickhouse` 在独立 ClickHouse 库验证事件写入，并通过 Ingest 授权接口按 ID 和发生时间查回原事件。已配置的测试 PostgreSQL、Redis 和 Kafka 继续复用，测试资源按本次 ID 回收。
-
-
-### 解析规则修订
-
-规则历史使用模板 Mail 的主从结构，左侧按修订选择，右侧查看验证摘要及变更。复用 `SheetPanel`、`IngestConfirm` 和当前规则详情，窄屏按顺序展示。更改内容按需展开。恢复确认展示受影响的接入数量并使用当前规则版本防止覆盖编辑。
-
-
-事件映射页从 Ingest 目录读取必填组合、专业术语与推荐项。字段摘要、只读详情和编辑器使用同一目录；确认映射时对所有样本运行服务端试算，失败定位到对应样本和字段。[逐类字段要求](../../../docs/plans/event-field-coverage/spec.md)
+接入可配置原文留存。事件详情从标准事件展示厂商、产品和规则名称，用户点击后才读取原始日志。下载走独立权限和审计。 [工作台设计](../../../docs/plans/ingest-parser-model/workbench.md)
 
 编辑数据接入时，绑定解析规则提交所选修订，解绑使用独立指令。编辑页的规则选择支持鼠标和键盘操作。请求契约在 `src/spx/api/ingest/schemas.ts`，服务端再次校验并在事务内复核版本。

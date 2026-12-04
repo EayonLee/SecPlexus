@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE ingest.kafka_partition_heads SET prepared_through = $3, prepared_received_at = $4\nWHERE input_id = $1 AND partition = $2\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Int8",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4f7f01be323c25564f0e709e80bfc8ec4a1dd5a70f5b59f6bc42aa7f1d6e49cd"
+}

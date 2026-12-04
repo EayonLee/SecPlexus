@@ -32,6 +32,16 @@ jobs:
         if: runner.os == 'Windows'
         run: choco install make -y --no-progress
 
+      - name: Install OpenSSL development files (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          & "$env:VCPKG_INSTALLATION_ROOT/vcpkg.exe" install openssl:x64-windows
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $openSsl = Join-Path $env:VCPKG_INSTALLATION_ROOT 'installed/x64-windows'
+          "OPENSSL_DIR=$openSsl" >> $env:GITHUB_ENV
+          "OPENSSL_ROOT_DIR=$openSsl" >> $env:GITHUB_ENV
+          (Join-Path $openSsl 'bin') >> $env:GITHUB_PATH
+
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: '1.27.4'
@@ -89,6 +99,85 @@ jobs:
       # --docker 是脚本的显式授权：创建独立临时 PG/Redis 容器、随机端口与临时凭据，结束后清理自有资源。
       - name: Run integration tests
         run: make integration ARGS="--docker --clickhouse"
+
+  ingest-image:
+    name: Ingest runtime image (Ubuntu)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.3.1
+        with:
+          persist-credentials: false
+
+      - name: Smoke test the Ingest runtime image
+        run: |
+          docker build --file src/apps/ingest/Dockerfile --tag spx-ingest:ci .
+          docker run --rm --network none --read-only --entrypoint /bin/sh spx-ingest:ci -ec '
+            test "$(id -u)" -ne 0
+            test "$SPX_INGEST_BIND_HOST" = 0.0.0.0
+            test -z "${SPX_INGEST_LOG_FILE?}"
+            exec ingest check-store-config
+          '
+
+  rust:
+    name: Rust workspace (Ubuntu)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16-alpine@sha256:0cefaabd882e42bcb2a2f3dc56d3ce4770560ba62fd7f197f1a2e008fd5731ab
+        env:
+          POSTGRES_USER: spx_ci
+          POSTGRES_PASSWORD: spx_ci
+          POSTGRES_DB: spx_ingest_sqlx
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U spx_ci -d spx_ingest_sqlx"
+          --health-interval 3s --health-timeout 5s --health-retries 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.3.1
+        with:
+          persist-credentials: false
+
+      - name: Format
+        run: cargo fmt --all --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --locked --all-targets -- -D warnings
+
+      - name: Documentation
+        run: cargo doc --workspace --locked --no-deps
+        env:
+          RUSTDOCFLAGS: "-D warnings"
+
+      - name: Test
+        run: cargo test --workspace --locked
+
+      - name: Install SQLx CLI
+        run: cargo install sqlx-cli --version 0.9.1 --locked --no-default-features --features postgres,rustls
+
+      - name: Migrate Ingest test schema
+        run: cargo run --locked -p spx-ingest -- migrate
+        env:
+          SPX_POSTGRESQL_HOST: 127.0.0.1
+          SPX_POSTGRESQL_PORT: ${{ job.services.postgres.ports['5432'] }}
+          SPX_POSTGRESQL_USER: spx_ci
+          SPX_POSTGRESQL_PASSWORD: spx_ci
+          SPX_POSTGRESQL_DATABASE: spx_ingest_sqlx
+          SPX_INGEST_LOG_FILE: ""
+
+      - name: Verify SQLx query metadata
+        working-directory: src/apps/ingest
+        run: cargo sqlx prepare --check -- --locked
+        env:
+          DATABASE_URL: postgres://spx_ci:spx_ci@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/spx_ingest_sqlx?sslmode=disable
+          SQLX_OFFLINE: "false"
+
+      - name: Verify installed Ingest rules and repository constraints
+        run: cargo test --locked -p spx-ingest --test rule_repository -- --ignored
+        env:
+          SPX_TEST_POSTGRESQL_URL: postgres://spx_ci:spx_ci@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/spx_ingest_sqlx?sslmode=disable
 
   quality:
     name: Static checks
@@ -165,9 +254,8 @@ jobs:
         run: |
           python -m pip install ocsf-schema-compiler==1.0.1 jsonschema==4.26.0
           python src/apps/ingest/schema/events/generate.py --check --write-compiled "$RUNNER_TEMP/ocsf-compiled.json"
-          SPX_TEST_OCSF_CORPUS="$RUNNER_TEMP/ocsf-published.json" \
-            go test ./src/apps/ingest/internal/pipeline -run '^TestPublishedContractCorpus$' -count=1
-          python src/apps/ingest/schema/events/check_published.py "$RUNNER_TEMP/ocsf-compiled.json" "$RUNNER_TEMP/ocsf-published.json"
+          cargo build --locked -p spx-ingest --bin ingest
+          python src/apps/ingest/schema/events/check_published.py "$RUNNER_TEMP/ocsf-compiled.json" --ingest target/debug/ingest
 
       # 生成代码入库，必须与 queries/*.sql 同步；漂移即失败。
       - name: Generated query code is up to date
@@ -226,7 +314,7 @@ jobs:
 
       # 展示时区用例要求浏览器不在 UTC：Windows/本地开发机通常非 UTC，CI 容器默认 UTC。
       - name: Run end-to-end tests
-        run: make test-e2e ARGS="--docker"
+        run: make test-e2e ARGS="--docker --clickhouse"
         env:
           TZ: Asia/Shanghai
 
@@ -263,4 +351,5 @@ jobs:
           go run github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.7.1 scan source
           --lockfile=go.mod
           --lockfile=pnpm-lock.yaml
+          --lockfile=Cargo.lock
           --config osv-scanner.toml

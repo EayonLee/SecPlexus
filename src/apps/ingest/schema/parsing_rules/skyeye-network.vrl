@@ -1,0 +1,102 @@
+log = parse_json!(.message)
+kind = to_int(log.message_type) ?? -1
+received_at = %received_at
+
+. = { "class_uid": 0, "activity_id": 0, "severity_id": 0, "time": received_at }
+
+flow = null
+protocol = null
+if kind == 3 {
+    flow = log.skyeye_weblog
+    .class_uid = 4002
+    .http_request = { "http_method": upcase(to_string(flow.method) ?? "") }
+    status, status_error = to_int(flow.status)
+    if status_error == null && status >= 100 && status <= 599 {
+        .http_response = { "code": status }
+    }
+    if is_string(flow.agent) && flow.agent != "" {
+        .http_request.user_agent = flow.agent
+    }
+
+    encoded_target = to_string(flow.uri) ?? ""
+    target = decode_base64(encoded_target) ?? ""
+    uri = parse_regex(target, r'^(?:https?://[^/?#]+)?(?P<path>/[^?#]*)(?:\?[^#]*)?$') ?? {}
+    authority = to_string(flow.host) ?? ""
+    host = parse_regex(authority, r'^(?P<hostname>\[[0-9A-Fa-f:.]+\]|[^:@/?#\[\]\s]+)(?::[0-9]+)?$') ?? {}
+    if is_string(uri.path) {
+        .http_request.url = { "path": uri.path }
+        if is_string(host.hostname) {
+            .http_request.url.hostname = host.hostname
+        }
+    }
+} else if kind == 2 {
+    dns = log.skyeye_dns
+    dns_type = to_int(dns.dns_type) ?? -1
+    if dns.dns_type != null && (dns_type == 0 || dns_type == 1) {
+        flow = dns
+        .class_uid = 4003
+        .activity_id = dns_type + 1
+        if is_string(dns.host) && dns.host != "" {
+            .query = { "hostname": dns.host }
+        }
+        if dns_type == 1 && dns.reply_code != null {
+            rcode = to_int(dns.reply_code) ?? -1
+            if rcode == 0 || rcode == 3 {
+                .rcode_id = rcode
+            }
+        }
+    }
+} else if kind == 1 {
+    flow = log.skyeye_tcpflow
+    .class_uid = 4001
+    .activity_id = 6
+    protocol = 6
+} else if kind == 26 {
+    flow = log.skyeye_udpflow
+    .class_uid = 4001
+    .activity_id = 6
+    protocol = 17
+} else if kind == 24 {
+    flow = log.skyeye_ssl
+    .class_uid = 4001
+    .activity_id = 6
+    if is_string(flow.version) && flow.version != "" {
+        .tls = { "version": flow.version }
+        if is_string(flow.server_name) && flow.server_name != "" {
+            .tls.sni = flow.server_name
+        }
+    }
+}
+
+if is_object(flow) {
+    source = flow.sip
+    if !is_string(source) || source == "" { source = flow.sipv6 }
+    if is_string(source) && source != "" {
+        .src_endpoint = { "ip": source }
+        if flow.sport != null {
+            .src_endpoint.port = to_int!(flow.sport)
+        }
+    }
+    destination = flow.dip
+    if !is_string(destination) || destination == "" { destination = flow.dipv6 }
+    if is_string(destination) && destination != "" {
+        .dst_endpoint = { "ip": destination }
+        if flow.dport != null {
+            .dst_endpoint.port = to_int!(flow.dport)
+        }
+    }
+    session = flow.sess_key
+    if protocol != null || is_integer(session) || is_string(session) {
+        .connection_info = { "direction_id": 0 }
+        if protocol != null {
+            .connection_info.protocol_num = protocol
+        }
+        if is_integer(session) || is_string(session) {
+            .connection_info.uid = to_string!(session)
+        }
+    }
+}
+
+class_uid = .class_uid
+del(.class_uid)
+. = {"class_uid": class_uid, "fields": .}

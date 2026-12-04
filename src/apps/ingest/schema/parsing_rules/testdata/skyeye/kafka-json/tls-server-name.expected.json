@@ -1,0 +1,16 @@
+{
+  "branch": "tls",
+  "fields": {
+    "class_uid": 4001,
+    "activity_id": 6,
+    "tls.version": "TLS 1.2",
+    "tls.sni": "example.test",
+    "src_endpoint.ip": "192.0.2.10",
+    "dst_endpoint.ip": "198.51.100.20"
+  },
+  "absent": [
+    "tls.certificate",
+    "status_id"
+  ],
+  "issues": []
+}

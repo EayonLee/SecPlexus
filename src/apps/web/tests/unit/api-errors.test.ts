@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vite
 import { http } from "../../src/spx/api/client";
 import { me } from "../../src/spx/api/iam/auth";
 import { listInputPage } from "../../src/spx/api/ingest/inputs";
-import { validateParsingRule } from "../../src/spx/api/ingest/parsing-rules";
+import { previewParsingRule } from "../../src/spx/api/ingest/parsing-rules";
 import { useIdentity } from "../../src/spx/iam/session";
 import { createServer } from "node:http";
 
@@ -53,7 +53,25 @@ it("preserves actionable rule validation errors and the request ID", async () =>
   status = 400;
   const fields = [{ field: "name", code: "invalid_type" }];
   body = { code: "invalid_request", message: "Invalid request", data: null, request_id: id, field_errors: fields };
-  await expect(validateParsingRule({}, ["sample"])).rejects.toMatchObject({
+  await expect(
+    previewParsingRule(
+      {
+        phase: "events",
+        name: "",
+        vendor_name: "",
+        product_name: "",
+        samples: ["sample"],
+        definition: {
+          parser: { type: "vrl", source: ". = {}" },
+          match_conditions: null,
+          additional_fields: [],
+          event_contract_version: "v1",
+          output_mappings: [],
+        },
+      },
+      new AbortController().signal,
+    ),
+  ).rejects.toMatchObject({
     status,
     code: "invalid_request",
     fieldErrors: fields,

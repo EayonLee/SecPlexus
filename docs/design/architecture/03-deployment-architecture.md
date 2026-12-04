@@ -18,16 +18,18 @@
 src/apps/web/            Next.js/React/shadcn，Node进程提供页面及公开API代理
 src/apps/iam/            Go身份与授权服务，config.yaml
 src/apps/console/        Go安全运营业务服务，config.yaml
-src/apps/ingest/         Go数据接入服务，发布事件到 Kafka，含独立的事件写入命令
+src/apps/ingest/         Rust 数据接入服务，发布事件到 Kafka，含独立的事件写入命令
 src/apps/llm-gateway/    Go模型网关：供应商凭据、模型清单、统一调用出口（规划中）
-src/packages/go/        多个Go应用实际复用的实现
+src/packages/go/        Go 应用复用的实现
+src/packages/rust/      Rust 应用复用的 crate
+src/packages/contracts/ 平台级跨语言契约
 scripts/                根启动、构建、停止及配置工具
 deploy/compose/          开发 Compose 与基础组件
-deploy/docker/           Go、Web 镜像定义及配套入口脚本
+deploy/docker/           多个镜像构建引用的入口脚本
 logs/                   本机应用日志，Git忽略
 ```
 
-各应用保留自身语言和框架惯例。Go 镜像按 `APP` 构建模块独立二进制及配置，Web 由 `next build` 构建并用 `next start` 提供服务。下图包含独立运行的 Ingest 和事件存储，以及规划中的告警处理。
+各可部署应用在自己的目录维护 `Dockerfile`。Compose 使用仓库根作为构建上下文，以便读取 workspace 锁文件和共享包。IAM 与 Console 各自决定构建和运行内容，共用 Go 容器启动脚本。IAM 的迁移与服务、Ingest 的初始化和迁移及接收和归档均复用各自的应用镜像。Web 由 `next build` 构建并用 `next start` 提供服务。下图包含独立运行的 Ingest 和事件存储，以及规划中的告警处理。
 
 ```mermaid
 flowchart LR

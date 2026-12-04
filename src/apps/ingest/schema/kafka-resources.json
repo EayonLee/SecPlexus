@@ -1,0 +1,7 @@
+{
+  "event_topic_suffix": ".ingest.events",
+  "failure_topic_suffix": ".ingest.event-failures",
+  "source_record_topic_suffix": ".ingest.source-records",
+  "source_record_group_suffix": "-ingest-source-records",
+  "archive_group_suffix": "-ingest-events"
+}

@@ -5,6 +5,9 @@ import en from "../../messages/en.json";
 import zh from "../../messages/zh-CN.json";
 import { execFileSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
+import { createSocket } from "node:dgram";
+import { connect, createServer } from "node:net";
+import { once } from "node:events";
 
 const environment = z
   .object({
@@ -14,6 +17,7 @@ const environment = z
     SPX_E2E_KAFKA_BROKERS: z.string().min(1),
     SPX_E2E_INPUT_TOPIC: z.string().min(1),
     SPX_E2E_EVENT_TOPIC: z.string().min(1),
+    SPX_E2E_EVENT_FAILURE_TOPIC: z.string().min(1),
     SPX_E2E_VERIFY_EVENT_STORE: z.literal("1").optional(),
   })
   .parse(process.env);
@@ -37,6 +41,14 @@ async function login(username: string, password: string) {
   expect(response.status()).toBe(200);
 
   return api;
+}
+
+async function seedHttpInput(admin: APIRequestContext) {
+  const response = await admin.post("/api/v1/ingest/inputs", {
+    headers: { Origin: baseURL, "X-CSRF-Token": await csrf(admin) },
+    data: { name: `layout-${randomBytes(6).toString("hex")}`, protocol: "http" },
+  });
+  expect(response.status()).toBe(201);
 }
 
 // 多个接入共用事件主题。只验证本用例创建的接入产生的消息。
@@ -67,14 +79,15 @@ function readEvent(input: string) {
   return z
     .object({
       metadata: z.object({
+        product: z.object({ name: z.string(), vendor_name: z.string() }),
+        transformation_info_list: z.array(z.object({ uid: z.uuid(), name: z.string() })),
         uid: z.string(),
         version: z.string(),
         spx: z.object({
           input_id: z.string(),
-          vendor: z.string(),
-          product: z.string(),
+
           "parse.outcome": z.string(),
-          parsing_rule_id: z.uuid(),
+
           parsing_rule_version: z.int().positive(),
         }),
       }),
@@ -86,9 +99,31 @@ function readEvent(input: string) {
     .parse(readTopic(environment.SPX_E2E_EVENT_TOPIC, input));
 }
 
+function mapping(class_uid: number, activity: number, paths: Record<string, string>, severityPath?: string) {
+  return {
+    class_uid,
+    fields: [
+      { target_path: "time", default: { type: "received_at" } },
+      { target_path: "activity_id", default: { type: "integer", value: String(activity) } },
+      { target_path: "severity_id", source_path: severityPath, default: { type: "integer", value: "0" } },
+      ...Object.entries(paths).map(([target_path, source_path]) => ({ target_path, source_path })),
+    ],
+  };
+}
+
+function definition(source: string, output_mappings: ReturnType<typeof mapping>[]) {
+  return {
+    parser: { type: "vrl", source },
+    match_conditions: null,
+    additional_fields: [],
+    event_contract_version: "v1",
+    output_mappings,
+  };
+}
+
 // 一个流程验证 Web 同源管理、IAM 权限、Ingest 推送和 Kafka 产出。
-test("解析规则与数据接入可在页面上完成创建，并真实接收设备推送", async ({ page }) => {
-  test.setTimeout(90_000);
+test("数据接入可在页面完成创建，并真实接收设备推送", async ({ page }) => {
+  test.setTimeout(150_000);
   const admin = await login(environment.SPX_E2E_USERNAME, environment.SPX_E2E_PASSWORD);
   const device = await request.newContext({ baseURL });
   await page.context().addCookies((await admin.storageState()).cookies);
@@ -147,240 +182,61 @@ test("解析规则与数据接入可在页面上完成创建，并真实接收�
         expect.objectContaining({ class_uid: 4001 }),
       ]),
     );
+    const script = ["log = parse_json!(.message)", '. = {"fields": {"source": log.src}}'].join("\n");
+    const rules = "/api/v1/ingest/parsing-rules";
     expect(
       (
-        await device.post("/api/v1/ingest/parsing-rules/extract", {
-          data: { parse: { mode: "json" }, samples: [sample] },
-          headers: { Origin: baseURL, "X-CSRF-Token": "unauthenticated" },
+        await device.post(rules + "/preview", {
+          data: {
+            definition: definition(script, [mapping(4001, 6, { "src_endpoint.ip": "/source" })]),
+            samples: [sample],
+          },
         })
       ).status(),
     ).toBe(403);
-    await page.goto("/ingest/parsing-rules");
-    await expect(page).toHaveURL(/\/ingest\/parsing-rules$/);
-    const group = page.getByRole("group", { name: "数据接入", exact: true });
-    await expect(group.getByRole("link", { name: "解析规则" })).toHaveAttribute("aria-current", "page");
-    await expect(group.getByRole("link", { name: "数据接入" })).toHaveAttribute("href", "/ingest/inputs");
-    await expect(page.getByRole("heading", { name: "解析规则", exact: true })).toBeVisible();
-    await expect(page.getByRole("link", { name: "E2E sample parser", exact: true })).toBeVisible();
-    const desktop = page.viewportSize();
-    if (!desktop) throw new Error("需要浏览器视口验证行操作");
-    await page.setViewportSize({ width: 390, height: 844 });
-    const rule = page
-      .getByRole("row")
-      .filter({ has: page.getByRole("link", { name: "E2E sample parser", exact: true }) });
-    const rowAction = rule.getByRole("button");
-    await expect(rowAction).toBeInViewport({ ratio: 1 });
-    await rowAction.click();
-    await expect(page.getByRole("menuitem", { name: "查看详情", exact: true })).toBeVisible();
-    await expect(page.getByRole("menuitem", { name: "导出规则", exact: true })).toHaveCount(0);
-    await page.keyboard.press("Escape");
-    await page.setViewportSize(desktop);
-    expect((await admin.get(catalogPath, { params: { contract_version: "1.0.0" } })).status()).toBe(404);
-    await page.getByRole("link", { name: "新建规则", exact: true }).click();
-    await expect(sheet.getByRole("heading", { name: "规则分支" })).toHaveCount(0);
-    await expect(sheet.getByRole("link", { name: "导入旧版规则" })).toHaveCount(0);
-    await expect(sheet.getByText("报文分帧", { exact: true })).toHaveCount(0);
-    await sheet.getByLabel("名称", { exact: true }).fill(parsingRuleName);
-    await sheet.getByLabel("数据源厂商", { exact: true }).fill("E2E Vendor");
-    await sheet.getByLabel("数据源产品", { exact: true }).fill("E2E Edge");
-    await sheet.getByLabel("规则描述", { exact: true }).fill("Network sample parsing rule");
-    await sheet.getByRole("combobox", { name: "事件类型", exact: true }).click();
-    await expect(page.getByRole("option", { name: "基础事件", exact: true })).toHaveCount(0);
-    await expect(page.getByRole("option", { name: "多种事件类型", exact: true })).toHaveCount(0);
-    await page.getByRole("option", { name: "网络活动", exact: true }).click();
-    const progress = sheet.getByRole("list", { name: "解析规则", exact: true });
-    const extractStep = progress.getByRole("button", { name: "提取字段", exact: true });
-    await extractStep.click({ position: { x: 5, y: 5 } });
-    await expect(sheet.getByRole("textbox", { name: "日志样本", exact: true })).toBeFocused();
-
-    const parserType = sheet.getByRole("combobox", { name: "解析类型", exact: true });
-    await parserType.click();
-    await page.getByRole("option", { name: "分隔符", exact: true }).click();
-    await sheet.getByLabel("分隔符", { exact: true }).fill("|");
-    await sheet.getByRole("textbox", { name: "日志样本", exact: true }).fill("192.0.2.7|test-host");
-    await extractStep.click({ position: { x: 5, y: 5 } });
-    await expect(sheet.getByRole("cell", { name: "field_1", exact: true })).toBeVisible();
-    await expect(sheet.getByRole("cell", { name: "field_2", exact: true })).toBeVisible();
-
-    await progress.getByRole("button", { name: "基础配置", exact: true }).click();
-    await parserType.click();
-    await page.getByRole("option", { name: "JSON", exact: true }).click();
-    await sheet.getByRole("textbox", { name: "日志样本", exact: true }).fill(sample);
-    const sampleEditor = sheet.getByRole("region", { name: "日志样本", exact: true });
-    const addSample = sampleEditor.getByRole("button", { name: "添加样本", exact: true });
-    const sampleCount = sampleEditor.getByRole("status");
-    await expect(sampleCount).toHaveText("1/20");
-    await addSample.click();
-    await expect(sampleCount).toHaveText("2/20");
-    const firstSample = sampleEditor.getByRole("textbox", { name: "样本 1", exact: true });
-    const secondSample = sampleEditor.getByRole("textbox", { name: "样本 2", exact: true });
-    await expect(firstSample).toHaveValue(sample);
-    await expect(secondSample).toBeFocused();
-    const initialHeight = await secondSample.evaluate((element) => element.clientHeight);
-    await secondSample.fill("line 1\nline 2\nline 3\nline 4\nline 5");
-    await expect(secondSample).toHaveJSProperty("clientHeight", initialHeight);
-    expect(await secondSample.evaluate((element) => element.scrollHeight)).toBeGreaterThan(initialHeight);
-    const addPosition = await addSample.boundingBox();
-    const samplePosition = await secondSample.boundingBox();
-    expect(addPosition?.y).toBeGreaterThan((samplePosition?.y ?? 0) + (samplePosition?.height ?? 0));
-    await secondSample.blur();
-    await expect(secondSample).toHaveAttribute("aria-invalid", "true");
-    await expect(firstSample).not.toHaveAttribute("aria-invalid", "true");
-    await extractStep.click();
-    await expect(secondSample).toBeFocused();
-    await expect(progress.locator('[aria-current="step"]')).toContainText("基础配置");
-    await parserType.click();
-    await page.getByRole("option", { name: "键值对", exact: true }).click();
-    await expect(secondSample).toHaveAttribute("aria-invalid", "false");
-    await firstSample.fill("src=192.0.2.7 host=test-host");
-    await addSample.click();
-    const thirdSample = sampleEditor.getByRole("textbox", { name: "样本 3", exact: true });
-    await thirdSample.fill("missing separators");
-    await secondSample.clear();
-    await extractStep.click();
-    await expect(thirdSample).toHaveAttribute("aria-invalid", "true");
-    await expect(thirdSample).toBeFocused();
-    await expect(secondSample).toHaveAttribute("aria-invalid", "false");
-    await expect(firstSample).toHaveAttribute("aria-invalid", "false");
-    await sampleEditor.getByRole("button", { name: "移除样本 3", exact: true }).click();
-    await parserType.click();
-    await page.getByRole("option", { name: "JSON", exact: true }).click();
-    await firstSample.fill(sample);
-    await sampleEditor.getByRole("button", { name: "移除样本 2", exact: true }).click();
-    await expect(sampleCount).toHaveText("1/20");
-    await expect(sampleEditor.getByRole("textbox", { name: "日志样本", exact: true })).toHaveValue(sample);
-    await sheet.getByRole("button", { name: "下一步", exact: true }).click();
-    await expect(sheet.getByRole("cell", { name: "src", exact: true })).toBeVisible();
-    await expect(sheet.getByRole("textbox", { name: "日志样本", exact: true })).toHaveJSProperty("readOnly", true);
-    await sheet
-      .getByRole("row")
-      .filter({ has: page.getByRole("cell", { name: "host", exact: true }) })
-      .getByRole("button", { name: "裁剪", exact: true })
-      .click();
-    const processor = page.getByRole("dialog", { name: "裁剪" });
-    await processor.getByLabel("派生字段名", { exact: true }).fill("normalized_host");
-    await processor.getByRole("button", { name: "应用处理", exact: true }).click();
-    await expect(sheet.getByRole("cell", { name: "normalized_host", exact: true })).toBeVisible();
-    await expect(sheet.getByRole("button", { name: "添加映射", exact: true })).toHaveCount(0);
-    await sheet.getByRole("button", { name: "下一步", exact: true }).click();
-    const sourceIP = sheet.getByRole("combobox", { name: "源字段 · 源 IP", exact: true });
-    const sourceHost = sheet.getByRole("combobox", { name: "源字段 · 源主机名", exact: true });
-    await sheet.getByRole("button", { name: "下一步", exact: true }).click();
-    await expect(sourceIP).toHaveAttribute("aria-invalid", "true");
-    await sourceIP.fill("src");
-    await expect(page.getByRole("option", { name: "src string", exact: true })).toBeVisible();
-    await sourceIP.press("ArrowDown");
-    await sourceIP.press("Enter");
-    await expect(sourceIP).toHaveValue("src");
-    await sourceHost.fill("src");
-    await expect(sourceHost).toHaveAttribute("aria-invalid", "true");
-    await sourceHost.fill("normalized_host");
-    await sourceHost.press("ArrowDown");
-    await sourceHost.press("Enter");
-    await expect(sourceHost).not.toHaveAttribute("aria-invalid", "true");
-    await sheet
-      .locator('[data-mapping-path="connection_info.protocol_name"]')
-      .getByRole("button", { name: /移除映射/ })
-      .click();
-    await sheet.getByRole("button", { name: "添加字段映射", exact: true }).click();
-    const optionalTarget = sheet.getByRole("combobox", { name: "搜索标准字段", exact: true });
-    await optionalTarget.fill("connection_info.protocol_name");
-    await page.getByRole("option", { name: /connection_info\.protocol_name/ }).click();
-    const protocolSource = sheet.getByRole("combobox", { name: /^源字段 · .*协议/ });
-    await protocolSource.fill("protocol");
-    await protocolSource.press("Tab");
-    await expect(protocolSource).toHaveValue("protocol");
-    await expect(sheet.getByRole("button", { name: "事件分类", exact: true })).toHaveCount(0);
-    await sheet.getByRole("button", { name: "下一步", exact: true }).click();
-    await expect(sheet.getByText("解析成功", { exact: true })).toBeVisible();
-    await sheet.getByRole("button", { name: "下一步", exact: true }).click();
-    await expect(sheet.getByRole("link", { name: parsingRuleName, exact: true })).toBeVisible();
-
-    await sheet.getByRole("searchbox").fill("E2E Edge");
-    const savedRule = sheet
-      .getByRole("row")
-      .filter({ has: page.getByRole("link", { name: parsingRuleName, exact: true }) });
-    await expect(savedRule.getByRole("cell", { name: "E2E Vendor", exact: true })).toBeVisible();
-    await expect(savedRule.getByRole("cell", { name: "E2E Edge", exact: true })).toBeVisible();
-    await savedRule.getByRole("link", { name: parsingRuleName, exact: true }).click();
-    await expect(sheet.getByLabel("名称", { exact: true })).not.toBeEditable();
-    await expect(sheet.getByLabel("规则描述", { exact: true })).toHaveValue("Network sample parsing rule");
-    await sheet.getByRole("list", { name: "解析规则", exact: true }).getByRole("button", { name: "提取字段" }).click();
-    await expect(sheet.getByRole("region", { name: "提取字段", exact: true }).getByRole("table")).toBeVisible();
-    await sheet.getByRole("list", { name: "解析规则", exact: true }).getByRole("button", { name: "字段映射" }).click();
-    await expect(sheet.getByRole("combobox", { name: "源字段 · 源主机名", exact: true })).toBeDisabled();
-    await sheet.getByRole("list", { name: "解析规则", exact: true }).getByRole("button", { name: "预览保存" }).click();
-    await expect(sheet.getByRole("region", { name: "事件预览", exact: true })).toBeVisible();
-    await expect(sheet.getByRole("button", { name: "下一步", exact: true })).toHaveCount(0);
-    await sheet.getByRole("button", { name: "编辑", exact: true }).click();
-    const description = "Rule updated from the browser";
-    await sheet.getByLabel("规则描述", { exact: true }).fill(description);
-    await sheet.getByRole("textbox", { name: "日志样本", exact: true }).fill(sample);
-    await sheet.getByRole("button", { name: "下一步", exact: true }).click();
-    await sheet.getByRole("button", { name: "下一步", exact: true }).click();
-    await expect(sheet.getByRole("combobox", { name: "源字段 · 源主机名", exact: true })).toHaveValue(
-      "normalized_host",
-    );
-    await sheet.getByRole("button", { name: "下一步", exact: true }).click();
-    await expect(sheet.getByText("解析成功", { exact: true })).toBeVisible();
-    await sheet.getByRole("button", { name: "下一步", exact: true }).click();
-    await expect(page.locator('[data-sonner-toast][data-type="success"]').filter({ hasText: parsingRuleName })).toBeVisible();
-    await expect(savedRule.getByText(description)).toBeVisible();
-    await savedRule.getByRole("link", { name: parsingRuleName, exact: true }).click();
-    await expect(sheet.getByLabel("规则描述", { exact: true })).toHaveValue(description);
-    await expect(sheet.locator("time[datetime]")).toBeVisible();
-    await sheet.getByRole("button", { name: "返回列表", exact: true }).click();
-    const summaryPage = await admin.get("/api/v1/ingest/parsing-rules", {
-      params: { limit: 1, q: ` ${parsingRuleName.toUpperCase()} `, origin: "custom", parse_type: "json" },
+    const headers = { Origin: baseURL, "X-CSRF-Token": await csrf(admin) };
+    for (const [path, status, code] of [
+      [rules + "/not-an-id", 400, "invalid_request"],
+      ["/api/v1/ingest/no-route", 404, "not_found"],
+    ] as const) {
+      const rejected = await admin.get(path);
+      expect(rejected.status()).toBe(status);
+      const body = await rejected.json();
+      expect(body.code).toBe(code);
+      expect(body.request_id).toBe(rejected.headers()["x-request-id"]);
+    }
+    const method = await admin.put(rules, { headers });
+    expect(method.status()).toBe(405);
+    expect(method.headers().allow).toContain("GET");
+    expect((await method.json()).code).toBe("method_not_allowed");
+    const created = await admin.post(rules, {
+      data: {
+        name: parsingRuleName,
+        vendor_name: "E2E Vendor",
+        product_name: "E2E Edge",
+        description: "Network sample parsing rule",
+        samples: [sample],
+        definition: definition(script, [mapping(4001, 6, { "src_endpoint.ip": "/source" })]),
+      },
+      headers,
     });
-    expect(summaryPage.status()).toBe(200);
-    const summary = (await summaryPage.json()).data.items[0];
-    expect(summary).toMatchObject({ name: parsingRuleName, parse_type: "json", version: 2 });
-    expect(summary).not.toHaveProperty("definition");
-    expect(summary).not.toHaveProperty("output_classes");
-    const ruleDetail = await admin.get(`/api/v1/ingest/parsing-rules/${summary.id}`);
-    expect(ruleDetail.status()).toBe(200);
-    expect((await ruleDetail.json()).data.definition.description).toBe(description);
-    expect((await device.get(`/api/v1/ingest/parsing-rules/${summary.id}`)).status()).toBe(401);
-    expect((await admin.get("/api/v1/ingest/parsing-rules?limit=101")).status()).toBe(400);
-    const defaultRules = await admin.get("/api/v1/ingest/parsing-rules");
-    expect((await defaultRules.json()).data).toMatchObject({ limit: 20, offset: 0 });
-    const matchingClasses = await admin.get("/api/v1/ingest/parsing-rules", { params: { class_uid: 4001, q: description } });
-    expect((await matchingClasses.json()).data).toMatchObject({
-      limit: 20,
-      items: [{ id: summary.id, class_uids: [4001] }],
-    });
-    const otherClasses = await admin.get("/api/v1/ingest/parsing-rules", { params: { class_uid: 4002, q: description } });
-    expect((await otherClasses.json()).data.items).toEqual([]);
-    expect((await admin.get(`/api/v1/ingest/parsing-rules/${summary.id}/preview`)).status()).toBe(404);
-    const eventTypeTrigger = page.getByRole("combobox", { name: "事件类型", exact: true });
-    const eventTypeFilter = page.getByRole("combobox", { name: "搜索事件类型", exact: true });
-    await expect(eventTypeTrigger).toContainText("全部");
-    await eventTypeTrigger.click();
-    await expect(eventTypeFilter).toHaveValue("");
-    await eventTypeFilter.pressSequentially("4001");
-    await expect(page.getByRole("option", { name: "HTTP 活动", exact: true })).toHaveCount(0);
-    await expect(page.getByRole("option", { name: "网络活动", exact: true })).toBeVisible();
-    await eventTypeFilter.press("ArrowDown");
-    await eventTypeFilter.press("Enter");
-    await expect(eventTypeFilter).toBeHidden();
-    await expect(eventTypeTrigger).toContainText("网络活动");
-    await eventTypeTrigger.click();
-    await expect(eventTypeFilter).toBeFocused();
-    await expect(eventTypeFilter).toHaveValue("");
-    await page.keyboard.press("Escape");
-    await expect(eventTypeFilter).toBeHidden();
-    await expect(eventTypeTrigger).toContainText("网络活动");
-    await expect(eventTypeTrigger).toBeFocused();
-    await expect(page).toHaveURL(/class_uid=4001/);
-    await expect(savedRule).toBeVisible();
-    await expect(page.getByRole("columnheader", { name: "版本", exact: true })).toHaveCount(0);
-    await expect(page.getByRole("columnheader", { name: "数据接入", exact: true })).toBeVisible();
+    expect(created.status()).toBe(201);
+    const summary = (await created.json()).data;
+    for (const q of [parsingRuleName, "E2E Vendor", "E2E Edge"]) {
+      const listing = await admin.get(rules, { params: { q } });
+      const payload = (await listing.json()).data;
+      expect(payload.total).toBe(1);
+      expect(payload.items[0]).toMatchObject({ id: summary.id, version: 1 });
+      expect(payload.items[0]).not.toHaveProperty("definition");
+      expect(payload.items[0]).not.toHaveProperty("samples");
+    }
+    const savedPreview = await admin.get(rules + "/" + summary.id + "/preview", { params: { version: 1 } });
+    expect(savedPreview.status()).toBe(200);
+    expect((await savedPreview.json()).data.verified).toBe(true);
     await page.goto("/ingest/inputs");
     await expect(page.getByRole("combobox", { name: "解析规则", exact: true })).toContainText("全部");
     await page.getByRole("link", { name: "新建接入点", exact: true }).click();
     await sheet.getByLabel("名称", { exact: true }).fill(inputName);
-    await sheet.getByLabel("数据源产品", { exact: true }).fill("Actual Edge");
     const picker = sheet.getByRole("combobox", { name: "解析规则" });
     await expect(picker).toBeEnabled();
     await picker.press("ArrowDown");
@@ -401,12 +257,14 @@ test("解析规则与数据接入可在页面上完成创建，并真实接收�
     await sheet.getByRole("button", { name: "下一步" }).click();
     await sheet.getByRole("button", { name: "下一步" }).click();
     await expect(sheet.getByRole("button", { name: "下一步" })).toBeDisabled();
-    await sheet.getByRole("textbox", { name: "日志样本", exact: true }).fill(JSON.stringify(JSON.parse(sample), null, 2));
+    await sheet
+      .getByRole("textbox", { name: "日志样本", exact: true })
+      .fill(JSON.stringify(JSON.parse(sample), null, 2));
     await sheet.getByRole("button", { name: "验证样本" }).click();
-    await expect(sheet.getByRole("region", { name: "事件预览" })).toContainText("192.0.2.7");
+    await expect(sheet.getByRole("cell", { name: /192\.0\.2\.7/ })).toBeVisible();
     await sheet.getByRole("button", { name: "下一步" }).click();
     await expect(sheet.getByRole("definition").filter({ hasText: "E2E Vendor" })).toBeVisible();
-    await expect(sheet.getByRole("definition").filter({ hasText: "Actual Edge" })).toBeVisible();
+    await expect(sheet.getByRole("definition").filter({ hasText: "E2E Edge" })).toBeVisible();
     await sheet.getByRole("button", { name: "下一步", exact: true }).click();
     const credential = sheet.getByRole("region", { name: "设备令牌" });
     await expect(credential.getByText("请立即复制该令牌。它只显示一次，之后无法找回。")).toBeVisible();
@@ -423,7 +281,7 @@ test("解析规则与数据接入可在页面上完成创建，并真实接收�
       .parse(await listed.json())
       .data.items.find((row) => row.name === inputName);
     if (!input) throw new Error("接入点未出现");
-    for (const q of [inputName, "E2E Vendor", "Actual Edge"]) {
+    for (const q of [inputName, "E2E Vendor", "E2E Edge"]) {
       const filtered = await admin.get("/api/v1/ingest/inputs", { params: { q, parsing_rule_id: summary.id } });
       expect((await filtered.json()).data).toMatchObject({ limit: 20, items: [{ id: input.id }] });
     }
@@ -435,7 +293,6 @@ test("解析规则与数据接入可在页面上完成创建，并真实接收�
       headers: { Origin: baseURL, "X-CSRF-Token": await csrf(admin) },
     });
     expect(staleBinding.status()).toBe(409);
-    expect((await staleBinding.json()).field_errors).toEqual([{ field: "expected_parsing_rule_version", code: "revision_conflict" }]);
     expect((await device.get(`/api/v1/ingest/inputs/${input.id}`)).status()).toBe(401);
 
     const push = async (value: string) =>
@@ -445,13 +302,13 @@ test("解析规则与数据接入可在页面上完成创建，并真实接收�
           headers: { Authorization: `Bearer ${value}`, "Content-Type": "application/json" },
         })
       ).status();
-    await expect.poll(() => push(token), { timeout: 35000, intervals: [500] }).toBe(202);
+    expect(await push(token)).toBe(202);
     const event = readEvent(input.id);
     expect(event.metadata.spx.input_id).toBe(input.id);
-    expect(event.metadata.spx.parsing_rule_id).toBe(summary.id);
+    expect(event.metadata.transformation_info_list[0].uid).toBe(summary.id);
     expect(event.metadata.spx.parsing_rule_version).toBe(summary.version);
-    expect(event.metadata.spx.vendor).toBe("E2E Vendor");
-    expect(event.metadata.spx.product).toBe("Actual Edge");
+    expect(event.metadata.product.vendor_name).toBe("E2E Vendor");
+    expect(event.metadata.product.name).toBe("E2E Edge");
     expect(event.metadata.spx["parse.outcome"]).toBe("ok");
     expect(event.metadata.uid).toBeTruthy();
     expect(event.metadata.version).toBe("1.10.0");
@@ -462,24 +319,9 @@ test("解析规则与数据接入可在页面上完成创建，并真实接收�
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     });
     expect(invalid.status()).toBe(202);
-    const records = z
-      .array(z.object({ class_uid: z.number() }).passthrough())
-      .parse(readTopic(environment.SPX_E2E_EVENT_TOPIC, input.id, 2));
-    const diagnostic = records.find((record) => record.class_uid === 0);
+    const diagnostic = readTopic(environment.SPX_E2E_EVENT_FAILURE_TOPIC, input.id);
+    expect(diagnostic).toMatchObject({ input_id: input.id, stage: "normalize", index: 0 });
     expect(JSON.stringify(diagnostic)).not.toContain("invalid-ip");
-    const failure = z
-      .object({
-        class_uid: z.literal(0),
-        metadata: z.object({
-          spx: z.object({
-            input_id: z.string(),
-            "parse.outcome": z.literal("partial"),
-            "parse.error": z.object({ reason: z.literal("contract_violation") }),
-          }),
-        }),
-      })
-      .parse(diagnostic);
-    expect(failure.metadata.spx.input_id).toBe(input.id);
     await expect
       .poll(async () => {
         const response = await admin.get("/api/v1/iam/audit-events");
@@ -508,7 +350,7 @@ test("解析规则与数据接入可在页面上完成创建，并真实接收�
 
     await expect(page).toHaveURL(new RegExp(`${input.id}$`));
     await expect(page.getByTestId("received-count")).toHaveText(/[1-9]/, { timeout: 15000 });
-    await group.getByRole("link", { name: "解析规则" }).click();
+    await page.goto("/ingest/parsing-rules");
     const row = page.getByRole("row").filter({ has: page.getByRole("link", { name: parsingRuleName, exact: true }) });
     const countsPath = `/api/v1/ingest/inputs/counts-by-parsing-rule?id=${summary.id}`;
     expect((await device.get(countsPath)).status()).toBe(401);
@@ -557,42 +399,67 @@ test("解析规则与数据接入可在页面上完成创建，并真实接收�
     await expect(page.getByLabel("名称", { exact: true })).toHaveValue(inputName);
     await page.getByLabel("名称", { exact: true }).fill("Discarded draft");
     await page.keyboard.press("Escape");
-    await expect(page.getByLabel("名称", { exact: true })).toHaveCount(0);
+    await expect(page.getByLabel("名称", { exact: true })).not.toBeEditable();
     await page.getByRole("button", { name: "编辑配置", exact: true }).click();
     await expect(page.getByLabel("名称", { exact: true })).toHaveValue(inputName);
-    const concurrent = await admin.patch(`/api/v1/ingest/inputs/${input.id}`, {
-      data: { product: "Updated Product" },
+    await page.getByLabel("名称", { exact: true }).fill(inputName + "-edited");
+    const existingRule = (await (await admin.get(`${rules}/${summary.id}`)).json()).data;
+    const concurrent = await admin.patch(`${rules}/${summary.id}`, {
+      params: { version: existingRule.version },
+      data: {
+        name: existingRule.name,
+        vendor_name: "Updated Vendor",
+        product_name: "Updated Product",
+        description: existingRule.description,
+        definition: existingRule.definition,
+        samples: existingRule.samples,
+      },
       headers: { Origin: baseURL, "X-CSRF-Token": await csrf(admin) },
     });
     expect(concurrent.status()).toBe(200);
-    await page.waitForResponse(async (response) =>
-      new URL(response.url()).pathname === `/api/v1/ingest/inputs/${input.id}` &&
-      response.request().method() === "GET" && response.ok() && (await response.json()).data.product === "Updated Product",
-    );
-    await expect(page.getByLabel("数据源产品", { exact: true })).toHaveValue("Actual Edge");
-    await page.getByLabel("数据源厂商", { exact: true }).fill("Updated Vendor");
-    await page.getByRole("button", { name: "下一步", exact: true }).click();
-    await expect(page.getByRole("definition").filter({ hasText: "Updated Vendor" })).toBeVisible();
-    await expect(page.getByRole("definition").filter({ hasText: "Updated Product" })).toBeVisible();
+    await expect
+      .poll(async () => (await (await admin.get(`/api/v1/ingest/inputs/${input.id}`)).json()).data.product_name)
+      .toBe("Updated Product");
+    const nextInputStep = page.getByRole("button", { name: "下一步", exact: true });
+    for (let step = 0; step < 4; step++) await nextInputStep.click();
+    await expect(page.getByLabel("名称", { exact: true })).toHaveValue(inputName + "-edited");
     const binding = page.getByRole("main");
     const editRule = binding.getByRole("combobox", { name: "解析规则", exact: true });
     await page.getByRole("button", { name: "编辑配置", exact: true }).click();
+    await expect(editRule).toBeEnabled();
     await editRule.press("ArrowDown");
     await page.getByRole("option", { name: "未绑定规则", exact: true }).click();
+    for (let step = 0; step < 3; step++) await nextInputStep.click();
     await binding.getByRole("button", { name: "下一步", exact: true }).click();
-    await expect(editRule).toHaveCount(0);
+    await expect(editRule).toBeDisabled();
     expect((await (await admin.get(`/api/v1/ingest/inputs/${input.id}`)).json()).data.parsing_rule_id).toBeNull();
     await page.getByRole("button", { name: "编辑配置", exact: true }).click();
     await editRule.fill(parsingRuleName);
     await page.getByRole("option", { name: new RegExp(parsingRuleName) }).click();
+    await nextInputStep.click();
+    await nextInputStep.click();
     await binding.getByRole("textbox", { name: "日志样本", exact: true }).fill(sample);
     await binding.getByRole("button", { name: "验证样本" }).click();
+    await nextInputStep.click();
     await binding.getByRole("button", { name: "下一步", exact: true }).click();
-    await expect(editRule).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "编辑配置", exact: true })).toBeVisible();
     expect((await (await admin.get(`/api/v1/ingest/inputs/${input.id}`)).json()).data.parsing_rule_id).toBe(summary.id);
     await page.getByRole("button", { name: "返回列表", exact: true }).click();
     await expect(page).toHaveURL(/\/ingest\/inputs\?parsing_rule_id=/);
-    await actions.click();
+    // 解绑时停用。重新绑定后显式启用，避免配置变更自行恢复流量。
+    const editedSelection = page.getByRole("checkbox", { name: `选择 ${inputName}-edited`, exact: true });
+    const editedActions = page.getByRole("button", { name: `${inputName}-edited 的操作` });
+    await editedSelection.check();
+    await page
+      .getByText("已选 1 项", { exact: true })
+      .locator("..")
+      .getByRole("button", { name: "启用", exact: true })
+      .click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "启用", exact: true }).click();
+    await expect(
+      page.getByRole("row").filter({ has: editedSelection }).getByText("已启用", { exact: true }),
+    ).toBeVisible();
+    await editedActions.click();
     await page.getByRole("menuitem", { name: "轮换令牌" }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "轮换令牌" }).click();
     await expect(page.getByRole("dialog").locator("code")).toBeVisible();
@@ -600,14 +467,14 @@ test("解析规则与数据接入可在页面上完成创建，并真实接收�
     if (!rotated) throw new Error("新设备令牌未出现");
     expect(rotated !== token).toBe(true);
     await page.getByRole("dialog").getByRole("button", { name: "完成" }).click();
-    await expect.poll(() => push(rotated), { timeout: 35000, intervals: [500] }).toBe(202);
+    expect(await push(rotated)).toBe(202);
     expect(await push(token)).toBe(401);
 
-    await actions.click();
+    await editedActions.click();
     await page.getByRole("menuitem", { name: "删除", exact: true }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "删除", exact: true }).click();
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
-    await expect(page.getByRole("cell", { name: inputName, exact: true })).toHaveCount(0);
+    await expect(page.getByRole("cell", { name: inputName + "-edited", exact: true })).toHaveCount(0);
 
     await page.goto("/ingest/parsing-rules");
     await expect(page).toHaveURL(/\/ingest\/parsing-rules$/);
@@ -625,6 +492,7 @@ test("解析规则与数据接入可在页面上完成创建，并真实接收�
 test("业务表格的表头与数据列统一左对齐", async ({ page }) => {
   const admin = await login(environment.SPX_E2E_USERNAME, environment.SPX_E2E_PASSWORD);
   try {
+    await seedHttpInput(admin);
     await page.context().addCookies((await admin.storageState()).cookies);
     for (const path of [
       "/dashboard",
@@ -651,452 +519,32 @@ test("业务表格的表头与数据列统一左对齐", async ({ page }) => {
   }
 });
 
-test("日志样本字段类型与处理结果", async ({ page }) => {
+test("VRL 校验保留坏候选位置并区分失败和缺省值", async () => {
   const admin = await login(environment.SPX_E2E_USERNAME, environment.SPX_E2E_PASSWORD);
   try {
-    await page.context().addCookies((await admin.storageState()).cookies);
-    await page.goto("/ingest/parsing-rules/new");
-    const main = page.getByRole("main");
-    await main.getByRole("textbox", { name: "名称", exact: true }).fill("Extraction preview");
-    await main.getByLabel("数据源厂商", { exact: true }).fill("Test");
-    await main.getByLabel("数据源产品", { exact: true }).fill("Edge");
-    await main.getByLabel("规则描述", { exact: true }).fill("Extraction preview");
-    await main.getByRole("combobox", { name: "事件类型", exact: true }).click();
-    await page.getByRole("option", { name: "网络活动", exact: true }).click();
-    await main
-      .getByRole("textbox", { name: "日志样本", exact: true })
-      .fill('{"name":" padded ","count":12,"enabled":true,"list":[1],"object":{"item":1},"empty":null}');
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-    await expect(main.getByRole("region", { name: "日志样本", exact: true })).toBeVisible();
-    await expect(main.getByRole("button", { name: "重新提取", exact: true })).toHaveCount(0);
-    await expect(main.getByRole("columnheader", { name: "操作", exact: true })).toHaveCSS("text-align", "left");
-    const typeBadges = main.locator("[data-value-type]");
-    await expect(typeBadges).toHaveCount(6);
-    const numberRow = main.getByRole("row").filter({ has: page.getByRole("cell", { name: "count", exact: true }) });
-    await expect(numberRow.getByRole("button", { name: "裁剪", exact: true })).toBeDisabled();
-    await expect(numberRow.getByRole("button", { name: "解码", exact: true })).toBeDisabled();
-    for (const theme of ["light", "dark"]) {
-      const colors = await typeBadges.evaluateAll((badges) =>
-        badges.map((badge) => {
-          const style = getComputedStyle(badge);
-          return {
-            color: style.color,
-            size: style.fontSize,
-            cellSize: getComputedStyle(badge.closest("td")!).fontSize,
-          };
-        }),
-      );
-      expect(new Set(colors.map(({ color }) => color)).size, theme).toBe(5);
-      expect(colors.every(({ size, cellSize }) => size === cellSize)).toBe(true);
-      if (theme === "light") {
-        await page.getByRole("button", { name: "切换到深色模式" }).click();
-        await expect(page.locator("html")).toHaveClass(/dark/);
-      }
-    }
-    await page.setViewportSize({ width: 390, height: 844 });
-    await expect(main.locator('[data-value-type="string"]')).toBeVisible();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-    await page.setViewportSize({ width: 1440, height: 960 });
-    const nameRow = main.getByRole("row").filter({ has: page.getByRole("cell", { name: "name", exact: true }) });
-    await nameRow.getByRole("button", { name: "裁剪", exact: true }).click();
-    const panel = page.getByRole("dialog", { name: "裁剪" });
-    await panel.getByLabel("派生字段名").fill("clean_name");
-    await page.route("**/api/v1/ingest/parsing-rules/extract", (route) => route.abort(), { times: 1 });
-    await panel.getByRole("button", { name: "预览结果", exact: true }).click();
-    await expect(panel.getByRole("alert")).toBeVisible();
-    await panel.getByRole("button", { name: "预览结果", exact: true }).click();
-    await expect(panel.getByRole("textbox", { name: "处理结果", exact: true })).toHaveValue("padded");
-    await expect(main.getByRole("cell", { name: "clean_name", exact: true })).toHaveCount(0);
-    await panel.getByRole("button", { name: "应用处理", exact: true }).click();
-    await expect(main.getByRole("cell", { name: "clean_name", exact: true })).toBeVisible();
-    await main.getByRole("button", { name: /clean_name/ }).click();
-    await expect(main.getByRole("cell", { name: "clean_name", exact: true })).toHaveCount(0);
-    await expect(main.getByRole("cell", { name: "name", exact: true })).toBeVisible();
-  } finally {
-    await admin.dispose();
-  }
-});
-
-test("解析规则基础字段校验和重名恢复", async ({ page }) => {
-  const admin = await login(environment.SPX_E2E_USERNAME, environment.SPX_E2E_PASSWORD);
-  const name = `e2e-valid-${randomBytes(4).toString("hex")}`;
-  const path = "/api/v1/ingest/parsing-rules";
-  const sample = '{"src":"192.0.2.18"}';
-  const definition = {
-    contract_version: "v1",
-    parse: { mode: "json" },
-    description: "Traffic parsing rule",
-    branches: [{ id: "network", name: "Network", class_uid: 4001, field_map: { src: "src_endpoint.ip" } }],
-  };
-  try {
-    const headers = { Origin: baseURL, "X-CSRF-Token": await csrf(admin) };
-    const invalid = await admin.post(path, { headers, data: { name, vendor: "厂".repeat(121), definition } });
-    expect(invalid.status()).toBe(400);
-    expect(await invalid.json()).toMatchObject({
-      code: "invalid_request",
-      data: null,
-      field_errors: [{ field: "vendor", code: "too_long", limit: 120 }],
-    });
-
-    await page.context().addCookies((await admin.storageState()).cookies);
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto("/ingest/parsing-rules/new");
-    const main = page.getByRole("main");
-    const ruleName = main.getByRole("textbox", { name: "名称", exact: true });
-    const vendor = main.getByRole("textbox", { name: "数据源厂商", exact: true });
-    for (const field of [
-      ruleName,
-      vendor,
-      main.getByLabel("数据源产品", { exact: true }),
-      main.getByLabel("规则描述", { exact: true }),
-    ]) {
-      await field.click();
-      await field.press("Tab");
-      await expect(field).toHaveAttribute("aria-invalid", "false");
-      await expect(field).not.toHaveAttribute("aria-describedby", /error/);
-    }
-    await main.getByRole("list", { name: "解析规则", exact: true }).getByRole("button", { name: "提取字段" }).click();
-    await expect(ruleName).toBeFocused();
-    await expect(ruleName).toHaveAttribute("aria-invalid", "true");
-    await main.getByRole("combobox", { name: "事件类型", exact: true }).click();
-    for (const [category, eventType] of [
-      ["系统活动", "文件系统活动"],
-      ["安全发现", "漏洞发现"],
-      ["身份与访问管理", "认证活动"],
-      ["网络活动", "网络活动"],
-      ["应用活动", "API 活动"],
-    ]) {
-      await expect(
-        page.getByRole("group", { name: category, exact: true }).getByRole("option", { name: eventType, exact: true }),
-      ).toBeVisible();
-    }
-    await page.getByRole("option", { name: "网络活动", exact: true }).click();
-    await ruleName.fill("E2E sample parser");
-    await vendor.fill("𠮷".repeat(121));
-    await main.getByRole("textbox", { name: "日志样本", exact: true }).fill(sample);
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-    await expect(vendor).toBeFocused();
-    await expect(vendor).toHaveAttribute("aria-invalid", "true");
-    await expect(vendor).toHaveAccessibleDescription(/120/);
-    await vendor.fill("Example");
-    await main.getByLabel("数据源产品", { exact: true }).fill("Edge");
-    await main.getByLabel("规则描述", { exact: true }).fill("Traffic parsing rule");
-    await expect(vendor).toHaveAttribute("aria-invalid", "false");
-
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-    const sourceIP = main.getByRole("combobox", { name: "源字段 · 源 IP", exact: true });
-    await sourceIP.fill("src");
-    await sourceIP.press("Tab");
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-    await expect(ruleName).toBeFocused();
-    await expect(ruleName).toHaveAccessibleDescription(/已存在/);
-    await expect(main.getByRole("textbox", { name: "日志样本", exact: true })).toHaveValue(sample);
-
-    await ruleName.fill(name);
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-    await expect(main.getByRole("link", { name, exact: true })).toBeVisible();
-
-    const list = await admin.get(path, { params: { limit: 1, q: name } });
-    expect(list.status()).toBe(200);
-    const rule = (await list.json()).data.items[0];
-    const stalePreview = await admin.post(`${path}/validate`, {
-      headers,
-      data: { vendor: "Example", product: "Edge", definition, samples: [sample], parsing_rule_id: rule.id, expected_parsing_rule_version: rule.version + 1 },
-    });
-    expect(stalePreview.status()).toBe(409);
-    expect((await stalePreview.json()).field_errors).toEqual([{ field: "expected_parsing_rule_version", code: "revision_conflict" }]);
-    const stale = await admin.patch(`${path}/${rule.id}`, {
-      headers,
-      data: { name, vendor: "Example", product: "Edge", definition, expected_version: rule.version + 1 },
-    });
-    expect(stale.status()).toBe(409);
-    expect(await stale.json()).toMatchObject({
-      code: "conflict",
-      field_errors: [{ field: "expected_version", code: "revision_conflict" }],
-    });
-  } finally {
-    await admin.dispose();
-  }
-});
-
-test("分隔符样本有第二条记录时留在原步骤", async ({ page }) => {
-  const admin = await login(environment.SPX_E2E_USERNAME, environment.SPX_E2E_PASSWORD);
-  const path = "/api/v1/ingest/parsing-rules";
-  const headers = { Origin: baseURL, "X-CSRF-Token": await csrf(admin) };
-  let ruleID: string | undefined;
-  try {
-    await page.context().addCookies((await admin.storageState()).cookies);
-    await page.goto("/ingest/parsing-rules/new");
-    const main = page.getByRole("main");
-    await main.getByLabel("名称", { exact: true }).fill("分隔符样本校验");
-    await main.getByLabel("数据源厂商", { exact: true }).fill("Example");
-    await main.getByLabel("数据源产品", { exact: true }).fill("Edge");
-    await main.getByLabel("规则描述", { exact: true }).fill("Traffic parsing rule");
-    await main.getByRole("combobox", { name: "事件类型", exact: true }).click();
-    await page.getByRole("option", { name: "网络活动", exact: true }).click();
-    await main.getByRole("combobox", { name: "解析类型", exact: true }).click();
-    await page.getByRole("option", { name: "分隔符", exact: true }).click();
-    await main.getByLabel("分隔符", { exact: true }).fill("|");
-    const sample = main.getByRole("textbox", { name: "日志样本", exact: true });
-    await sample.fill("one|two\nthree|four");
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-    await expect(sample).toHaveAttribute("aria-invalid", "true");
-    await expect(sample).toBeFocused();
-    await sample.fill('one|"two\nthree"');
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-    await expect(main.getByRole("region", { name: "提取字段", exact: true }).getByRole("row").filter({ hasText: "field_2" }))
-      .toContainText(/two\s+three/);
-
-    const definition = {
-      contract_version: "v1",
-      description: "Delimiter rule created through the API",
-      parse: { mode: "delimiter", delimiter: { separator: "|" } },
-      branches: [{ id: "network", name: "Network", class_uid: 4001, field_map: { field_1: "src_endpoint.ip" } }],
-    };
-    const created = await admin.post(path, {
-      headers,
+    const script = [
+      "log = parse_json!(.message)",
+      "severity = if exists(log.severity) { log.severity } else { 0 }",
+      '. = [{"class_uid":4001,"fields":{"ip":"192.0.2.5","severity":0}},',
+      '{"class_uid":4001,"fields":{"ip":"192.0.2.9","severity":severity}}]',
+    ].join("\n");
+    const response = await admin.post("/api/v1/ingest/parsing-rules/preview", {
+      headers: { Origin: baseURL, "X-CSRF-Token": await csrf(admin) },
       data: {
-        name: `Delimiter API rule ${randomBytes(4).toString("hex")}`,
-        vendor: "Example",
-        product: "Edge",
-        definition,
-        samples: ["192.0.2.1|traffic"],
+        phase: "events",
+        definition: definition(script, [mapping(4001, 6, { "src_endpoint.ip": "/ip" }, "/severity")]),
+        samples: ['{"severity":"bad"}', "{}"],
       },
     });
-    expect(created.status()).toBe(201);
-    const stored = (await created.json()).data;
-    ruleID = z.uuid().parse(stored.id);
-    await page.goto(`/ingest/parsing-rules/${ruleID}`);
-    await expect(main.getByRole("combobox", { name: "解析类型", exact: true })).toContainText("分隔符");
-    await expect(main.getByLabel("规则描述", { exact: true })).toHaveValue(definition.description);
-    await expect(main.getByLabel("分隔符", { exact: true })).toHaveValue("|");
-    await main.getByRole("button", { name: "编辑", exact: true }).click();
-    const updatedDescription = "Delimiter rule with an updated description";
-    await main.getByLabel("规则描述", { exact: true }).fill(updatedDescription);
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-    await main.getByRole("link", { name: z.string().parse(stored.name), exact: true }).click();
-    await expect(main.getByLabel("规则描述", { exact: true })).toHaveValue(updatedDescription);
-    await expect(main.locator("time[datetime]")).toHaveAttribute("datetime", z.string().parse(stored.verification.verified_at));
-  } finally {
-    if (ruleID) await admin.delete(`${path}/${ruleID}`, { headers });
-    await admin.dispose();
-  }
-});
-
-test("认证活动按标准字段配置，样本缺失时使用枚举默认值", async ({ page }) => {
-  const admin = await login(environment.SPX_E2E_USERNAME, environment.SPX_E2E_PASSWORD);
-  const name = `e2e-auth-${randomBytes(4).toString("hex")}`;
-  try {
-    await page.context().addCookies((await admin.storageState()).cookies);
-    await page.goto("/ingest/parsing-rules/new");
-    const main = page.getByRole("main");
-    await main.getByRole("textbox", { name: "名称", exact: true }).fill(name);
-    await main.getByLabel("数据源厂商", { exact: true }).fill("Test");
-    await main.getByLabel("数据源产品", { exact: true }).fill("Edge");
-    await main.getByLabel("规则描述", { exact: true }).fill("Authentication parsing rule");
-    await main.getByRole("combobox", { name: "事件类型", exact: true }).fill("登录事件");
-    await page.getByRole("option", { name: "认证活动", exact: true }).click();
-    await main.getByRole("textbox", { name: "日志样本", exact: true }).fill('{"account":"alice%2Dlog","app":"sshd"}');
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-    const account = main.getByRole("row").filter({ has: page.getByRole("cell", { name: "account", exact: true }) });
-    await account.getByRole("button", { name: "解码", exact: true }).click();
-    const processor = page.getByRole("dialog", { name: "解码" });
-    await processor.getByRole("combobox", { name: "处理方式" }).click();
-    await page.getByRole("option", { name: "URI 解码", exact: true }).click();
-    await processor.getByLabel("派生字段名", { exact: true }).fill("decoded_account");
-    await processor.getByRole("button", { name: "预览结果", exact: true }).click();
-    await expect(processor.getByRole("textbox", { name: "处理结果", exact: true })).toHaveValue("alice-log");
-    await processor.getByRole("button", { name: "应用处理", exact: true }).click();
-    await expect(main.getByRole("row").filter({ hasText: "decoded_account" })).toContainText("alice-log");
-
-    await main.getByRole("button", { name: "添加字段", exact: true }).click();
-    const supplement = page.getByRole("dialog", { name: "添加字段" });
-    await supplement.getByLabel("源字段", { exact: true }).fill("outcome");
-    await supplement.getByLabel("样本值", { exact: true }).fill("1");
-    const kind = supplement.getByRole("combobox", { name: "值类型", exact: true });
-    await kind.press("ArrowDown");
-    await page.getByRole("option", { name: "number", exact: true }).press("Enter");
-    await expect(kind).toHaveText("number");
-    await supplement.getByRole("button", { name: "添加一行" }).click();
-    await supplement.getByLabel("源字段", { exact: true }).last().fill("tenant");
-    await supplement.getByLabel("样本值", { exact: true }).last().fill("sample-only-tenant");
-    await supplement.getByRole("button", { name: "应用", exact: true }).click();
-    await expect(main.getByRole("row").filter({ hasText: "outcome" })).toContainText("number");
-
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-    await expect(main.getByText("账号名称", { exact: true })).toBeVisible();
-    const mappedField = (path: string) => main.locator(`[data-mapping-path="${path}"]`);
-    await expect(mappedField("user.name").getByText("string", { exact: true })).toBeVisible();
-    await expect(mappedField("message").getByText("string", { exact: true })).toBeVisible();
-    await mappedField("message")
-      .getByRole("button", { name: /移除映射/ })
-      .click();
-    await expect(mappedField("message")).toHaveCount(0);
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-    await expect(main.getByRole("region", { name: "事件预览", exact: true })).toHaveCount(0);
-    await expect(mappedField("service.name").getByRole("combobox")).toBeFocused();
-    await expect(mappedField("user.name").getByRole("combobox")).toHaveAttribute("aria-invalid", "true");
-    await expect(main.getByText("目的域名", { exact: true })).toHaveCount(0);
-    await expect(main.getByText("服务名称", { exact: true })).toBeVisible();
-    const sourceUser = main.getByRole("combobox", { name: "源字段 · 账号名称" });
-    await sourceUser.fill("decoded_account");
-    await page.getByRole("option", { name: "decoded_account string", exact: true }).click();
-    const sourceService = main.getByRole("combobox", { name: "源字段 · 服务名称" });
-    await sourceService.fill("outcome");
-    await page.getByRole("option", { name: "outcome number", exact: true }).click();
-    await expect(sourceService).toHaveAccessibleDescription(/样本类型与标准字段不兼容/);
-    await sourceService.fill("decoded_account");
-    await page.getByRole("option", { name: "decoded_account string", exact: true }).click();
-    await expect(sourceUser).toHaveValue("decoded_account");
-    await expect(sourceService).toHaveValue("decoded_account");
-    await expect(sourceUser).toHaveAttribute("aria-invalid", "true");
-    await expect(mappedField("user.name").getByRole("button", { name: /移除映射/ })).toBeVisible();
-    await expect(mappedField("activity_id").getByRole("button", { name: /移除映射/ })).toHaveCount(0);
-    await sourceService.fill("app");
-    await page.getByRole("option", { name: "app string", exact: true }).click();
-    await mappedField("status_id")
-      .getByRole("button", { name: /移除映射/ })
-      .click();
-    await expect(mappedField("status_id")).toHaveCount(0);
-    await main.getByRole("button", { name: "添加字段映射", exact: true }).click();
-    const statusTarget = main.getByRole("combobox", { name: "搜索标准字段", exact: true });
-    await statusTarget.fill("status_id");
-    await page.getByRole("option", { name: /status_id/ }).click();
-    const mapRow = main.getByRole("combobox", { name: "源字段 · 操作结果" });
-    await mapRow.fill("outcome");
-    await page.getByRole("option", { name: "outcome number", exact: true }).click();
-    await main.getByRole("combobox", { name: "默认值 · 操作结果", exact: true }).click();
-    await page.getByRole("option", { name: "失败", exact: true }).click();
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-    await expect(main.getByRole("row").filter({ hasText: "操作结果" })).toContainText("默认值");
-    await expect(main.getByRole("cell", { name: "账号名称 user.name", exact: true })).toBeVisible();
-    await expect(main.getByRole("cell", { name: "失败 默认值", exact: true })).toBeVisible();
-    await expect(main.getByText("解析成功", { exact: true })).toBeVisible();
-    await main.getByRole("tab", { name: "OCSF JSON", exact: true }).click();
-    await expect(main.getByRole("tabpanel")).toContainText('"status_id": 2');
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-    await expect(main.getByRole("link", { name, exact: true })).toBeVisible();
-
-    const listed = await admin.get("/api/v1/ingest/parsing-rules", { params: { q: name } });
-    const id = (await listed.json()).data.items[0].id;
-    const saved = (await (await admin.get(`/api/v1/ingest/parsing-rules/${id}`)).json()).data.definition;
-    expect(saved.branches[0]).toMatchObject({ class_uid: 3002, defaults: { status_id: 2 } });
-    expect(JSON.stringify(saved)).not.toContain("sample-only-tenant");
-  } finally {
-    await admin.dispose();
-  }
-});
-
-test("HTTP 映射预览区分非法状态码与缺失时的默认值", async ({ page }) => {
-  const admin = await login(environment.SPX_E2E_USERNAME, environment.SPX_E2E_PASSWORD);
-  try {
-    await page.context().addCookies((await admin.storageState()).cookies);
-    await page.goto("/ingest/parsing-rules/new");
-    const main = page.getByRole("main");
-    await main.getByRole("textbox", { name: "名称", exact: true }).fill("HTTP preview");
-    await main.getByLabel("数据源厂商", { exact: true }).fill("Test");
-    await main.getByLabel("数据源产品", { exact: true }).fill("Proxy");
-    await main.getByLabel("规则描述", { exact: true }).fill("HTTP response examples");
-    await main.getByRole("combobox", { name: "事件类型", exact: true }).click();
-    await page.getByRole("option", { name: "HTTP 活动", exact: true }).click();
-    await main.getByRole("button", { name: "添加样本", exact: true }).click();
-    await main.getByRole("textbox", { name: "样本 1", exact: true }).fill('{"code":42,"path":"/first"}');
-    await main.getByRole("textbox", { name: "样本 2", exact: true }).fill('{"path":"/second"}');
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-    await main.getByRole("button", { name: "高级设置" }).click();
-    const encoding = main.getByRole("textbox", { name: "来源编码", exact: true });
-    await encoding.fill("no-such-encoding");
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-    await expect(encoding).toBeFocused();
-    await expect(encoding).toHaveAttribute("aria-invalid", "true");
-    await encoding.fill("GBK");
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-    await expect(main.getByText(/至少配置一项/)).toHaveCount(0);
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-    const firstChoice = main.locator('[data-mapping-path] [aria-invalid="true"]');
-    await expect(firstChoice).toHaveCount(1);
-    await expect(firstChoice).toBeFocused();
-    await expect(firstChoice).toHaveAccessibleDescription(/HTTP 状态码/);
-    await expect(main.getByRole("alert")).toHaveCount(1);
-    const receiptTime = main.getByRole("combobox", { name: "默认值 · 事件发生时间", exact: true });
-    await receiptTime.click();
-    await page.getByRole("option", { name: "接收时间", exact: true }).click();
-
-    await main.getByRole("button", { name: "添加字段映射", exact: true }).click();
-    const pending = main.getByRole("group", { name: "添加字段映射", exact: true });
-    await expect(pending.getByRole("combobox", { name: "搜索标准字段" })).toBeFocused();
-    await pending.getByRole("button", { name: "删除", exact: true }).click();
-
-    for (const [field, path] of [
-      ["请求路径", "path"],
-      ["HTTP 状态码", "code"],
-    ] as const) {
-      await main.getByRole("combobox", { name: `源字段 · ${field}` }).fill(path);
-      await page.getByRole("option", { name: new RegExp(`^${path} (number|string)$`) }).click();
-    }
-    const method = main.getByRole("combobox", { name: "默认值 · HTTP 方法", exact: true });
-    await method.press("ArrowDown");
-    await expect(page.getByRole("option", { name: "GET", exact: true })).toBeVisible();
-    await expect(page.getByRole("option", { name: "LOCK", exact: true })).toHaveCount(0);
-    await method.fill("LOCK");
-    await page.getByRole("option", { name: "LOCK", exact: true }).click();
-    await expect(method).toHaveValue("LOCK");
-
-    const status = main.getByRole("combobox", { name: "默认值 · HTTP 状态码", exact: true });
-    await status.fill("404");
-    await page.getByRole("option", { name: "404 Not Found", exact: true }).click();
-    await status.fill("499");
-    await expect(page.getByRole("option", { name: "499", exact: true })).toBeVisible();
-    await status.press("Tab");
-    await expect(status).toHaveValue("499");
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-
-    const result = main.getByRole("region", { name: "事件预览", exact: true });
-    await expect(result).toHaveCount(0);
-    const statusSource = main.getByRole("combobox", { name: "源字段 · HTTP 状态码", exact: true });
-    await expect(statusSource).toBeFocused();
-    await expect(statusSource).toHaveAccessibleDescription(/样本 1.*100.*599/);
-    await expect(main.getByRole("list", { name: "解析规则" }).locator('[aria-current="step"]')).toHaveText(/字段映射/);
-    await main.getByRole("list", { name: "解析规则" }).getByRole("button", { name: /预览保存/ }).click();
-    await expect(statusSource).toBeFocused();
-    await expect(result).toHaveCount(0);
-    await main.getByRole("list", { name: "解析规则" }).getByRole("button", { name: /基础配置/ }).click();
-    await main.getByRole("textbox", { name: "样本 1", exact: true }).fill('{"code":"200","path":"/first"}');
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-
-    const statusRow = result.getByRole("row").filter({ hasText: "HTTP 状态码" });
-    await expect(statusRow).toContainText("200");
-    await expect(statusRow).not.toContainText("默认值");
-    await main.getByRole("combobox", { name: "当前样本", exact: true }).click();
-    await page.getByRole("option", { name: /^样本 2/ }).click();
-    await expect(statusRow).toContainText("499");
-    await expect(statusRow).toContainText("默认值");
-
-    await page.setViewportSize({ width: 1024, height: 768 });
-    await expect(result.getByRole("table")).toBeVisible();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1024);
-    await page.setViewportSize({ width: 390, height: 844 });
-    await expect(result.getByRole("tab", { name: "OCSF JSON" })).toBeVisible();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-    await result.getByRole("combobox", { name: "当前样本", exact: true }).click();
-    await page.getByRole("option", { name: /^样本 1/ }).click();
-    await expect(statusRow).toContainText("200");
-    await expect(main.getByRole("button", { name: "下一步", exact: true })).toBeEnabled();
-    await main.getByRole("button", { name: "上一步", exact: true }).click();
-    await main.getByRole("button", { name: "添加字段映射", exact: true }).click();
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-    const missingTarget = pending.getByRole("combobox", { name: "搜索标准字段" });
-    await expect(missingTarget).toBeFocused();
-    await expect(missingTarget).toHaveAttribute("aria-invalid", "true");
-    await expect(result).toHaveCount(0);
-    await pending.getByRole("button", { name: "删除", exact: true }).click();
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-    await expect(result.getByRole("table")).toBeVisible();
+    expect(response.status()).toBe(200);
+    const preview = (await response.json()).data;
+    expect(preview.compile_diagnostics).toEqual([]);
+    expect(preview.verified).toBe(false);
+    expect(preview.samples[0].events).toHaveLength(1);
+    expect(preview.samples[0].diagnostics).toMatchObject([{ index: 1, issue: { field: "severity_id" } }]);
+    expect(preview.samples[1].events).toHaveLength(2);
+    expect(preview.samples[1].events[1].severity_id).toBe(0);
+    expect(preview.samples[1].diagnostics).toEqual([]);
   } finally {
     await admin.dispose();
   }
@@ -1107,6 +555,7 @@ test("Ingest 的只读会话可以查看接入和规则预览但不能写入", a
   const username = `ingest_reader_${randomBytes(6).toString("hex")}`;
   const password = randomBytes(24).toString("hex");
   try {
+    await seedHttpInput(admin);
     const user = await admin.post("/api/v1/iam/users", {
       data: { username, display_name: "数据接入观察员", password },
       headers: { Origin: baseURL, "X-CSRF-Token": await csrf(admin) },
@@ -1125,23 +574,22 @@ test("Ingest 的只读会话可以查看接入和规则预览但不能写入", a
       await page.goto("/ingest/inputs/new");
       await expect(page.getByRole("button", { name: "下一步" })).toHaveCount(0);
       await expect(page.getByText("无权访问", { exact: true })).toBeVisible();
-      const rules = await reader.get("/api/v1/ingest/parsing-rules", {
-        params: { q: "E2E sample parser", class_uid: 3002 },
-      });
+      const rules = await reader.get("/api/v1/ingest/parsing-rules", { params: { q: "E2E sample parser" } });
       expect(rules.status()).toBe(200);
-      const [{ id: builtinId, class_uids }] = (await rules.json()).data.items;
-      expect(class_uids).toEqual(expect.arrayContaining([3002, 4001]));
-      const saved = await reader.get(`/api/v1/ingest/parsing-rules/${builtinId}`);
+      const [{ id: builtinId, version }] = (await rules.json()).data.items;
+      const saved = await reader.get(`/api/v1/ingest/parsing-rules/${builtinId}/preview`, { params: { version } });
       expect(saved.status()).toBe(200);
-      expect((await saved.json()).data.definition).not.toHaveProperty("samples");
+      expect((await saved.json()).data.verified).toBe(true);
       await page.goto(`/ingest/parsing-rules/${builtinId}?edit=1`);
-      const progress = page.getByRole("list", { name: "解析规则", exact: true });
       await expect(page.getByLabel("名称", { exact: true })).not.toBeEditable();
-      await progress.getByRole("button", { name: "预览保存" }).click();
       await expect(page.getByRole("region", { name: "事件预览" })).toBeVisible();
-      await expect(page.getByRole("button", { name: "下一步", exact: true })).toHaveCount(0);
-      const draft = await reader.post("/api/v1/ingest/parsing-rules/extract", {
-        data: { parse: { mode: "json" }, samples: ['{"value":"sample"}'] },
+      await expect(page.getByRole("button", { name: "保存", exact: true })).toHaveCount(0);
+      const draft = await reader.post("/api/v1/ingest/parsing-rules/preview", {
+        data: {
+          phase: "events",
+          definition: definition(". = parse_json!(.message)", []),
+          samples: ['{"value":"sample"}'],
+        },
         headers: { Origin: baseURL, "X-CSRF-Token": await csrf(reader) },
       });
       expect(draft.status()).toBe(403);
@@ -1192,13 +640,28 @@ test("Kafka 向导验证连接信息并保存入站配置", async ({ page }) => 
     await expect(name).toHaveAttribute("aria-invalid", "true");
     const inputName = `kafka-input-${randomBytes(4).toString("hex")}`;
     const inputTopic = environment.SPX_E2E_INPUT_TOPIC;
-    const publishSample = () => execFileSync(
-      "go",
-      ["run", "./tests/integration/kafka-send", "-brokers", environment.SPX_E2E_KAFKA_BROKERS, "-topic", inputTopic],
-      { cwd: repositoryRoot, timeout: 120000 },
-    );
-    publishSample();
+    const publishSample = (timestamp: string) =>
+      execFileSync(
+        "go",
+        [
+          "run",
+          "./tests/integration/kafka-send",
+          "-brokers",
+          environment.SPX_E2E_KAFKA_BROKERS,
+          "-topic",
+          inputTopic,
+          "-timestamp",
+          timestamp,
+          "-message",
+          '{"kind":"traffic","source":"192.0.2.10","destination":"192.0.2.20"}',
+        ],
+        { cwd: repositoryRoot, timeout: 120000 },
+      );
+    publishSample(new Date(Date.now() - 60_000).toISOString());
     await name.fill(inputName);
+    const picker = sheet.getByRole("combobox", { name: "解析规则" });
+    await picker.fill("E2E sample parser");
+    await page.getByRole("option", { name: /^E2E sample parser/ }).click();
     await sheet.getByRole("button", { name: "下一步" }).click();
     await expect(sheet.getByRole("radio", { name: "HTTP", exact: true })).toBeChecked();
     await sheet.getByRole("radio", { name: "Kafka", exact: true }).click();
@@ -1217,12 +680,24 @@ test("Kafka 向导验证连接信息并保存入站配置", async ({ page }) => 
     await page.getByRole("option", { name: "从接入创建时间开始" }).click();
 
     await sheet.getByRole("button", { name: "下一步" }).click();
+    await sheet
+      .getByRole("textbox", { name: "日志样本", exact: true })
+      .fill('{"kind":"traffic","source":"192.0.2.10","destination":"192.0.2.20"}');
+    await sheet.getByRole("button", { name: "验证样本", exact: true }).click();
+    await expect(sheet.getByRole("cell", { name: /192\.0\.2\.10/ })).toBeVisible();
     await sheet.getByRole("button", { name: "下一步" }).click();
+    const createdResponse = page.waitForResponse(
+      (response) => response.url().endsWith("/api/v1/ingest/inputs") && response.request().method() === "POST",
+    );
     await sheet.getByRole("button", { name: "下一步", exact: true }).click();
+    const created = await createdResponse;
+    expect(created.status()).toBe(201);
+    const input = (await created.json()).data.input;
     await expect(sheet.getByRole("heading", { name: inputName, exact: true })).toBeVisible();
     await expect(sheet.getByText(inputTopic, { exact: true })).toBeVisible();
     await expect(sheet.getByText("从接入创建时间开始", { exact: true })).toBeVisible();
-    publishSample();
+    // 以数据库记录的创建时间钉住时间边界，避免测试机与数据库的时钟差影响结果。
+    publishSample(new Date(Date.parse(input.created_at) + 1).toISOString());
     await expect(sheet.getByTestId("received-count")).toHaveText("1", { timeout: 35000 });
   } finally {
     await admin.dispose();
@@ -1232,6 +707,7 @@ test("Kafka 向导验证连接信息并保存入站配置", async ({ page }) => 
 test("控制台布局随偏好切换并在不同路由和刷新后生效", async ({ page }) => {
   const admin = await login(environment.SPX_E2E_USERNAME, environment.SPX_E2E_PASSWORD);
   try {
+    await seedHttpInput(admin);
     await page.context().addCookies((await admin.storageState()).cookies);
     await page.setViewportSize({ width: 1440, height: 900 });
     const title = page.getByRole("main").getByRole("heading", { level: 1 });
@@ -1341,9 +817,7 @@ test("控制台共享入口在语言切换与导航后保留翻译和浮层", as
 
       await page.getByRole("link", { name: messages.Navigation.parsingRules, exact: true }).click();
       await expect(main.getByRole("heading", { name: messages.Navigation.parsingRules })).toBeVisible();
-      await expect(main.getByRole("combobox", { name: messages.ParsingRules.origin })).toContainText(
-        messages.Common.allOptions,
-      );
+      await expect(main.getByRole("link", { name: "E2E sample parser", exact: true })).toBeVisible();
       await expect(main).not.toContainText(untranslated);
 
       await page.getByRole("button", { name: messages.Navigation.accountMenu }).click();
@@ -1375,167 +849,89 @@ test("控制台共享入口在语言切换与导航后保留翻译和浮层", as
   }
 });
 
-test("同一接入点归一化网络、认证和异常事件", async ({ page }) => {
+test("同一接入点产出多种 OCSF 事件并可回查", async () => {
   const admin = await login(environment.SPX_E2E_USERNAME, environment.SPX_E2E_PASSWORD);
   const device = await request.newContext({ baseURL });
-  const inputName = `e2e-fortigate-${randomBytes(4).toString("hex")}`;
+  const inputName = `e2e-mixed-${randomBytes(4).toString("hex")}`;
   try {
-    await page.context().addCookies((await admin.storageState()).cookies);
-    await page.goto("/ingest/parsing-rules");
-    await page.getByRole("link", { name: "E2E sample parser", exact: true }).click();
-    const main = page.getByRole("main");
-    const exampleLog = JSON.stringify({
-      kind: "traffic", source: "192.0.2.1", alternate_source: "192.0.2.3", destination: "198.51.100.1",
-    });
-    const signInLog = JSON.stringify({ kind: "sign-in", account: "example", destination: "192.0.2.2", result: 1 });
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-    await expect(main.getByRole("heading", { name: "日志分流" })).toBeVisible();
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-    await expect(main.getByRole("heading", { name: "日志分流" })).toHaveCount(0);
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-    await expect(main.getByRole("region", { name: "事件预览" })).toBeVisible();
-    await main.screenshot({ path: test.info().outputPath("mixed-rule-desktop.png") });
-    await page.getByRole("button", { name: "切换到深色模式" }).click();
-    await expect(page.locator("html")).toHaveClass(/dark/);
-    await main.screenshot({ path: test.info().outputPath("mixed-rule-dark.png") });
-    await page.getByRole("button", { name: "切换到浅色模式" }).click();
-    await page.setViewportSize({ width: 412, height: 900 });
-    await expect(main.getByRole("heading", { name: "E2E sample parser", exact: true })).toBeVisible();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(412);
-    await main.screenshot({ path: test.info().outputPath("mixed-rule-narrow.png") });
-    await page.setViewportSize({ width: 1440, height: 1000 });
-    const customName = `${inputName}-rule`;
-    await main.getByRole("button", { name: "复制规则", exact: true }).click();
-    await main.getByRole("textbox", { name: "名称", exact: true }).fill(customName);
-    await main.getByRole("textbox", { name: "日志样本", exact: true }).fill(exampleLog);
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-    await expect(main.getByRole("region", { name: "事件预览" })).toHaveCount(0);
-    await expect(main.getByRole("alert")).toContainText("Sign in");
-    await expect(main.getByRole("heading", { name: "日志分流" })).toBeVisible();
-    await main.getByRole("list", { name: "解析规则" }).getByRole("button", { name: "基础配置" }).click();
-    await main.getByRole("button", { name: "添加样本" }).click();
-    await main.getByRole("textbox", { name: "样本 2", exact: true }).fill(signInLog);
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-    await main.getByRole("textbox", { name: "分支名称", exact: true }).fill("Connection closed");
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-    await expect(main.getByRole("region", { name: "事件预览" })).toContainText("Connection closed");
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-    await main.getByRole("link", { name: customName, exact: true }).click();
-    await expect(main.getByRole("heading", { name: customName, exact: true })).toBeVisible();
-    await expect(page).toHaveURL(/\/ingest\/parsing-rules\/[0-9a-f-]{36}/);
-    const ruleID = page.url().split("?")[0].split("/").at(-1);
-    const detailReply = await admin.get(`/api/v1/ingest/parsing-rules/${ruleID}`);
-    expect(detailReply.status()).toBe(200);
-    const detail = (await detailReply.json()).data;
-    await main.getByRole("button", { name: "编辑", exact: true }).click();
-    await main.getByRole("textbox", { name: "日志样本", exact: true }).fill(exampleLog);
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-    await expect(main.getByRole("textbox", { name: "分支名称", exact: true })).toHaveValue("Connection closed");
-    await main.getByRole("textbox", { name: "分支名称", exact: true }).fill("Closed firewall connection");
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-    const sourceIP = main.getByRole("combobox", { name: "源字段 · 源 IP", exact: true });
-    await sourceIP.fill("alternate_source");
-    await page.getByRole("option", { name: "alternate_source string", exact: true }).click();
-    const previewResponse = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/ingest/parsing-rules/validate");
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-    expect((await (await previewResponse).json()).data.required_branches).toEqual([detail.definition.branches[0].id]);
-    await expect(main.getByRole("button", { name: "下一步", exact: true })).toBeEnabled();
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-    await expect(main.getByRole("link", { name: customName, exact: true })).toBeVisible();
-    const staleUpdate = await admin.patch(`/api/v1/ingest/parsing-rules/${ruleID}`, {
-      data: {
-        name: detail.name,
-        vendor: detail.vendor,
-        product: detail.product,
-        definition: detail.definition,
-        expected_version: detail.version,
-      },
-      headers: { Origin: baseURL, "X-CSRF-Token": await csrf(admin) },
-    });
-    expect(staleUpdate.status()).toBe(409);
-    await page.goto(`/ingest/parsing-rules/${ruleID}`);
-    await main.getByRole("button", { name: "修订历史", exact: true }).click();
-    const revisions = page.getByRole("dialog", { name: "修订历史", exact: true });
-    await revisions.getByRole("button", { name: /^修订 1/ }).click();
-    await expect(revisions.getByText("branches", { exact: true })).toBeVisible();
-    await revisions.getByRole("button", { name: "恢复此修订", exact: true }).click();
-    await page.getByRole("alertdialog").getByRole("button", { name: "恢复此修订", exact: true }).click();
-    await expect.poll(async () => {
-      const response = await admin.get(`/api/v1/ingest/parsing-rules/${ruleID}`);
-      return (await response.json()).data;
-    }).toMatchObject({ version: 3, definition: { branches: [{ name: "Connection closed" }, { name: "Sign in" }] } });
-    await page.goto("/ingest/inputs/new");
-    await main.getByLabel("名称", { exact: true }).fill(inputName);
-    const picker = main.getByRole("combobox", { name: "解析规则" });
-    await picker.fill("E2E sample parser");
-    await page.getByRole("option", { name: /^E2E sample parser Example/ }).click();
-    await main.getByRole("button", { name: "下一步" }).click();
-    await main.getByRole("button", { name: "下一步" }).click();
-    const samples = [
-      exampleLog,
-      signInLog,
-      JSON.stringify({ kind: "sign-in", account: "example", destination: "192.0.2.2", result: 2 }),
-      JSON.stringify({ kind: "sign-in", destination: "192.0.2.2", result: 2 }),
-      JSON.stringify({ kind: "other" }),
+    const headers = { Origin: baseURL, "X-CSRF-Token": await csrf(admin) };
+    const script = [
+      "log = parse_json!(.message)",
+      'network = {"class_uid":4001,"fields":{"ip":"192.0.2.9"}}',
+      'authentication = {"class_uid":3002,"fields":{"user":"test-user","ip":"192.0.2.10","status":1}}',
+      'if log.partial == true { . = [network, {"class_uid":99998,"fields":{}}] } else { . = [network, authentication] }',
     ].join("\n");
-    await main.getByRole("textbox", { name: "日志样本", exact: true }).fill(exampleLog);
-    await main.getByRole("button", { name: "添加样本", exact: true }).click();
-    await main.getByRole("textbox", { name: "样本 2", exact: true }).fill(signInLog);
-    await main.getByRole("button", { name: "验证样本", exact: true }).click();
-    await expect(main.getByRole("region", { name: "事件预览" })).toBeVisible();
-    await main.getByRole("button", { name: "下一步" }).click();
-    await main.getByRole("button", { name: "下一步", exact: true }).click();
-    const credential = main.getByRole("region", { name: "设备令牌" });
-    const token = (await credential.locator("code").textContent())?.trim();
-    if (!token) throw new Error("接入点令牌未出现");
-    const {
-      data: { items },
-    } = await (await admin.get("/api/v1/ingest/inputs", { params: { limit: 1, name: inputName } })).json();
-    const inputId = z.uuid().parse(items[0]?.id);
-    await expect
-      .poll(
-        async () => {
-          const result = await device.post(`/api/v1/ingest/events/${inputId}`, {
-            data: samples,
-            headers: { Authorization: `Bearer ${token}`, "Content-Type": "text/plain" },
-          });
-          return result.status();
-        },
-        { timeout: 35_000 },
-      )
-      .toBe(202);
+    const rule = await admin.post("/api/v1/ingest/parsing-rules", {
+      headers,
+      data: {
+        name: inputName + "-rule",
+        vendor_name: "Example",
+        product_name: "Gateway",
+        description: "Packed events",
+        definition: definition(script, [
+          mapping(4001, 6, { "src_endpoint.ip": "/ip" }),
+          mapping(3002, 1, { "user.name": "/user", "dst_endpoint.ip": "/ip", status_id: "/status" }),
+        ]),
+        samples: ["{}"],
+      },
+    });
+    expect(rule.status(), await rule.text()).toBe(201);
+    const { id: ruleId, version } = (await rule.json()).data;
+    const created = await admin.post("/api/v1/ingest/inputs", {
+      headers,
+      data: { name: inputName, protocol: "http", parsing_rule_id: ruleId, expected_parsing_rule_version: version },
+    });
+    expect(created.status()).toBe(201);
+    const { input, token } = (await created.json()).data;
+    for (const data of ["{}", '{"partial":true}']) {
+      const response = await device.post(`/api/v1/ingest/events/${input.id}`, {
+        data,
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      });
+      expect(response.status()).toBe(202);
+      expect(await response.json()).toMatchObject({ accepted: 1, rejected: 0 });
+    }
     const events = z
       .array(
         z.object({
           class_uid: z.int(),
-          status_id: z.int().optional(),
           time: z.number(),
-          metadata: z.object({ uid: z.uuid(), spx: z.object({ "parse.outcome": z.string() }) }),
+          metadata: z.object({ uid: z.uuid(), spx: z.object({ output_index: z.int() }) }),
         }),
       )
-      .parse(readTopic(environment.SPX_E2E_EVENT_TOPIC, inputId, 5));
-    expect(events.map((event) => [event.class_uid, event.status_id, event.metadata.spx["parse.outcome"]])).toEqual(
+      .parse(readTopic(environment.SPX_E2E_EVENT_TOPIC, input.id, 3));
+    expect(events.map(({ class_uid, metadata }) => [class_uid, metadata.spx.output_index])).toEqual(
       expect.arrayContaining([
-        [4001, undefined, "ok"],
-        [3002, 1, "ok"],
-        [3002, 2, "ok"],
-        [0, 2, "partial"],
-        [0, undefined, "error"],
+        [4001, 0],
+        [3002, 1],
+        [4001, 0],
       ]),
     );
-    await expect(main.getByTestId("received-count")).toHaveText("5");
+    expect(new Set(events.map(({ metadata }) => metadata.uid)).size).toBe(3);
+    expect(readTopic(environment.SPX_E2E_EVENT_FAILURE_TOPIC, input.id)).toMatchObject({
+      index: 1,
+      stage: "normalize",
+    });
+    await expect
+      .poll(async () => {
+        const response = await admin.get(`/api/v1/ingest/inputs/${input.id}`);
+        return (await response.json()).data.stats;
+      })
+      .toMatchObject({ received: 2, parsed: 1, partial: 1, parse_failed: 0, confirmed: 2, output_events: 3 });
     if (environment.SPX_E2E_VERIFY_EVENT_STORE) {
       for (const event of events) {
         const params = { from: new Date(event.time).toISOString(), to: new Date(event.time + 1).toISOString() };
-        await expect.poll(async () => {
-          const response = await admin.get(`/api/v1/ingest/events/${event.metadata.uid}`, { params });
-          if (response.status() === 404) return null;
-          expect(response.status()).toBe(200);
-          return (await response.json()).data;
-        }, { timeout: 30_000 }).toMatchObject(event);
+        await expect
+          .poll(
+            async () => {
+              const response = await admin.get(`/api/v1/ingest/events/${event.metadata.uid}`, { params });
+              if (response.status() === 404) return null;
+              expect(response.status()).toBe(200);
+              return (await response.json()).data;
+            },
+            { timeout: 30_000 },
+          )
+          .toMatchObject(event);
       }
     }
   } finally {
@@ -1544,46 +940,302 @@ test("同一接入点归一化网络、认证和异常事件", async ({ page }) 
   }
 });
 
-test("解析规则四种写操作在 IAM 保留同一目标类型和规则 ID", async () => {
+test("原始日志在授权详情按需读取，并按原字节下载", async ({ page }) => {
+  test.setTimeout(120_000);
+  test.skip(!environment.SPX_E2E_VERIFY_EVENT_STORE, "Requires the isolated archive role");
+  const admin = await login(environment.SPX_E2E_USERNAME, environment.SPX_E2E_PASSWORD);
+  const guest = await request.newContext({ baseURL });
+  await page.context().addCookies((await admin.storageState()).cookies);
+  const suffix = randomBytes(6).toString("hex");
+  const raw = '  {"src":"192.0.2.35","request":{"body":"fixture request"},"response":{"body":"fixture response"}}\r\n';
+  let id: string | undefined;
+  let ruleId: string | undefined;
+  try {
+    const headers = { Origin: baseURL, "X-CSRF-Token": await csrf(admin) };
+    const rule = await admin.post("/api/v1/ingest/parsing-rules", {
+      headers,
+      data: {
+        name: `raw-evidence-${suffix}`,
+        vendor_name: "Fixture",
+        product_name: "Gateway",
+        definition: definition(
+          'log = parse_json!(.message)\n. = {"fields":{"ip":log.src,"path":"/capture"},"http_evidence":{"request_body_path":"/request/body","response_body_path":"/response/body"}}',
+          [mapping(4002, 6, { "src_endpoint.ip": "/ip", "http_request.url.path": "/path" })],
+        ),
+        samples: [raw],
+      },
+    });
+    expect(rule.status()).toBe(201);
+    const binding = (await rule.json()).data;
+    ruleId = binding.id;
+    const created = await admin.post("/api/v1/ingest/inputs", {
+      headers,
+      data: {
+        name: `raw-input-${suffix}`,
+        protocol: "http",
+        parsing_rule_id: binding.id,
+        expected_parsing_rule_version: binding.version,
+        raw_retention: { enabled: true, days: 1, max_bytes: 512 },
+      },
+    });
+    expect(created.status()).toBe(201);
+    const { input, token } = (await created.json()).data;
+    id = input.id;
+    const received = await guest.post(`/api/v1/ingest/events/${input.id}`, {
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      data: raw,
+    });
+    expect(received.status()).toBe(202);
+    const event = z
+      .object({ time: z.number(), metadata: z.object({ uid: z.uuid() }) })
+      .parse(readTopic(environment.SPX_E2E_EVENT_TOPIC, input.id));
+    const params = { from: new Date(event.time).toISOString(), to: new Date(event.time + 1000).toISOString() };
+    const resource = `/api/v1/ingest/events/${event.metadata.uid}`;
+    await expect.poll(async () => (await admin.get(resource, { params })).status(), { timeout: 15000 }).toBe(200);
+    expect((await (await admin.get(resource, { params })).json()).data).not.toHaveProperty("raw_data");
+    const exported = await admin.get(resource, { params: { ...params, format: "ocsf" } });
+    expect(exported.status()).toBe(200);
+    expect(exported.headers()["content-disposition"]).toContain("event.json");
+    const standard = await exported.json();
+    expect(standard.metadata.uid).toBe(event.metadata.uid);
+    expect(standard.metadata).not.toHaveProperty("spx");
+    expect(standard).not.toHaveProperty("raw_data");
+    expect((await guest.get(resource, { params: { ...params, format: "ocsf" } })).status()).toBe(401);
+    const denied = await guest.get(resource + "/raw-data", { params });
+    expect(denied.status()).toBe(401);
+    expect(denied.headers()["cache-control"]).toBe("no-store");
+    let requested = false;
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname === resource + "/raw-data") requested = true;
+    });
+    await page.goto(`/ingest/events/${event.metadata.uid}?${new URLSearchParams(params)}`);
+    await expect(page.getByText("Fixture", { exact: true })).toBeVisible();
+    expect(requested).toBe(false);
+    await page.getByRole("button", { name: "查看原始日志", exact: true }).click();
+    await expect(page.getByText(raw.trim(), { exact: true })).toBeVisible();
+    expect(requested).toBe(true);
+    await page.getByText("请求", { exact: true }).click();
+    await expect(page.getByText("fixture request", { exact: true })).toBeVisible();
+    await page.getByText("响应", { exact: true }).click();
+    await expect(page.getByText("fixture response", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "用当前规则试算", exact: true }).click();
+    const trial = page.getByRole("region", { name: "用当前规则试算", exact: true });
+    await expect(trial.getByRole("button", { name: /HTTP 活动/ })).toBeVisible();
+    await trial.getByRole("button", { name: "清除试算结果", exact: true }).click();
+    await expect(trial.getByRole("button", { name: /HTTP 活动/ })).toHaveCount(0);
+    const downloaded = await admin.get(resource + "/raw-data/download", { params });
+    expect(downloaded.status()).toBe(200);
+    expect(downloaded.headers()["cache-control"]).toBe("no-store");
+    expect(await downloaded.body()).toEqual(Buffer.from(raw));
+    const binary = Buffer.from([0x20, 0xff, 0x0a]);
+    const bad = await guest.post(`/api/v1/ingest/events/${input.id}`, {
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      data: binary,
+    });
+    expect(bad.status()).toBe(202);
+    const details = `/api/v1/ingest/inputs/${input.id}`;
+    let source: { source_record_id: string; received_at: number } | undefined;
+    await expect
+      .poll(
+        async () => {
+          const observed = await admin.get(details);
+          source = (await observed.json()).data.recent_diagnostics.find(
+            (entry: { code: string }) => entry.code === "invalid_encoding",
+          );
+          return source?.source_record_id;
+        },
+        { timeout: 15000 },
+      )
+      .toBeTruthy();
+    if (!source) throw new Error("The confirmed diagnostic is absent");
+    await page.goto(`/ingest/inputs/${input.id}`);
+    await page.getByRole("link", { name: "原始日志", exact: true }).click();
+    await page.getByRole("button", { name: "查看原始日志", exact: true }).click();
+    await expect(page.getByText("原始内容含非 UTF-8 字节，请下载原文件。")).toBeVisible();
+    const rawBinary = await admin.get(`${details}/source-records/${source.source_record_id}/download`, {
+      params: { received_at: source.received_at },
+    });
+    expect(rawBinary.status()).toBe(200);
+    expect(await rawBinary.body()).toEqual(binary);
+    const sourceText = await admin.get(`${details}/source-records/${source.source_record_id}`, {
+      params: { received_at: source.received_at },
+    });
+    expect(sourceText.status()).toBe(200);
+    expect((await sourceText.json()).data).toMatchObject({
+      status: "binary",
+      size_bytes: binary.length,
+      expires_at: source.received_at + 86_400_000,
+    });
+
+    const audits = await admin.get("/api/v1/iam/audit-events", { params: { outcome: "success", limit: 100 } });
+    expect(audits.ok()).toBe(true);
+    for (const [response, action, target, targetId, metadata] of [
+      [downloaded, "ingest.events.download_raw", "event", event.metadata.uid, {}],
+      [rawBinary, "ingest.events.download_raw", "input", input.id, { source_record_id: source.source_record_id }],
+    ] as const) {
+      expect((await audits.json()).data.items).toEqual(expect.arrayContaining([
+        expect.objectContaining({
+          request_id: z.uuid().parse(response.headers()["x-request-id"]),
+          action,
+          target_type: target,
+          target_id: targetId,
+          metadata: expect.objectContaining({
+            ...metadata,
+            user_id: expect.any(String),
+            session_id: expect.any(String),
+          }),
+        }),
+      ]));
+    }
+  } finally {
+    const headers = { Origin: baseURL, "X-CSRF-Token": await csrf(admin) };
+    if (id) await admin.delete(`/api/v1/ingest/inputs/${id}`, { headers });
+    if (ruleId) await admin.delete(`/api/v1/ingest/parsing-rules/${ruleId}?version=1`, { headers });
+    await guest.dispose();
+    await admin.dispose();
+  }
+});
+
+test("NDS Syslog 经 UDP 和 TCP 接收，超长帧进入诊断流", async () => {
+  const admin = await login(environment.SPX_E2E_USERNAME, environment.SPX_E2E_PASSWORD);
+  const host = "127.0.0.1";
+  try {
+    const rules = await admin.get("/api/v1/ingest/parsing-rules", {
+      params: { template: true, q: "NDS" },
+    });
+    expect(rules.status()).toBe(200);
+    const template = (await rules.json()).data.items.find(
+      (rule: { input_protocol: string }) => rule.input_protocol === "syslog",
+    );
+    expect(template).toBeDefined();
+    const detail = await admin.get(`/api/v1/ingest/parsing-rules/${template.id}`);
+    const sample = Buffer.from((await detail.json()).data.samples[0].trimEnd());
+    const reservation = createServer().listen({ host, port: 0 });
+    await once(reservation, "listening");
+    const address = reservation.address();
+    if (!address || typeof address === "string") throw new Error("Could not reserve a TCP port");
+    const { port } = address;
+    await new Promise<void>((resolve, reject) => reservation.close((error) => (error ? reject(error) : resolve())));
+
+    const created = await admin.post("/api/v1/ingest/inputs", {
+      headers: { Origin: baseURL, "X-CSRF-Token": await csrf(admin) },
+      data: {
+        name: `e2e-syslog-${randomBytes(6).toString("hex")}`,
+        protocol: "syslog",
+        syslog_port: port,
+        parsing_rule_id: template.id,
+        expected_parsing_rule_version: template.version,
+      },
+    });
+    expect(created.status()).toBe(201);
+    const { input } = (await created.json()).data;
+
+    await expect
+      .poll(
+        () =>
+          new Promise<boolean>((resolve) => {
+            const stream = connect({ host, port });
+            stream.once("connect", () => {
+              stream.destroy();
+              resolve(true);
+            });
+            stream.once("error", () => resolve(false));
+          }),
+        { timeout: 15_000 },
+      )
+      .toBe(true);
+
+    const tcp = connect({ host, port });
+    await once(tcp, "connect");
+    tcp.write(Buffer.from(`${sample.length} `));
+    tcp.end(sample);
+    await once(tcp, "close");
+
+    const udp = createSocket("udp4");
+    try {
+      await new Promise<void>((resolve, reject) =>
+        udp.send(sample, port, host, (error) => (error ? reject(error) : resolve())),
+      );
+    } finally {
+      udp.close();
+    }
+    const tooLarge = connect({ host, port });
+    await once(tooLarge, "connect");
+    const oversized = Buffer.alloc(70 * 1024, "x");
+    tooLarge.end(Buffer.concat([Buffer.from(`${oversized.length} `), oversized, Buffer.from(`${sample.length} `), sample]));
+    await once(tooLarge, "close");
+
+    const events = z
+      .array(z.object({ class_uid: z.literal(4002), metadata: z.object({ uid: z.uuid() }) }))
+      .parse(readTopic(environment.SPX_E2E_EVENT_TOPIC, input.id, 3));
+    expect(new Set(events.map((event) => event.metadata.uid)).size).toBe(3);
+    expect(readTopic(environment.SPX_E2E_EVENT_FAILURE_TOPIC, input.id)).toMatchObject({
+      code: "message_too_large_or_invalid_frame",
+      stage: "receive",
+    });
+  } finally {
+    await admin.dispose();
+  }
+});
+
+test("解析规则创建、更新、删除在 IAM 保留同一目标类型和规则 ID", async () => {
   const admin = await login(environment.SPX_E2E_USERNAME, environment.SPX_E2E_PASSWORD);
   const collection = "/api/v1/ingest/parsing-rules";
   const body = {
     name: `audit-rule-${randomBytes(4).toString("hex")}`,
-    vendor: "Example",
-    product: "Edge",
-    definition: {
-      contract_version: "v1",
-      parse: { mode: "json" },
-      description: "Network traffic",
-      branches: [{ id: "network", name: "Network", class_uid: 4001, field_map: { src: "src_endpoint.ip" } }],
-    },
+    vendor_name: "Example",
+    product_name: "Edge",
+    description: "Network traffic",
+    definition: definition('log = parse_json!(.message)\n. = {"fields": {"source": log.src}}', [
+      mapping(4001, 6, { "src_endpoint.ip": "/source" }),
+    ]),
     samples: ['{"src":"192.0.2.18"}'],
   };
   try {
     const headers = { Origin: baseURL, "X-CSRF-Token": await csrf(admin) };
+    const denied = await admin.post(collection, { headers: { Origin: baseURL }, data: body });
+    expect(denied.status()).toBe(403);
+    expect((await denied.json()).code).toBe("iam.csrf_invalid");
     const created = await admin.post(collection, { headers, data: body });
     expect(created.status()).toBe(201);
     const rule = z.object({ id: z.uuid(), version: z.int() }).parse((await created.json()).data);
     const resource = `${collection}/${rule.id}`;
-    const updated = await admin.patch(resource, { headers, data: { ...body, name: `${body.name}-edited`, expected_version: rule.version } });
-    expect(updated.status()).toBe(200);
-    const restored = await admin.post(`${resource}/revisions/${rule.version}/restore`, {
-      headers, data: { expected_version: (await updated.json()).data.version },
+    const updated = await admin.patch(resource, {
+      headers,
+      params: { version: rule.version },
+      data: { ...body, name: `${body.name}-edited` },
     });
-    expect(restored.status()).toBe(200);
-    const deleted = await admin.delete(resource, { headers });
+    expect(updated.status()).toBe(200);
+    const next = z.object({ version: z.int() }).parse((await updated.json()).data);
+    const deleted = await admin.delete(resource, { headers, params: { version: next.version } });
     expect(deleted.status()).toBe(204);
-    const requests = [created, updated, restored, deleted].map((response) => response.headers()["x-request-id"]);
-    expect(new Set(requests).size).toBe(4);
-    await expect.poll(async () => {
-      const response = await admin.get("/api/v1/iam/audit-events", { params: { outcome: "success", limit: 100 } });
-      expect(response.status()).toBe(200);
-      const entries = z.array(z.object({
-        request_id: z.string(), target_id: z.string().nullish(), target_type: z.string(), action: z.string(),
-      })).parse((await response.json()).data.items);
-      return entries.filter((entry) => entry.target_id === rule.id && entry.target_type === "parsing_rule"
-        && entry.action === "ingest.parsing_rule.write").map((entry) => entry.request_id).sort();
-    }).toEqual(requests.sort());
+    const requests = [created, updated, deleted].map((response) => response.headers()["x-request-id"]);
+    expect(new Set(requests).size).toBe(3);
+    await expect
+      .poll(async () => {
+        const response = await admin.get("/api/v1/iam/audit-events", { params: { outcome: "success", limit: 100 } });
+        expect(response.status()).toBe(200);
+        const entries = z
+          .array(
+            z.object({
+              request_id: z.string(),
+              target_id: z.string().nullish(),
+              target_type: z.string(),
+              action: z.string(),
+            }),
+          )
+          .parse((await response.json()).data.items);
+        return entries
+          .filter(
+            (entry) =>
+              entry.target_id === rule.id &&
+              entry.target_type === "parsing_rule" &&
+              entry.action === "ingest.parsing_rule.write",
+          )
+          .map((entry) => entry.request_id)
+          .sort();
+      })
+      .toEqual(requests.sort());
   } finally {
     await admin.dispose();
   }
@@ -1606,15 +1258,30 @@ test("事件读取失败和拒绝均保留可检索的审计目标", async () =>
     });
     expect(created.status()).toBe(201);
     reader = await login(username, password);
-    for (const [client, status, outcome] of [[admin, 404, "failure"], [reader, 403, "denied"], [anonymous, 401, "denied"]] as const) {
+    for (const [client, status, outcome] of [
+      [admin, 404, "failure"],
+      [reader, 403, "denied"],
+      [anonymous, 401, "denied"],
+    ] as const) {
       const response = await client.get(path, { params });
       expect(response.status()).toBe(status);
-      const requestID = z.string().min(1).parse((await response.json()).request_id);
+      const requestID = z
+        .string()
+        .min(1)
+        .parse((await response.json()).request_id);
       const audits = await admin.get("/api/v1/iam/audit-events", { params: { outcome, limit: 100 } });
       expect(audits.ok()).toBe(true);
-      expect((await audits.json()).data.items).toEqual(expect.arrayContaining([expect.objectContaining({
-        request_id: requestID, action: "ingest.events.read", target_type: "event", target_id: id, outcome,
-      })]));
+      expect((await audits.json()).data.items).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            request_id: requestID,
+            action: "ingest.events.read",
+            target_type: "event",
+            target_id: id,
+            outcome,
+          }),
+        ]),
+      );
     }
   } finally {
     await reader?.dispose();

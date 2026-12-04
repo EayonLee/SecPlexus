@@ -55,6 +55,7 @@ func main() {
 			}
 			if *input != "" {
 				var event struct {
+					InputID  string `json:"input_id"`
 					Metadata struct {
 						SPX struct {
 							InputID string `json:"input_id"`
@@ -64,7 +65,7 @@ func main() {
 				if err := json.Unmarshal(record.Value, &event); err != nil {
 					fail("event is not a JSON object")
 				}
-				if event.Metadata.SPX.InputID != *input {
+				if event.Metadata.SPX.InputID != *input && event.InputID != *input {
 					return
 				}
 			}

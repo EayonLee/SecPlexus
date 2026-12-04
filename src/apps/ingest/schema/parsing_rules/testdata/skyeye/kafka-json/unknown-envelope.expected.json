@@ -1,0 +1,15 @@
+{
+  "branch": "",
+  "fields": {
+    "class_uid": 0
+  },
+  "absent": [
+    "src_endpoint",
+    "dst_endpoint"
+  ],
+  "issues": [
+    {
+      "code": "no_matching_branch"
+    }
+  ]
+}

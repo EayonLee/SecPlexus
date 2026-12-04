@@ -55,14 +55,24 @@
     "comment": "metadata.spx.input_id | 数据接入 ID"
   },
   {
-    "name": "vendor",
+    "name": "vendor_name",
     "type": "LowCardinality(Nullable(String))",
-    "comment": "metadata.spx.vendor | 来源厂商"
+    "comment": "metadata.product.vendor_name | 厂商"
   },
   {
-    "name": "product",
+    "name": "product_name",
     "type": "LowCardinality(Nullable(String))",
-    "comment": "metadata.spx.product | 来源产品"
+    "comment": "metadata.product.name | 产品"
+  },
+  {
+    "name": "parsing_rule_name",
+    "type": "LowCardinality(Nullable(String))",
+    "comment": "metadata.transformation_info_list[].name | 解析规则名称"
+  },
+  {
+    "name": "source_record_id",
+    "type": "Nullable(UUID)",
+    "comment": "metadata.spx.source_record_id | 来源记录 ID"
   },
   {
     "name": "src_ip",

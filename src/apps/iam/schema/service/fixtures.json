@@ -1,0 +1,25 @@
+{
+  "allowed": {
+    "code": "ok",
+    "message": "OK",
+    "request_id": "00000000-0000-4000-8000-000000000001",
+    "data": {
+      "allowed": true,
+      "decision_id": "00000000-0000-4000-8000-000000000002",
+      "principal": {
+        "user_id": "00000000-0000-4000-8000-000000000003",
+        "session_id": "00000000-0000-4000-8000-000000000004"
+      }
+    }
+  },
+  "audit": {
+    "event_id": "00000000-0000-4000-8000-000000000005",
+    "occurred_at": "2026-12-02T00:00:00Z",
+    "action": "ingest.parsing_rule.write",
+    "target_type": "parsing_rule",
+    "target_id": "00000000-0000-4000-8000-000000000006",
+    "outcome": "failure",
+    "request_id": "00000000-0000-4000-8000-000000000007",
+    "reason": "version_conflict"
+  }
+}

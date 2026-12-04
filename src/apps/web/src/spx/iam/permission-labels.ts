@@ -14,6 +14,8 @@ const descriptionKeys = {
   [permissions.IAMUsersReset]: "usersReset",
   [permissions.IAMUsersRoles]: "usersRoles",
   [permissions.IngestEventsRead]: "ingestEventsRead",
+  [permissions.IngestEventsReadRaw]: "ingestEventsReadRaw",
+  [permissions.IngestEventsDownloadRaw]: "ingestEventsDownloadRaw",
   [permissions.IngestInputRead]: "inputRead",
   [permissions.IngestInputWrite]: "inputWrite",
   [permissions.IngestParsingRuleRead]: "parsingRuleRead",

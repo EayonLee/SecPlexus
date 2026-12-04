@@ -1,3 +1,4 @@
+import kafkaResources from "../../../ingest/schema/kafka-resources.json" with { type: "json" };
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { testDependencies } from "../../../../../tests/integration/dependencies.mjs";
@@ -9,6 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertStackAvailable } from "../../../../../scripts/runtime.mjs";
 import { terminateProcessTree } from "../../../../../scripts/processes.mjs";
+import { buildIngest } from "../../../../../scripts/build-ingest.mjs";
 
 const root = fileURLToPath(new URL("../../../../../", import.meta.url));
 const executableSuffix = process.platform === "win32" ? ".exe" : "";
@@ -23,7 +25,7 @@ let ownedDatabase;
 let ownedEventDatabase;
 const eventDatabase = `spx_e2e_${randomBytes(12).toString("hex")}`;
 async function clickhouseDDL(sql) {
-  const endpoint = new URL(external.SPX_TEST_CLICKHOUSE_URL);
+  const endpoint = new URL(clickhouseURL);
   const user = decodeURIComponent(endpoint.username || "default");
   const password = decodeURIComponent(endpoint.password);
   const credentials = Buffer.from(user + ":" + password).toString("base64");
@@ -41,20 +43,25 @@ const useDocker = process.argv.includes("--docker");
 const withClickHouse = process.argv.includes("--clickhouse");
 
 let external;
+let kafkaBrokers;
+let clickhouseURL;
 let migratedDatabaseURL;
 const kafkaNamespace = `spx-e2e-${randomBytes(16).toString("hex")}`;
 const inputTopic = `${kafkaNamespace}.input`;
-const eventTopic = `${kafkaNamespace}.ingest.events`;
-const eventFailureTopic = `${kafkaNamespace}.ingest.event-failures`;
-const eventStoreGroup = `${kafkaNamespace}-ingest-events`;
+const eventTopic = `${kafkaNamespace}${kafkaResources.event_topic_suffix}`;
+const sourceRecordTopic = `${kafkaNamespace}${kafkaResources.source_record_topic_suffix}`;
+const sourceStoreGroup = `${kafkaNamespace}${kafkaResources.source_record_group_suffix}`;
+const eventFailureTopic = `${kafkaNamespace}${kafkaResources.failure_topic_suffix}`;
+const eventStoreGroup = `${kafkaNamespace}${kafkaResources.archive_group_suffix}`;
 let eventStoreStarted = false;
 const ownedTopics = [];
 const directory = mkdtempSync(path.join(tmpdir(), "spx-e2e-"));
 const name = `spx-e2e-${randomBytes(5).toString("hex")}`;
 const kafkaAdmin = path.join(directory, `kafka-admin${executableSuffix}`);
-function kafkaOperation(action, name, brokers = external?.SPX_TEST_KAFKA_BROKERS) {
+function kafkaOperation(action, name) {
+  if (!kafkaBrokers) throw new Error("Kafka test endpoint is not configured.");
   const result = spawnSync(kafkaAdmin, [action, name], {
-    env: { ...systemEnv, SPX_TEST_KAFKA_BROKERS: brokers },
+    env: { ...systemEnv, SPX_TEST_KAFKA_BROKERS: kafkaBrokers },
     stdio: "inherit",
   });
   if (result.status !== 0) throw new Error(`Kafka ${action} failed for ${name}`);
@@ -112,7 +119,7 @@ function tailOf(child) {
   const read = outputTails.get(child);
   return read ? read().trim() : "";
 }
-async function ready(url, child) {
+async function ready(url, child, check = (response) => response.ok) {
   const deadline = Date.now() + 60000;
   while (Date.now() < deadline) {
     startup.signal.throwIfAborted();
@@ -124,7 +131,7 @@ async function ready(url, child) {
       );
     }
     try {
-      if ((await fetch(url)).ok) return;
+      if (await check(await fetch(url))) return;
     } catch {
       /* 下一次就绪检查仍受总截止时间约束。 */
     }
@@ -137,9 +144,12 @@ async function ready(url, child) {
 }
 try {
   assertStackAvailable(root, true);
-  if (!useDocker) external = testDependencies({ withClickHouse });
-  if (withClickHouse && !external?.SPX_TEST_CLICKHOUSE_URL)
-    throw new Error("Browser event storage verification requires a dedicated SPX_TEST_CLICKHOUSE_URL in external mode.");
+  if (!useDocker) {
+    external = testDependencies({ withClickHouse: true });
+    kafkaBrokers = external.SPX_TEST_KAFKA_BROKERS;
+    clickhouseURL = external.SPX_TEST_CLICKHOUSE_URL;
+    if (!clickhouseURL) throw new Error("Browser tests require an isolated SPX_TEST_CLICKHOUSE_URL.");
+  }
   if (!existsSync(".env")) {
     try {
       copyFileSync(".env.example", ".env", constants.COPYFILE_EXCL);
@@ -159,7 +169,6 @@ try {
   const redis = `${name}-redis`;
   let databaseURL;
   let redisURL;
-  let kafkaBrokers = external?.SPX_TEST_KAFKA_BROKERS;
   if (useDocker) {
     const dockerDatabase = `spx_e2e_${randomBytes(16).toString("hex")}`;
     command(
@@ -193,12 +202,23 @@ try {
     const broker = await kafkaContainer(kafka);
     command("docker", broker.args);
     containers.push(kafka);
-    const deadline = Date.now() + 60000;
-    while (command("docker", ["inspect", "--format", "{{.State.Health.Status}}", pg]) !== "healthy") {
-      startup.signal.throwIfAborted();
-      if (Date.now() > deadline) throw new Error("Test database readiness timeout");
-      await new Promise((resolve) => setTimeout(resolve, 200));
+    const clickhouse = `${name}-clickhouse`;
+    const clickhouseConfig = path.join(root, "tests/integration/clickhouse-test.xml");
+    command("docker", ["run", "-d", "--name", clickhouse, "-e", "CLICKHOUSE_SKIP_USER_SETUP=1",
+      "-p", "127.0.0.1::8123", "-v", `${clickhouseConfig}:/etc/clickhouse-server/config.d/spx-test.xml:ro`,
+      "--health-cmd", "clickhouse-client --query 'SELECT 1'", "--health-interval", "1s",
+      "--health-retries", "45", "clickhouse/clickhouse-server:26.8.47.5"]);
+    containers.push(clickhouse);
+    const deadline = Date.now() + 90000;
+    for (const service of [pg, clickhouse]) {
+      while (command("docker", ["inspect", "--format", "{{.State.Health.Status}}", service]) !== "healthy") {
+        startup.signal.throwIfAborted();
+        if (Date.now() > deadline) throw new Error("Test database readiness timeout");
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
     }
+    const clickhousePort = command("docker", ["port", clickhouse, "8123/tcp"]).split(":").at(-1);
+    clickhouseURL = `http://127.0.0.1:${clickhousePort}`;
     const pgPort = command("docker", ["port", pg, "5432/tcp"]).split(":").at(-1);
     const redisPort = command("docker", ["port", redis, "6379/tcp"]).split(":").at(-1);
     databaseURL = `postgres://postgres:${pgPassword}@127.0.0.1:${pgPort}/${dockerDatabase}?sslmode=disable`;
@@ -224,8 +244,8 @@ try {
       await new Promise((resolve) => setTimeout(resolve, 200));
     }
   }
-  for (const topic of [inputTopic, eventTopic, ...(withClickHouse ? [eventFailureTopic] : [])]) {
-    kafkaOperation("create-topic", topic, kafkaBrokers);
+  for (const topic of [inputTopic, eventTopic, eventFailureTopic, sourceRecordTopic]) {
+    kafkaOperation("create-topic", topic);
     if (!useDocker) ownedTopics.push(topic);
   }
   stage("test dependencies ready");
@@ -243,7 +263,7 @@ try {
   command("go", ["build", "-o", iamBinary, "./src/apps/iam/cmd"]);
   command("go", ["build", "-o", consoleBinary, "./src/apps/console/cmd"]);
   const ingestBinary = path.join(directory, `ingest${executableSuffix}`);
-  command("go", ["build", "-o", ingestBinary, "./src/apps/ingest/cmd"]);
+  buildIngest(root, ingestBinary, { release: !process.argv.includes("--dev") });
   const postgresEndpoint = new URL(databaseURL);
   const redisEndpoint = new URL(redisURL);
   if (
@@ -271,28 +291,20 @@ try {
     SPX_REDIS_DB: redisEndpoint.pathname.slice(1) || "0",
     SPX_REDIS_TLS: String(redisEndpoint.protocol === "rediss:"),
   };
-  // 未启用事件存储测试时，避免测试请求访问本机的默认事件库。
-  let chEnv = {
-    SPX_CLICKHOUSE_HOST: "127.0.0.1",
-    SPX_CLICKHOUSE_PORT: "1",
-    SPX_CLICKHOUSE_DATABASE: eventDatabase,
-  };
-  if (withClickHouse) {
-    const ch = new URL(external.SPX_TEST_CLICKHOUSE_URL);
-    if (!["http:", "https:"].includes(ch.protocol) || ch.pathname !== "/" || ch.search || ch.hash) {
-      throw new Error("Expected a ClickHouse HTTP(S) origin");
-    }
-    chEnv = {
-      SPX_CLICKHOUSE_HOST: hostname(ch),
-      SPX_CLICKHOUSE_PORT: ch.port || (ch.protocol === "https:" ? "443" : "80"),
-      SPX_CLICKHOUSE_TLS: String(ch.protocol === "https:"),
-      SPX_CLICKHOUSE_DATABASE: eventDatabase,
-      SPX_CLICKHOUSE_USERNAME: decodeURIComponent(ch.username || "default"),
-      SPX_CLICKHOUSE_PASSWORD: decodeURIComponent(ch.password),
-    };
-    await clickhouseDDL("CREATE DATABASE " + eventDatabase);
-    ownedEventDatabase = true;
+  const ch = new URL(clickhouseURL);
+  if (!["http:", "https:"].includes(ch.protocol) || ch.pathname !== "/" || ch.search || ch.hash) {
+    throw new Error("Expected a ClickHouse HTTP(S) origin");
   }
+  const chEnv = {
+    SPX_CLICKHOUSE_HOST: hostname(ch),
+    SPX_CLICKHOUSE_PORT: ch.port || (ch.protocol === "https:" ? "443" : "80"),
+    SPX_CLICKHOUSE_TLS: String(ch.protocol === "https:"),
+    SPX_CLICKHOUSE_DATABASE: eventDatabase,
+    SPX_CLICKHOUSE_USERNAME: decodeURIComponent(ch.username || "default"),
+    SPX_CLICKHOUSE_PASSWORD: decodeURIComponent(ch.password),
+  };
+  await clickhouseDDL("CREATE DATABASE " + eventDatabase);
+  ownedEventDatabase = true;
   command(iamBinary, ["migrate", "--config", "src/apps/iam/config.yaml"], {
     env: { ...systemEnv, ...pgEnv, SPX_IAM_LOG_FILE: "" },
   });
@@ -311,16 +323,16 @@ try {
     ...pgEnv,
     ...redisEnv,
     SPX_INGEST_IAM_TOKEN: ingestCredential,
+    SPX_INGEST_LOG_FILE: "",
     SPX_INGEST_HOST: "127.0.0.1",
     SPX_INGEST_PORT: String(ingestPort),
     SPX_KAFKA_BROKERS: kafkaBrokers,
     SPX_KAFKA_SECURITY_PROTOCOL: "plaintext",
     SPX_INGEST_INPUT_KAFKA_RELOAD_INTERVAL: "1s",
     SPX_KAFKA_NAMESPACE: kafkaNamespace,
-    SPX_INGEST_LOG_FILE: path.join(directory, "ingest.log"),
   };
   command(ingestBinary, ["migrate", "--config", "src/apps/ingest/config.yaml"], {
-    env: { ...ingestEnv, SPX_INGEST_LOG_FILE: "" },
+    env: ingestEnv,
   });
   migratedDatabaseURL = databaseURL;
   command("go", ["run", "./tests/integration/database", "seed-ingest"], {
@@ -408,6 +420,7 @@ try {
   );
   await ready(`http://127.0.0.1:${consolePort2}/health/ready`, console2);
   // 测试单独管理 Ingest 的 Kafka 主题和端口，因此根启动入口只负责其余三个模块。
+  command(ingestBinary, ["migrate-event-store", "--config", "src/apps/ingest/config.yaml"], { env: ingestEnv });
   const ingest = launch(
     ingestBinary,
     ["serve", "--config", "src/apps/ingest/config.yaml"],
@@ -415,18 +428,33 @@ try {
       ...ingestEnv,
       SPX_IAM_HOST: "127.0.0.1",
       SPX_IAM_PORT: String(iamPort),
+      SPX_INGEST_LOG_FILE: path.join(directory, "ingest.log"),
     },
     { name: "ingest" },
   );
   await ready(`http://127.0.0.1:${ingestPort}/health/ready`, ingest);
   if (withClickHouse) {
-    const eventStoreEnv = {
+    const archivePort = await port();
+    const sourceTable = `${eventDatabase}.source_records`;
+    const hiddenSourceTable = `${eventDatabase}.source_records_fault_fixture`;
+    // In the owned test database, withhold only the raw table from the archive.
+    await clickhouseDDL(`RENAME TABLE ${sourceTable} TO ${hiddenSourceTable}`);
+    const archiveUrl = `http://127.0.0.1:${archivePort}/health/ready`;
+    const eventStore = launch(ingestBinary, ["store-events", "--config", "src/apps/ingest/config.yaml"], {
       ...ingestEnv,
-      SPX_INGEST_LOG_FILE: path.join(directory, "event-store.log"),
-    };
-    command(ingestBinary, ["migrate-event-store", "--config", "src/apps/ingest/config.yaml"], { env: eventStoreEnv });
-    launch(ingestBinary, ["store-events", "--config", "src/apps/ingest/config.yaml"], eventStoreEnv, { name: "event-store" });
+      SPX_INGEST_LOG_FILE: path.join(directory, "ingest.log"),
+      SPX_INGEST_ARCHIVE_HEALTH_PORT: String(archivePort),
+    }, { name: "event-store" });
     eventStoreStarted = true;
+    try {
+      await ready(archiveUrl, eventStore, async (response) => {
+        const health = await response.json();
+        return response.status === 503 && health.events === true && health.source_records === false;
+      });
+    } finally {
+      await clickhouseDDL(`RENAME TABLE ${hiddenSourceTable} TO ${sourceTable}`);
+    }
+    await ready(archiveUrl, eventStore);
   }
   const permissionCatalog = await fetch(`http://127.0.0.1:${iamPort}/api/v1/iam/permission-catalog`, {
     headers: { Authorization: `Bearer ${ingestCredential}` },
@@ -497,9 +525,12 @@ try {
           SPX_E2E_IAM_SECOND_URL: `http://127.0.0.1:${iamPort2}`,
           SPX_E2E_CONSOLE_SECOND_URL: `http://127.0.0.1:${consolePort2}`,
           SPX_E2E_INGEST_URL: `http://127.0.0.1:${ingestPort}`,
+          SPX_E2E_INGEST_LOG: path.join(directory, "ingest.log"),
           SPX_E2E_ROOT: root,
           SPX_E2E_KAFKA_BROKERS: kafkaBrokers,
           SPX_E2E_EVENT_TOPIC: eventTopic,
+          SPX_E2E_SOURCE_RECORD_TOPIC: sourceRecordTopic,
+          SPX_E2E_EVENT_FAILURE_TOPIC: eventFailureTopic,
           SPX_E2E_INPUT_TOPIC: inputTopic,
           ...(withClickHouse ? { SPX_E2E_VERIFY_EVENT_STORE: "1" } : {}),
         },
@@ -547,7 +578,9 @@ try {
     await api.dispose();
   }
   stage("logs:scan");
-  for (const filename of ["iam-one.log", "iam-two.log", "console-one.log", "console-two.log", "ingest.log"]) {
+  const logs = ["iam-one.log", "iam-two.log", "console-one.log", "console-two.log", "ingest.log"];
+  if (withClickHouse) logs.push("ingest.store.log");
+  for (const filename of logs) {
     const data = readFileSync(path.join(directory, filename), "utf8");
     if (![pgPassword, password, credential, ingestCredential, csrf].every((value) => !data.includes(value)))
       throw new Error("A secret reached application logs.");
@@ -628,7 +661,10 @@ try {
         await cleanup(() => kafkaOperation("delete-group", group));
     });
   }
-  if (eventStoreStarted) await cleanup(() => kafkaOperation("delete-group", eventStoreGroup));
+  if (eventStoreStarted) {
+    await cleanup(() => kafkaOperation("delete-group", eventStoreGroup));
+    await cleanup(() => kafkaOperation("delete-group", sourceStoreGroup));
+  }
   for (const topic of ownedTopics) await cleanup(() => kafkaOperation("delete-topic", topic));
   if (ownedEventDatabase) await cleanup(() => clickhouseDDL("DROP DATABASE " + eventDatabase + " SYNC"));
   if (ownedDatabase) {

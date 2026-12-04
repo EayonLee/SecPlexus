@@ -22,8 +22,6 @@ var ErrRateLimited = errors.New("too many authentication attempts")
 // 阈值来自配置：不同部署的暴露面与用户规模不同，硬编码会让运维无从调整。
 type Limiter struct{ ip, account *limiter.Limiter }
 
-const accountRatePeriod = 15 * time.Minute
-
 // NewLimiter 在启动时加载组件脚本；存储不可用时启动失败。
 func NewLimiter(client *redis.Client, ipRate, accountRate int) (*Limiter, error) {
 	store, err := redisstore.NewStoreWithOptions(client, limiter.StoreOptions{Prefix: rediskey.Prefix})
@@ -32,8 +30,8 @@ func NewLimiter(client *redis.Client, ipRate, accountRate int) (*Limiter, error)
 	}
 
 	return &Limiter{
-		ip:      limiter.New(store, limiter.Rate{Period: time.Minute, Limit: int64(ipRate)}),
-		account: limiter.New(store, limiter.Rate{Period: accountRatePeriod, Limit: int64(accountRate)}),
+		ip:      limiter.New(store, limiter.Rate{Period: rediskey.IAMLoginIPTTLSeconds * time.Second, Limit: int64(ipRate)}),
+		account: limiter.New(store, limiter.Rate{Period: rediskey.IAMLoginAccountTTLSeconds * time.Second, Limit: int64(accountRate)}),
 	}, nil
 }
 

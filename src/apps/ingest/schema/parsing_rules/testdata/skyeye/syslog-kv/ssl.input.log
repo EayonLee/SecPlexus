@@ -1,0 +1,1 @@
+<30>skyeye_ssl serial_num="sensor-example" access_time="2025-01-01 00:00:01.000" sip="192.0.2.10" sport="50000" dip="198.51.100.20" dport="443" version="TLS1.2" session_id="" server_name="example.test" user_name="" vendor_id="" sess_id="000123" ja3="" ja3s="" vlan_id="" src_mac="02:00:00:00:00:01" dst_mac="02:00:00:00:00:02"

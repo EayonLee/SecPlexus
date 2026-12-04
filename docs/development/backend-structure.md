@@ -1,24 +1,19 @@
 # 后端工程结构与命名规范
 
-本规范适用于 `src/apps/` 下所有 Go 模块（当前 `iam`、`console`、`ingest`，后续模块同样适用）以及
-`src/packages/go` 的共享代码。目标是让新增模块有固定位置、固定依赖方向、固定命名，
-评审时不需要重新讨论"代码该放哪儿"。
-
-依据见文末[依据](#依据)，主要参考 Go 官方模块布局文档与大型 Go 项目（Kubernetes、
-Prometheus、Grafana、moby、Terraform、Thanos）的目录实践。
+所有后端模块使用共同的业务术语、HTTP 与存储约定。按应用的语言组织包、模块、任务与测试。开发入口见[开发指南](README.md)，生产行为与诊断见所属应用的 README。
 
 ## 1. 仓库级布局
 
 ```text
 src/
   apps/<module>/            模块拥有服务入口，可按实际任务启动独立进程
-    cmd/                    进程入口：参数解析、配置加载、选择命令
-    internal/               模块私有实现，Go 工具链限制其父目录树之外的包导入
-    schema/                 模块拥有的版本化数据契约、来源及生成入口
-    migrations/             模块拥有的版本化 DDL 与 embed 声明
+    Dockerfile              模块镜像定义
+    migrations/             模块拥有的版本化 DDL
     config.yaml             模块配置（唯一默认值来源）
     README.md               业务与技术说明、接口契约
-  packages/go/<pkg>/        真实跨模块复用的代码（logging、result、httpx、iamclient…）
+  packages/contracts/       无语言依赖的平台公共契约
+  packages/go/<pkg>/        Go 共享实现
+  packages/rust/<crate>/    Rust 共享实现
 scripts/                    仓库级工具：启动、构建、迁移检查、测试编排
 docs/                       设计与开发规范
 deploy/                     部署描述
@@ -26,14 +21,15 @@ deploy/                     部署描述
 
 规则：
 
-- `src/apps` 之间不互相 import；跨模块协作走 HTTP + `src/packages/go/*client`。
-- 只有**已被两个以上模块使用**的代码才允许进 `src/packages`；单模块用的东西留在
-  `internal`。提前抽象比重复更贵。
-- 不新增顶层 `pkg/`；私有性由 `internal` 表达，复用性由 `src/packages` 表达。
+- 跨应用通过版本化 HTTP 或消息契约协作，客户代码使用对应的共享客户端。
+- 业务能力留在所属应用。公共目录接纳已有消费端的平台契约、跨应用复用或有独立接口的公共引擎。
+- Go 依赖边界用 `internal`，Rust 用 Cargo crate 与模块可见性。共享代码归 `src/packages`。
 - 生成文件由脚本产出并在文件头标注，禁止手改。
-- 仓储文件按持久化对象或业务职责命名。调用边界独立时可建子包，包名使用对象名，例如 Ingest 的 `repository/event`。模块使用多种数据库时，在 `migrations/` 下按数据库划分版本化文件，各工具显式读取对应目录。
+- 仓储文件按持久化对象或业务职责命名。调用边界独立时可建子包，包名使用对象名，例如 IAM 的用户和审计仓储。模块使用多种数据库时，在 `migrations/` 下按数据库划分版本化文件，各工具显式读取对应目录。
 
-## 2. 模块内分层
+## 2. 模块内组织
+
+### Go 应用
 
 ```text
 internal/
@@ -54,7 +50,7 @@ internal/
 
 HTTP 调用通常沿 router → handler → service → repository。bootstrap 装配依赖，后台任务和 CLI 也可以直接调用用例。简单的探针或上下文响应可以在入口直接完成。模型、枚举和可复用的业务值规则保持小而独立。包的父子目录只表达归属，导入方向由真正的调用关系决定。
 
-当一个业务能力有独立生命周期（如 Ingest 的事件写入器），或多个层需要同一套独立规则（如 IAM 的账号值规则），可使用具名业务包。新增一级业务包时，在模块 README 的实现结构处写明职责、实际调用方和单独建包的原因。优先沿用已有业务边界。
+上述目录应用于 Go 服务。Ingest 使用根 Cargo 工作区，工程和数据边界见 [Ingest](../../src/apps/ingest/README.md#rust-开发)。
 
 禁止：
 
@@ -72,16 +68,32 @@ HTTP 调用通常沿 router → handler → service → repository。bootstrap �
 
 - 每个 HTTP 服务使用一个原生 `gin.Engine`，从 `httpx/middleware.NewEngine` 取得公共请求日志、恢复、安全响应头及 404/405。`router.Handler` 只装配路由和中间件，构建服务依赖归 `bootstrap`。
 - 用模块前缀和业务资源分组，按相同鉴权和输入边界挂组级中间件。有独立权限、审计或尺寸限制的操作在路由上明确声明。设备推送、用户管理、服务凭证接口和探针各自配置边界。
-- 小型路由表集中在 `routes.go`。路由较多时，`routes.go` 注册探针、声明模块前缀、创建业务组并装配组级中间件；按业务在各自文件登记组内路由和操作权限。例如 Ingest 的接入点在 `inputs.go`，解析规则在 `parsing_rules.go`，事件字段目录在 `event_schema.go`。
+- 小型路由表集中在 `routes.go`。路由较多时，`routes.go` 注册探针、声明模块前缀、创建业务组并装配组级中间件；按业务在各自文件登记组内路由和操作权限。例如 IAM 的用户与角色路由分别归各自业务文件。
 - 使用 Gin 的 `ShouldBindUri`、`ShouldBindQuery` 和适用的 JSON 绑定，失败经项目响应协议返回。流式接口用 Gin SSE 与显式刷新，保留取消、重新鉴权和断开语义。流式响应及设备报文各自声明适用的超时和大小预算。可信代理在读取客户端地址的入口显式配置。
 - 新服务接入现有构建、配置检查、启动和适用测试。路由表、允许与拒绝、响应契约及资源释放用测试验证。语言惯例依据 Go 的私有包布局，业务分组与独立中间件依据 Gin 的原生能力。[Go 项目布局](https://go.dev/doc/modules/layout) · [Gin 路由分组](https://gin-gonic.com/en/docs/routing/grouping-routes/) · [Gin 模型绑定](https://gin-gonic.com/en/docs/binding/binding-and-validation/)
 - Go lint 检查路由包直接导入数据库、Redis 或 Kafka 驱动，以及仓储、用例、规则执行、流水线和事件写入器导入 Gin。新 Go 服务沿用同一检查入口。[depguard 配置](https://golangci-lint.run/docs/linters/configuration/#depguard)
+
+### Rust 应用
+
+Cargo 工作区统一锁文件与工具链。Rust 文件名用 `snake_case`，共享 crate 的目录与包名用 `kebab-case`。按业务资源就近组织路由、DTO、查询和测试，拆分时以实际所有权、调用方向与维护入口为准。策略常量随业务所有者，跨语言标识由同一目录派生。[Cargo 包布局](https://doc.rust-lang.org/cargo/guide/project-layout.html) · [共享契约](../../src/packages/README.md#跨语言契约)
+
+Rust 应用从 `src/main.rs` 进入。有独立运行角色时把装配、就绪与关闭放在 `startup/`，后台任务由实际业务模块拥有并跟踪。用 Axum 路由组声明资源和权限，通过 Tower 处理中间件。按职责查领域模块，例如 Ingest 的 `sources/`、`parsing_rules/`、`events.rs`、`archive.rs`。在 `repository/` 找存储操作，保留 SQLx 原生事务与原生驱动类型。
+
+使用 `pub(crate)`、`pub(super)` 和私有模块控制可见范围，应用入口与真实调用者通过小型公开面接入。用 `//!` 说明模块所有权和入口，用 `///` 说明公共 API 的值域、单位、生命周期和失败语义。 [Rust 文档惯例](https://rust-lang.github.io/api-guidelines/documentation.html) · [生产项目对照](../plans/vrl-parsing-rules/rust-upstream-review.md)
 
 ## 3. 命名
 
 ### 安全领域术语与来源
 
-此约定适用于 Go、Web、配置、数据库和文档。为一个安全概念命名时，先确定它代表的对象、处理阶段、生产者和消费者，再选择英文术语与中文展示名。
+此约定适用于 Go、Rust、Web、配置、数据库和文档。先确定对象、处理阶段、生产者与消费者，再选择英文标识和中文展示名。跨层沿用业务词根和计量单位。
+
+| 标识 | 共同语义 |
+| --- | --- |
+| `input`、`input_id` | 数据接入及其 ID。输入来自设备或外部 Kafka。运行时的 source 指负责监听或消费的协议任务。 |
+| `parsing_rule`、`parsing_rule_id`、`version` | 解析规则、其 ID 及规则版本。接入自身的配置修订是 `revision`。 |
+| `class_uid`、`activity_id`、`type_uid` | OCSF 事件类 ID、类内活动 ID、事件类型 ID。字段路径和编码按锁定的标准保存。 |
+| `time`、`event_time`、`received_at` | OCSF 事件时间、同一语义的 ClickHouse 列、平台接收时间。Unix 毫秒变量带 `_ms`。 |
+| `audit_event`、`audit_outbox` | IAM 审计事实及 Ingest 待投递出箱。使用同一事件标识做因重试产生的去重。 |
 
 | 命名对象 | 评审依据与例子 |
 |---|---|
@@ -100,7 +112,7 @@ HTTP 调用通常沿 router → handler → service → repository。bootstrap �
 
 ### 按业务资源拆分
 
-维护已有业务时，先从它的路由找到处理器、用例、仓储、命名 SQL 和测试。各层沿用同一个资源名。例如解析规则的路由和处理器都叫 `parsing_rules.go`；规则修订有独立的读写操作，归入 `parsing_rule_revisions.go`。列表、分页、管理权限可以由多个资源共用，仅凭这些共同点不足以将不同资源的业务代码放进同一个 `management_lists.go`。
+维护已有业务时，先从它的路由找到处理器、用例、仓储、命名 SQL 和测试。各层沿用同一个资源名。例如解析规则的路由和处理器都叫 `parsing_rules.go`；规则试算独立放在 `parsing_rule_validation.go`。列表、分页、管理权限可以由多个资源共用，仅凭这些共同点不足以将不同资源的业务代码放进同一个 `management_lists.go`。
 
 同一资源的相关操作先放在同包同文件。出现能独立命名的职责时，在原包内按“资源 + 职责”拆文件，例如规则校验用 `parsing_rule_validation.go`。只有职责有独立调用方、依赖方向清晰时才拆包。评审时从一条实际操作走到它的测试，核对沿途的文件名和方法名能否说明操作的是哪个对象、做了什么。
 
@@ -108,7 +120,7 @@ HTTP 调用通常沿 router → handler → service → repository。bootstrap �
 
 | 遇到的情况 | 放置方法 |
 |---|---|
-| 一个资源有多种操作 | 先在当前包按资源分文件，如 `handler/parsing_rules.go`。同一资源出现独立职责后用 `<resource>_<responsibility>.go`，如 `parsing_rule_revisions.go`。集合路由可用复数，复合名用资源单数作定语。 |
+| 一个资源有多种操作 | 先在当前包按资源分文件，如 `handler/parsing_rules.go`。同一资源出现独立职责后用 `<resource>_<responsibility>.go`，如 `parsing_rule_validation.go`。集合路由可用复数，复合名用资源单数作定语。 |
 | 同一业务在一层已有多组行为 | `handler`、`model`、`service`、`repository` 可分别按资源建子包。调用方能用一组清晰的操作访问该包且依赖无环时再拆。包名已说明对象时，内部用 `save.go`、`revision.go` 等职责名。其他层可继续用原文件。 |
 | 业务输入与存储结构相似 | HTTP DTO 属于 model，用例入参放到所属 service 文件，数据库行随 repository 或 sqlc 生成物。用角色和含义区分命名，例如 `ExpectedVersion` 表达并发写入的前提。 |
 | 单一用途的辅助函数或测试 | 辅助函数贴近其调用者；测试通常用同名 `*_test.go`，实库用 `*_integration_test.go`。同包夹具仍可放测试文件；只有跨包共用的测试装配进入 `testutil`。 |
@@ -135,7 +147,7 @@ HTTP 调用通常沿 router → handler → service → repository。bootstrap �
 - 边界解析一次：HTTP 绑定在 `middleware`/`httpx` 完成，内部只接收 typed 值。
 - 哨兵错误跨层传递，映射集中在一处（`handler.writeError`），不层层重复 `if err != nil { log } `。
 - 不吞错：要么返回，要么记录并转换；不允许"记录后继续成功"。
-- IAM 跨资源用例在 service 调用 Store.Transaction，并向各仓储操作传入同一事务。Ingest 接入或规则的单次修改由 AdminStore 在同一个 PostgreSQL 事务内提交业务数据和审计 outbox。查询由 sqlc 生成（见 [数据访问规范](data-access.md)）。
+- IAM 跨资源用例在 service 调用 Store.Transaction，并向各仓储操作传入同一事务。IAM 的静态查询由 sqlc 生成。Ingest 通过 SQLx 事务提交接入或规则与审计 outbox（见 [数据访问规范](data-access.md)）。
 - 幂等：启动同步、迁移、维护命令重复执行后状态一致。
 
 ## 5. 日志与审计

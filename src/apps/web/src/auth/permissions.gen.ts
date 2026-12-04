@@ -11,6 +11,8 @@ export const permissions = {
   IAMUsersReset: "iam.users.reset",
   IAMUsersRoles: "iam.users.roles",
   IngestEventsRead: "ingest.events.read",
+  IngestEventsReadRaw: "ingest.events.read_raw",
+  IngestEventsDownloadRaw: "ingest.events.download_raw",
   IngestInputRead: "ingest.input.read",
   IngestInputWrite: "ingest.input.write",
   IngestParsingRuleRead: "ingest.parsing_rule.read",
