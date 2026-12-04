@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
@@ -127,7 +128,15 @@ func Migrate(ctx context.Context, dsn string) (err error) {
 		return newerSchemaError(current, target)
 	}
 	if _, err = provider.Up(ctx); err != nil {
-		// 保留底层 SQL 原因：只说"无法应用迁移"会让排障从错误信息重新开始。
+		var failed *goose.PartialError
+		var pgErr *pgconn.PgError
+		const duplicateRelation = "42P07"
+		if errors.As(err, &failed) && failed.Failed.Source.Version == 1 &&
+			errors.As(err, &pgErr) && pgErr.Code == duplicateRelation {
+			// 基线事务未提交。保留旧表和账本，由库所有者确认如何恢复。
+			ctx = logging.With(ctx, "reason", "baseline_conflict", "migration_version", failed.Failed.Source.Version)
+			return fmt.Errorf("Ingest baseline conflicts with existing database objects: check the database and follow the PostgreSQL recovery steps in src/apps/ingest/README.md: %w", err)
+		}
 		return fmt.Errorf("could not apply migrations: %w", err)
 	}
 
