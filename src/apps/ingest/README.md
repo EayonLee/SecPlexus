@@ -128,7 +128,7 @@ cargo run --locked -p spx-ingest -- check-rule --builtin fd834b21-9f44-48c3-83cf
 
 复杂 SQL 放在 [sql/queries](sql/queries) 中，各资源对应[仓储](src/repository)。修改查询或表结构后，在隔离 PostgreSQL 上运行迁移，再从模块目录执行 `cargo sqlx prepare -- --locked` 更新离线元数据。验证用 `cargo sqlx prepare --check -- --locked`。CI 也会跑这一步。
 
-`ingest migrate` 维护 `public.spx_ingest_migrations`。开发启动在应用迁移之前调用只读的 `ingest check-database` 核对数据库基线。未发布的工作区按[开发基线重建](../../../docs/development/configuration.md#未发布开发基线的重建)从一套独立资源启动。
+`ingest migrate` 维护 `public.spx_ingest_migrations`。开发启动在应用迁移之前调用只读的 `ingest check-database` 核对数据库基线。发现已有 `ingest` schema 且缺少当前迁移账本时，先核对连接的库和源码版本。需要继续使用旧接入、规则和待投递审计时，使用与该库匹配的源码。切换到当前开发基线时，按[开发基线重建](../../../docs/development/configuration.md#未发布开发基线的重建)分配独立资源。
 
 ### ClickHouse 事件存储
 
