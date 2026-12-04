@@ -20,6 +20,18 @@ Dependabot、Code scanning 与 Secret scanning 的告警原则上必须修复。
 
 ## 已登记
 
+### VRL 停止维护通告限时例外
+
+首次合入 Rust Ingest 时，对以下三条 RustSec 停止维护通告按编号放行。RustSec 对这三条通告均未给出修复版本。
+
+| 通告 | 锁定版本及依赖来源 |
+| --- | --- |
+| [RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543.html) | `chrono 0.4.45`，由 Ingest、共享 Rust crate、VRL 和 SQLx 等引入 |
+| [RUSTSEC-2026-0555](https://rustsec.org/advisories/RUSTSEC-2026-0555.html) | `chrono-tz 0.10.4`，由 VRL 编译器引入 |
+| [RUSTSEC-2024-0449](https://rustsec.org/advisories/RUSTSEC-2024-0449.html) | `unsafe-libyaml 0.2.11`，经 VRL 的 `serde_yaml_ng` 引入 |
+
+供应链任务继续运行全量扫描。其他通告照常处理。这三条例外统一于 **2027-01-04（UTC）** 到期，之后扫描恢复拦截。复审时跟进 VRL 上游的[日期处理替换](https://github.com/vectordotdev/vrl/pull/2069)和 [YAML 解析替换](https://github.com/vectordotdev/vrl/pull/2071)，核对工作区剩余依赖链。锁文件移除对应依赖后，同步删除本节登记和 OSV 条目。此例外不自动续期。
+
 ### GHSA-82ff-hg59-8x73 · gorilla/csrf TrustedOrigins 校验不足
 
 - **状态**：dismissed（vulnerable code not used）

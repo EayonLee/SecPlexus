@@ -121,7 +121,7 @@ Ingest 同一次 Cargo 检查编译所有随版本安装的内置规则，并执
 - `.gitleaks.toml` 只允许排除本地/构建产物（`node_modules`、`.next`、`logs`、`.spx`、`.env`）。
   禁止在 `allowlist.paths` 里加业务代码路径；误报用 `[[rules.allowlists]]` 精确到规则与正则。
 - `osv-scanner.toml` 的每条 `[[IgnoredVulns]]` 必须写明 `reason` 与 `effectiveUntil`（不超过 6 个月），
-  到期后 osv-scanner 会重新报出，强制复审。只允许忽略构建期依赖，运行期依赖必须修或升级。
+  到期后 osv-scanner 会重新报出，强制复审。运行期漏洞必须修复或升级。VRL 首次合入的三条停止维护通告是按编号登记的限时例外，见[安全例外登记](security-exceptions.md#vrl-停止维护通告限时例外)。
 
 ## 环境和稳定性
 
