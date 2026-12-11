@@ -11,11 +11,11 @@
 
 服务拆分的判据不是"功能不同"，而是以下五条之一：**独立扩容**（瓶颈维度不同）、**故障隔离**（会卡住会崩溃）、**独立变更**（改动频率不同）、**技术栈强制**、**安全边界**（高危能力单独管控）。
 
-### 1.1 v1 全景（自研 10 组件（Python×5 + Go×3 + Rust + web 前端）；开源 6 组件）
+### 1.1 v1 全景（自研 10 组件（Python×5 + Go×4 + web 前端）；开源 6 组件）
 
 | # | 服务 | 类型 | 语言 | 职责 | 为什么拆 |
 |---|---|---|---|---|---|
-| 1 | `ingest` | 自研 | Rust（Tokio、Axum） | 一切外部数据的唯一入口：Syslog、HTTP、Kafka 接入，按解析规则生成 OCSF 并发布 Kafka | 改动最频繁（每接一家厂商就改），独立扩容；数据接入配置和解析规则存 PostgreSQL，事件走 Kafka |
+| 1 | `ingest` | 自研 | Go（Gin，内置 VRL 执行器） | 一切外部数据的唯一入口：Syslog、HTTP、Kafka 接入，按解析规则生成 OCSF 并发布 Kafka | 改动最频繁（每接一家厂商就改），独立扩容；数据接入配置和解析规则存 PostgreSQL，事件走 Kafka |
 | 2 | `correlator` | 自研 | Python | D1 去重 → D2 窗口折叠 → D3 跨源关联 → 告警 + 事件视图（攻击链） | 吞吐瓶颈，纯 CPU，按实体标识分区保序扩容 |
 | 3 | `agent-runtime` | 自研 | Python（内嵌 NeMo Guardrails 库） | AI 推理业务逻辑：研判 Agent（图编排骨架）、NL→查询、**guardrail 检测 API**（ai-policy 的模型类检测调这里）。**模型调用本身经 `llm-gateway`** | **LLM 有 1/4 概率超时/无结果**【官方文档·腾讯实测】，必须和管线故障隔离——部署时独立容器 |
 | 4 | `soar` | 自研 | Python | **通用 workflow/playbook 引擎宿主**（orchestrator 库）、预案库、审批状态机（持久化暂停）、高危动作执行、按上游原生 ID 回写；通知（邮件/IM/工单）是 governed action | 安全边界：Agent 提议 / SOAR 执行的权限分界 |
@@ -42,7 +42,7 @@
                         │             └─▶ Redis
                         └─▶ console(Go) ──▶ iam（服务凭证+用户上下文）
 
-  数据源 ──▶ Ingest（Rust）──▶ Kafka ──▶ 归档进程 ──▶ ClickHouse（标准事件、按策略留存的原文）
+  数据源 ──▶ Ingest（Go）──▶ Kafka ──▶ 归档进程 ──▶ ClickHouse（标准事件、按策略留存的原文）
 
                              ┌────── 下游规划 ──────┐
                       Kafka ─┴─▶ correlator 消费组 ──▶ PostgreSQL（Alert、证据引用）
@@ -58,7 +58,7 @@
 |---|---|---|---|---|
 | `iam` | Go 1.27 + Gin 1.12；**sqlc 1.31 生成类型化查询**、pgx v5 做驱动（ORM 已移除，见 [数据访问层计划](../../plans/sqlc-data-layer/plan.md)）；SCS 管 Session；Argon2id 存密码；Cobra 管命令；Goose 管迁移 | PostgreSQL（自己的表 + 会话）<br>Redis（限流） | `/api/v1/iam/*`：用户接口走 Cookie + CSRF；服务接口走服务凭证 | 无（它是最底层） |
 | `console` | Go + Gin；**没有数据库** | 无自有存储 | `/api/v1/console/*`：全部请求先向 IAM 换授权结论 | `iam`（经 `iamclient`） |
-| `ingest` | Rust + Tokio + Axum | PostgreSQL（数据接入、解析规则及其样本）<br>Redis（接入运行统计）<br>ClickHouse（标准事件和设置了保留期限的原文） | `/api/v1/ingest/*`：管理面使用 IAM 会话，HTTP 推送使用设备令牌 | IAM、Kafka |
+| `ingest` | Go + Gin | PostgreSQL（数据接入、解析规则及其样本）<br>Redis（接入运行统计）<br>ClickHouse（标准事件和设置了保留期限的原文） | `/api/v1/ingest/*`：管理面使用 IAM 会话，HTTP 推送使用设备令牌 | IAM、Kafka |
 | `web` | Next 16 + React 19；next-intl 双语；TanStack Query 取数；Zod + RHF 管表单；Axios 请求；Tailwind 4 + shadcn | 无（浏览器端状态） | 页面 + 同源窄代理 `/api/v1/{module}/*` | `iam`、`console`、`ingest`（服务端转发） |
 
 **为什么 `console` 没有数据库**：它通过 IAM 验证用户权限，返回当前身份上下文，并提供健康检查。等案件和工作台真正实现时，再按模块自己的表加。AGENTS 里写死了这条：模块拥有自己的配置、启动和表——不预先建空库占位。
@@ -84,11 +84,11 @@
 
 #### 一条贯穿全局的规矩
 
-**模块之间只通过 HTTP 契约或消息队列通信，不读对方的表、不导入对方的 internal 包。** Console 和 Ingest 分别通过 Go 和 Rust 的共享客户端调用同一 IAM 服务契约。
+**模块之间只通过 HTTP 契约或消息队列通信，不读对方的表、不导入对方的 internal 包。** Console 和 Ingest 通过共享 Go 客户端调用同一 IAM 服务契约。
 
 **两个容易混淆的区分**：`ai-gateway` 管的是**用户**的 AI 流量（防护对象），`llm-gateway` 管**我们自己**调模型的流量（内部出口）——方向相反不能共用；`soar` 与 `agent-runtime` 的分界是"想"和"做"——高危动作不能跑在 AI 进程里。
 
-**语言版图**：当前 Web 使用 TypeScript/React，IAM、Console 与规划的 llm-gateway 使用 Go，Ingest 使用 Rust。根 Go module 与 Cargo workspace 分别管理对应的服务和共享包。后续 AI 能力可按实际生态选择 Python；跨语言依赖通过公开契约隔离，不因语言选择增加不存在的服务或生成多套协议真源。Python 模块调用模型统一经 llm-gateway 的 HTTP 接口，不内嵌 Go 库，也不各自持有供应商凭据。workflow/playbook 等后续服务的选择由各自需求方案确认。
+**语言版图**：当前 Web 使用 TypeScript/React，IAM、Console、Ingest 与规划的 llm-gateway 使用 Go。Cargo workspace 管理内置的 VRL 执行器和编译适配。后续 AI 能力可按实际生态选择 Python；跨语言依赖通过公开契约隔离，不因语言选择增加不存在的服务或生成多套协议真源。Python 模块调用模型统一经 llm-gateway 的 HTTP 接口，不内嵌 Go 库，也不各自持有供应商凭据。workflow/playbook 等后续服务的选择由各自需求方案确认。
 
 每个应用有自己的 Dockerfile。IAM、Console、Ingest 和 Web 分别构建。Ingest 接收与归档从同一应用镜像运行独立进程，各有部署资源和生命周期。 [部署架构](03-deployment-architecture.md)
 

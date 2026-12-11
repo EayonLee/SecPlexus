@@ -47,7 +47,7 @@ Console 未实现的业务工作流和演示页面不是已交付能力。
 
 | 工具 | 版本或要求 |
 | --- | --- |
-| Go | 1.27.4 |
+| Go | 1.27.5 |
 | Node.js | 22.12 及以上；建议 24 |
 | pnpm | 10.32.1 |
 | GNU Make | 三个平台执行根命令都需要 |
@@ -74,7 +74,7 @@ make config
 `make config` 首次运行会从模板生成 `.env` 并停止，便于检查。填写部署所需的依赖地址、CSRF 密钥，以及 Console 和 Ingest 各自的 IAM 服务凭证。字段要求见
 [配置指南](docs/development/configuration.md)；不要将 `.env`、凭据和日志提交到仓库。
 
-完整部署运行 `make compose-up`。源码开发先准备依赖和事件主题，再运行 `make dev`。启动器执行 IAM 和 Ingest 迁移，启动 IAM、Console、Rust Ingest 和 Web。启动器同时运行 Ingest 事件写入进程。见[本地运行](README.zh-CN.md#本地运行)和 [Ingest 说明](src/apps/ingest/README.md)。
+完整部署运行 `make compose-up`。源码开发先准备依赖和事件主题，再运行 `make dev`。启动器执行 IAM 和 Ingest 迁移，启动 IAM、Console、Go Ingest 和 Web。启动器同时运行 Ingest 事件写入进程。见[本地运行](README.zh-CN.md#本地运行)和 [Ingest 说明](src/apps/ingest/README.md)。
 
 初始管理员可在个人资料中修改自己的密码。重复执行初始化会保留现有凭据。见 [IAM 运维命令](src/apps/iam/README.md#运维命令)。
 

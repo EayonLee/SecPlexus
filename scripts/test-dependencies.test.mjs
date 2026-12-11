@@ -51,13 +51,9 @@ test('SQL preparation requires only an explicit test PostgreSQL URL', () => {
   assert.throws(() => testPostgresURL(local, { SPX_TEST_POSTGRESQL_URL: '' }), /SPX_TEST_POSTGRESQL_URL/);
 });
 
-test('only external integration receives the explicitly configured isolated Redis', () => {
-  const local = { ...endpoints, SPX_TEST_ISOLATED_REDIS_URL: 'redis://dedicated/0' };
-  const external = { useDocker: false, withClickHouse: false };
-  const key = 'SPX_TEST_ISOLATED_REDIS_URL';
-  assert.equal(integrationEnvironment(external, local, {})[key], local[key]);
-  assert.equal(integrationEnvironment(external, local, { [key]: 'redis://override/0' })[key], 'redis://override/0');
-  assert.equal(integrationEnvironment(external, local, { [key]: '' })[key], undefined);
-  assert.equal(integrationEnvironment(external, endpoints, {})[key], undefined);
-  assert.equal(integrationEnvironment({ ...external, useDocker: true }, local, { [key]: local[key] })[key], undefined);
+test('a Docker run constructs its own database, Redis and Kafka connections', () => {
+  const local = {...endpoints};
+  const env = integrationEnvironment({useDocker: true, withClickHouse: false}, local, endpoints);
+  for (const key of Object.keys(endpoints)) assert.equal(env[key], undefined, key);
+  assert.deepEqual(integrationEnvironment({useDocker: false, withClickHouse: false}, {}, endpoints), endpoints);
 });

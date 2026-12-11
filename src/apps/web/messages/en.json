@@ -369,7 +369,6 @@
   "Ingest": {
     "recentDiagnostics": "Recent parsing diagnostics",
     "openRaw": "Raw log",
-    "skippedCount": "Skipped by rule",
 
     "retainRaw": "Retain raw logs",
     "retentionDays": "Retention days",
@@ -578,17 +577,16 @@
     "size": "{bytes} bytes"
   },
   "RuleWorkbench": {
+    "noSourceResults": "No source fields match your search.",
+    "selectSample": "Select sample",
+    "searchSource": "Search source fields",
+    "previewStale": "Preview the updated draft before saving.",
+    "eventParsing": "Event parsing",
+    "expandScript": "Expand script editor",
     "mappingIssue": "Check this mapping",
 
     "basic": "Basic information",
-    "configuration": "Parsing configuration",
-    "parser": "Parser",
-    "testMatch": "Test match",
-    "matched": "Matches",
     "fieldsEmpty": "Add a log sample and run parsing to see its fields.",
-    "removeCondition": "Remove condition",
-    "matchSyntax": "One value per line. Regex uses Rust syntax, without look-around or backreferences.",
-    "checkMatchCondition": "Check the condition value or regular expression.",
 
     "valueType": "Type",
     "unset": "Unset",
@@ -610,19 +608,8 @@
     "removeField": "Remove field",
     "platformFields": "Platform-generated fields",
     "addMapping": "Add standard field",
-    "match": "Match conditions",
-    "matchMode": "Condition logic",
-    "all": "All conditions",
-    "any": "Any condition",
-    "contains": "Contains",
-    "not_contains": "Does not contain",
-    "regex": "Matches regular expression",
-    "matchOperator": "Operator",
-    "matchValues": "Values, one per line",
-    "addCondition": "Add condition",
     "parsedFields": "Parsed fields",
     "addField": "Add field",
-    "skipped": "The sample did not match",
     "candidate": "Candidate",
     "candidateNumber": "Candidate {number}",
     "additionalField": "Additional field",
@@ -634,6 +621,17 @@
     "checkField": "Enter up to {limit} characters.",
     "conflict": "This rule changed or its name is in use. Your draft is still here."
   },
+  "RuleDetail": {
+    "expandValue": "Expand value",
+    "anyProtocol": "Any protocol",
+    "version": "Version",
+    "updated": "Updated",
+    "sampleWithTypes": "{label} · {names}",
+    "sampleRaw": "Raw sample",
+    "previewError": "Could not load the sample results.",
+    "sampleDoesNotProduceType": "This sample did not produce this event type.",
+    "noMappings": "This event type has no field mappings."
+  },
   "RuleSamplePreview": {
     "sampleTooLarge": "Sample is {actual, number} bytes. The limit is {limit, number} bytes.",
     "field": "Field",
@@ -644,7 +642,8 @@
     "eventWithName": "Event {number} · {name}",
     "candidateNumber": "Candidate {number}",
     "location": "Line {line}, column {column}",
-    "uncoveredClasses": "No sample produced these event types: {names}."
+    "uncoveredClasses": "These event types are not covered by the samples: {names}.",
+    "structuredValue": "Expand JSON value"
   },
   "IngestSetup": {
     "sampleWorkspace": "Samples and results",

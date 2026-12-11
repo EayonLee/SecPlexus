@@ -22,11 +22,11 @@ Dependabot、Code scanning 与 Secret scanning 的告警原则上必须修复。
 
 ### VRL 停止维护通告限时例外
 
-首次合入 Rust Ingest 时，对以下三条 RustSec 停止维护通告按编号放行。RustSec 对这三条通告均未给出修复版本。
+VRL 执行器的依赖扫描对以下三条 RustSec 停止维护通告按编号放行。RustSec 对这三条通告均未给出修复版本。
 
 | 通告 | 锁定版本及依赖来源 |
 | --- | --- |
-| [RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543.html) | `chrono 0.4.45`，由 Ingest、共享 Rust crate、VRL 和 SQLx 等引入 |
+| [RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543.html) | `chrono 0.4.45`，由 VRL 的日期处理依赖引入 |
 | [RUSTSEC-2026-0555](https://rustsec.org/advisories/RUSTSEC-2026-0555.html) | `chrono-tz 0.10.4`，由 VRL 编译器引入 |
 | [RUSTSEC-2024-0449](https://rustsec.org/advisories/RUSTSEC-2024-0449.html) | `unsafe-libyaml 0.2.11`，经 VRL 的 `serde_yaml_ng` 引入 |
 

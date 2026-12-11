@@ -63,16 +63,19 @@ for (const [invalid, description, diagnostic] of [
   });
 }
 
-test("the drift check covers Rust results and permissions", () => {
+test("the generated inventory only contains bindings used by Go and Web", () => {
   const manifest = JSON.parse(readFileSync(new URL("../src/packages/generated-catalogs.json", import.meta.url)));
-  assert.ok(manifest.includes("src/packages/rust/http/src/codes.gen.rs"));
-  assert.ok(manifest.includes("src/packages/rust/iam-client/src/permissions.gen.rs"));
+  assert.ok(manifest.every((file) => file.endsWith(".go") || file.endsWith(".ts")));
+  for (const name of ["src/apps/ingest/internal/enum/input_protocol.gen.go", "src/apps/web/src/spx/api/ingest/protocol.gen.ts",
+                      "src/apps/ingest/internal/repository/observation/keys.gen.go", "src/packages/go/redis/key/iam.gen.go"]) {
+    assert.ok(manifest.includes(name), name);
+  }
 });
 
 test("the baseline database accepts the declared Ingest protocol set", () => {
   const base = new URL("../src/apps/ingest/", import.meta.url);
   const protocols = JSON.parse(readFileSync(new URL("schema/input-protocols.json", base)));
-  const migration = readFileSync(new URL("migrations/pg/202612010001_baseline.sql", base), "utf8");
+  const migration = readFileSync(new URL("migrations/postgresql/202612010001_baseline.sql", base), "utf8");
   const checks = [...migration.matchAll(/CHECK \((?:input_protocol|protocol) IN \(([^)]+)\)\)/g)];
   assert.equal(checks.length, 2);
   for (const check of checks) {

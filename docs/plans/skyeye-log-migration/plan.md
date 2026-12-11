@@ -128,7 +128,7 @@ Wazuh 的父解码器可按日志特征选择子解码器；Elastic 的条件处
 
 ### 设备规则支持矩阵
 
-内置模板目前识别 5 种 Kafka JSON 消息，编译为 6 个分支。下表中的用例是根据已核实的入口层级、类型标记、源字段结构和协议值**重新构造的完整 JSON 报文**，用于独立断言协议结果。尚待补充原始设备消息脱敏后的逐字节回放及对应固件版本。厂商白皮书确认传感器可输出 TCP 流、HTTP 和 DNS 等协议日志，具体投影以下列经核对的字段为限。[内置定义](../../../src/apps/ingest/schema/parsing_rules/skyeye-network.json) · [输入与独立预期](../../../src/apps/ingest/schema/parsing_rules/testdata/skyeye/kafka-json) · [奇安信 NDS 白皮书](https://www.legendsec.com/attachment/231007/extra.pdf)
+内置模板目前识别 5 种 Kafka JSON 消息，编译为 6 个分支。下表中的用例是根据已核实的入口层级、类型标记、源字段结构和协议值**重新构造的完整 JSON 报文**，用于独立断言协议结果。尚待补充原始设备消息脱敏后的逐字节回放及对应固件版本。厂商白皮书确认传感器可输出 TCP 流、HTTP 和 DNS 等协议日志，具体投影以下列经核对的字段为限。内置定义（当期设计） · [输入与独立预期](../../../src/apps/ingest/schema/parsing_rules/testdata/skyeye/kafka-json) · [奇安信 NDS 白皮书](https://www.legendsec.com/attachment/231007/extra.pdf)
 
 | 输入标记及内层对象 | 可回放的映射 | 适用范围与证据缺口 |
 |---|---|---|
@@ -143,7 +143,7 @@ Wazuh 的父解码器可按日志特征选择子解码器；Elastic 的条件处
 
 ### NDS V4 Syslog 支持矩阵
 
-独立模板采用键值解析的 `prefix_field` 选项。用例逐条来自已有的 15 条完整历史线格式记录，保留 PRI、类型词、原有字段顺序和关键协议值；替换设备与会话标识，清空正文、密码、认证器、包载荷及其他敏感值。15 对输入和预期均经实际 UDP 数据报、TCP 八位组计数分帧、规则试算及锁定 OCSF 1.10.0 验证。适用前缀为样本中出现的 `<30>skyeye_*`，消息须使用空格分隔的双引号 KV。仅保存已验证的分支为内置样本。[规则](../../../src/apps/ingest/schema/parsing_rules/skyeye-nds-syslog.json) · [15 对线格式用例](../../../src/apps/ingest/schema/parsing_rules/testdata/skyeye/syslog-kv)
+独立模板采用键值解析的 `prefix_field` 选项。用例逐条来自已有的 15 条完整历史线格式记录，保留 PRI、类型词、原有字段顺序和关键协议值；替换设备与会话标识，清空正文、密码、认证器、包载荷及其他敏感值。15 对输入和预期均经实际 UDP 数据报、TCP 八位组计数分帧、规则试算及锁定 OCSF 1.10.0 验证。适用前缀为样本中出现的 `<30>skyeye_*`，消息须使用空格分隔的双引号 KV。仅保存已验证的分支为内置样本。规则（当期设计） · [15 对线格式用例](../../../src/apps/ingest/schema/parsing_rules/testdata/skyeye/syslog-kv)
 
 | 历史类型 | 输出与限制 |
 |---|---|

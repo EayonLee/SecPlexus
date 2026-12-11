@@ -41,8 +41,7 @@
       "confirmed": "所有输出已确认的报文数",
       "output_events": "Kafka 已确认的标准事件数",
       "last_received": "最后一次接收的 UTC Unix 毫秒",
-      "last_confirmed": "最后一次报文确认的 UTC Unix 毫秒",
-      "skipped": "原始报文未命中规则"
+      "last_confirmed": "最后一次报文确认的 UTC Unix 毫秒"
     },
     "ttl_seconds": 420,
     "writer": "Ingest traffic flush"

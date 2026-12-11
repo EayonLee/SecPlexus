@@ -1,5 +1,7 @@
 # 核心处理链路日志
 
+本文中的提交链接指向当时审查的实现。当前 Ingest 的可执行入口及数据契约见[模块说明](../../../src/apps/ingest/README.md)。
+
 值班人员拿到一次失败请求的请求标识，或一个接入发生异常的时间段，应能用默认级别的运行日志回答三个问题：哪一步出错、影响了什么、系统随后是拒绝、重试还是已经提交。日志改造保留现有审计事务和事件交付语义。[逐接口审查](routes.md)发现 Ingest 会把部分数据库故障返回为 400；响应分类及 Web 调用者已纳入[验收](plan.md#验证结果)。其他接口沿用现有 HTTP 契约。
 
 ## 实施前的诊断基线
@@ -47,7 +49,7 @@
 
 第二个模块确需直连时，把无业务语义的端点校验、单个调用身份的连接参数、HTTP 客户端生命周期、超时和受控协议错误放进 `src/packages/go/clickhouse`。各模块在启动时选择最小权限身份注入客户端。Ingest 保留事件库名和读/写/迁移身份的 YAML 映射、查询与批次限制、SQL、表定义、OCSF 投影和位移提交。事件表名替换器及当前 1 MiB 的响应上限不可作为全平台默认策略。维持现有运行入口，按实际调用方提取，无需引入统一多数据库接口。
 
-本轮直接处理有现实影响的 ClickHouse 诊断：HTTP 客户端在请求失败时保留可解析的数字异常码、受控阶段和耗时，有合法上游查询标识时再关联；不输出含 SQL 的请求 URL、响应正文和认证信息。传输错误由客户端分类，事件查询/入库/迁移的结果由各自调用方记录。[事件存储实现](../../../src/apps/ingest/internal/repository/event/store.go) · [ClickHouse HTTP 协议](https://clickhouse.com/docs/interfaces/http)
+本轮直接处理有现实影响的 ClickHouse 诊断：HTTP 客户端在请求失败时保留可解析的数字异常码、受控阶段和耗时，有合法上游查询标识时再关联；不输出含 SQL 的请求 URL、响应正文和认证信息。传输错误由客户端分类，事件查询/入库/迁移的结果由各自调用方记录。[事件存储实现](https://github.com/EayonLee/SecPlexus/blob/40cad6b6e507d9452f38bda4d33e3b7edd4b63c6/src/apps/ingest/internal/repository/event/store.go) · [ClickHouse HTTP 协议](https://clickhouse.com/docs/interfaces/http)
 
 #### 通用字段
 

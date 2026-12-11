@@ -13,7 +13,7 @@ src/
     README.md               业务与技术说明、接口契约
   packages/contracts/       无语言依赖的平台公共契约
   packages/go/<pkg>/        Go 共享实现
-  packages/rust/<crate>/    Rust 共享实现
+  packages/rust/<crate>/    VRL 引擎及执行器
 scripts/                    仓库级工具：启动、构建、迁移检查、测试编排
 docs/                       设计与开发规范
 deploy/                     部署描述
@@ -50,7 +50,7 @@ internal/
 
 HTTP 调用通常沿 router → handler → service → repository。bootstrap 装配依赖，后台任务和 CLI 也可以直接调用用例。简单的探针或上下文响应可以在入口直接完成。模型、枚举和可复用的业务值规则保持小而独立。包的父子目录只表达归属，导入方向由真正的调用关系决定。
 
-上述目录应用于 Go 服务。Ingest 使用根 Cargo 工作区，工程和数据边界见 [Ingest](../../src/apps/ingest/README.md#rust-开发)。
+IAM、Console 与 Ingest 共用以上布局。Ingest 接入与归档的运行边界见 [Ingest README](../../src/apps/ingest/README.md)。
 
 禁止：
 
@@ -73,13 +73,9 @@ HTTP 调用通常沿 router → handler → service → repository。bootstrap �
 - 新服务接入现有构建、配置检查、启动和适用测试。路由表、允许与拒绝、响应契约及资源释放用测试验证。语言惯例依据 Go 的私有包布局，业务分组与独立中间件依据 Gin 的原生能力。[Go 项目布局](https://go.dev/doc/modules/layout) · [Gin 路由分组](https://gin-gonic.com/en/docs/routing/grouping-routes/) · [Gin 模型绑定](https://gin-gonic.com/en/docs/binding/binding-and-validation/)
 - Go lint 检查路由包直接导入数据库、Redis 或 Kafka 驱动，以及仓储、用例、规则执行、流水线和事件写入器导入 Gin。新 Go 服务沿用同一检查入口。[depguard 配置](https://golangci-lint.run/docs/linters/configuration/#depguard)
 
-### Rust 应用
+### VRL 执行器
 
-Cargo 工作区统一锁文件与工具链。Rust 文件名用 `snake_case`，共享 crate 的目录与包名用 `kebab-case`。按业务资源就近组织路由、DTO、查询和测试，拆分时以实际所有权、调用方向与维护入口为准。策略常量随业务所有者，跨语言标识由同一目录派生。[Cargo 包布局](https://doc.rust-lang.org/cargo/guide/project-layout.html) · [共享契约](../../src/packages/README.md#跨语言契约)
-
-Rust 应用从 `src/main.rs` 进入。有独立运行角色时把装配、就绪与关闭放在 `startup/`，后台任务由实际业务模块拥有并跟踪。用 Axum 路由组声明资源和权限，通过 Tower 处理中间件。按职责查领域模块，例如 Ingest 的 `sources/`、`parsing_rules/`、`events.rs`、`archive.rs`。在 `repository/` 找存储操作，保留 SQLx 原生事务与原生驱动类型。
-
-使用 `pub(crate)`、`pub(super)` 和私有模块控制可见范围，应用入口与真实调用者通过小型公开面接入。用 `//!` 说明模块所有权和入口，用 `///` 说明公共 API 的值域、单位、生命周期和失败语义。 [Rust 文档惯例](https://rust-lang.github.io/api-guidelines/documentation.html) · [生产项目对照](../plans/vrl-parsing-rules/rust-upstream-review.md)
+Ingest 的 HTTP 服务、接入、归档和数据库迁移均按上面的 Go 结构组织。唯一使用 Rust 的运行组件是本地 VRL 执行器，入口在 [vrl-runner](../../src/packages/rust/vrl-runner)，依赖[官方 VRL 引擎的适配](../../src/packages/rust/vrl)。它不访问 Ingest 的数据库、消息队列或 IAM。Go 端在 [connection/vrl](../../src/apps/ingest/internal/connection/vrl) 管理子进程与有界通信。
 
 ## 3. 命名
 
@@ -147,7 +143,7 @@ Rust 应用从 `src/main.rs` 进入。有独立运行角色时把装配、就绪
 - 边界解析一次：HTTP 绑定在 `middleware`/`httpx` 完成，内部只接收 typed 值。
 - 哨兵错误跨层传递，映射集中在一处（`handler.writeError`），不层层重复 `if err != nil { log } `。
 - 不吞错：要么返回，要么记录并转换；不允许"记录后继续成功"。
-- IAM 跨资源用例在 service 调用 Store.Transaction，并向各仓储操作传入同一事务。IAM 的静态查询由 sqlc 生成。Ingest 通过 SQLx 事务提交接入或规则与审计 outbox（见 [数据访问规范](data-access.md)）。
+- IAM 跨资源用例在 service 调用 Store.Transaction，并向各仓储操作传入同一事务。IAM 的静态查询由 sqlc 生成。Ingest 通过同一 PostgreSQL 事务提交接入或规则与审计 outbox（见 [数据访问规范](data-access.md)）。
 - 幂等：启动同步、迁移、维护命令重复执行后状态一致。
 
 ## 5. 日志与审计

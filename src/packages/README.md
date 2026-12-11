@@ -18,27 +18,18 @@
 
 | 定义 | 所有者 | 消费端与校验 |
 | --- | --- | --- |
-| [配置展开样例](contracts/config-expansion.fixture.json) | 平台 | Go 与 Rust 核对未设值、显式空值和字面凭据。 |
-| [HTTP 结果码](contracts/error-codes.json) | 平台 | Go、Rust 和 Web 由同一目录生成。 |
-| [HTTP 响应样例](contracts/http-result.fixture.json) | 平台 | Go 与 Rust 的原生 HTTP 适配共同验证创建成功和字段校验错误的状态、正文及请求标识。 |
-| [权限目录](../apps/iam/internal/authorization/permissions.json) | IAM | Go、Rust 和 Web 共享动作标识。服务启动校验所需动作。 |
-| [服务 HTTP](../apps/iam/schema/service/openapi.yaml) | IAM | Go、Rust 客户端用同一组授权、审计与权限目录样例。 |
-| [IAM Redis 键](../apps/iam/schema/redis-keys.json) 与 [Ingest Redis 键](../apps/ingest/schema/redis-keys.json) | 各业务模块 | 键模板和过期语义从业务定义派生，应用与测试沿用生成入口。连接配置归各语言共享客户端。 |
-| [Ingest 协议](../apps/ingest/schema/input-protocols.json)、[Kafka 资源](../apps/ingest/schema/kafka-resources.json) 与 [Event 目录](../apps/ingest/schema/events/event-contract.json) | Ingest | Web、Rust、测试工具或 DDL 按实际使用接入生成与漂移校验。 |
+| [配置展开样例](contracts/config-expansion.fixture.json) | 平台 | Go 共享加载器核对未设值、显式空值和字面凭据。 |
+| [HTTP 结果码](contracts/error-codes.json) | 平台 | Go 和 Web 由同一目录生成。 |
+| [HTTP 响应样例](contracts/http-result.fixture.json) | 平台 | 共享 HTTP 结果适配核对创建成功和字段校验错误的状态、正文及请求标识。 |
+| [权限目录](../apps/iam/internal/authorization/permissions.json) | IAM | Go 和 Web 共享动作标识。服务启动校验所需动作。 |
+| [服务 HTTP](../apps/iam/schema/service/openapi.yaml) | IAM | Go 客户端用同一组授权、审计与权限目录样例。 |
+| [IAM Redis 键](../apps/iam/schema/redis-keys.json) 与 [Ingest Redis 键](../apps/ingest/schema/redis-keys.json) | 各业务模块 | 键模板和过期语义从业务定义派生，应用与测试沿用生成入口。连接配置归共享 Redis 客户端。 |
+| [Ingest 协议](../apps/ingest/schema/input-protocols.json)、[Kafka 资源](../apps/ingest/schema/kafka-resources.json) 与 [Event 目录](../apps/ingest/schema/events/event-contract.json) | Ingest | Web、Go、测试工具或 DDL 按实际使用接入生成与漂移校验。 |
 
 从根目录运行 `pnpm catalogs:generate` 更新生成文件，`pnpm catalogs:check` 验证同步。绑定路径在 [generated-catalogs.json](generated-catalogs.json) 登记。
 
-## Rust crate
+## VRL 引擎与执行器
 
-| Crate | 职责 | 当前调用方 |
-|---|---|---|
-| [spx-config](rust/config/src/lib.rs) | 先解析 YAML，再按标量展开 `${SPX_NAME-default}`。未设置使用默认值，`${SPX_NAME:-default}` 同时为空值提供默认值。 | Ingest |
-| [spx-logging](rust/logging/src/lib.rs) | tracing JSON、标准输出和有界后台文件输出，提供大小轮转、保留期、数量限制和 gzip。 | Ingest 接入与归档进程 |
-| [spx-http](rust/http/src/lib.rs) | 以[公共结果目录](contracts/error-codes.json)生成 Rust 结果码。提供通用 JSON 结构和可选 Axum 适配。 | Ingest HTTP、IAM 客户端；Go 和 Web 使用同源目录 |
-| [spx-connections](rust/connections/src/lib.rs) | 可按 feature 启用 SQLx、redis-rs、rdkafka 和 ClickHouse 原生连接、认证、TLS。PG 会话固定 UTC。 | Ingest 接入与归档进程 |
-| [spx-vrl](rust/vrl/src/lib.rs) | 通过官方 VRL 编译器与运行时执行脚本，提供 UTF-16 编译诊断、调用方指定的函数集合与协作式运行期限。 | Ingest 的规则检查、管理预览和在线执行 |
-| [spx-iam-client](rust/iam-client/src/lib.rs) | 调用 IAM 授权和审计接口，转交原始会话、来源和请求方法，校验响应协议。 | Ingest 管理 API 和审计投递器 |
+[spx-vrl](rust/vrl) 使用 [Vector Remap Language](https://github.com/vectordotdev/vrl) 的编译器和运行时，提供带位置的编译诊断和执行限额。[spx-vrl-runner](rust/vrl-runner) 将其封装为本地 `ingest-vrl` 命令。两个 crate 共用 [Cargo 工作区](rust/Cargo.toml)、[锁文件](rust/Cargo.lock)和[工具链](rust/rust-toolchain.toml)。构建由发布工作流、CI 和 Ingest 镜像负责。源码开发使用安装在 PATH 上的版本化下载包，见 [Ingest 安装说明](../apps/ingest/README.md#本地-vrl-执行器)。
 
-Rust 应用和共享 crate 加入根 [Cargo workspace](../../Cargo.toml)，使用同一份工具链与锁文件。新服务在自己的 Cargo 清单里声明所需的路径依赖。共享 crate 依赖公开协议和上游库。各服务拥有权限动作、业务 SQL、事务、表、主题、消费者组和 Redis 键。连接 crate 提供上游驱动及传输设置。
-
-[Cargo Workspace 官方指南](https://doc.rust-lang.org/cargo/reference/workspaces.html) · [Vector Remap Language](https://github.com/vectordotdev/vrl) · [IAM 服务协议](../apps/iam/README.md)
+Ingest 通过[本地执行器客户端](../apps/ingest/internal/connection/vrl)校验规则、预览和解析设备日志。执行器处理脚本和报文，业务权限、数据库连接、事件标准化和归档由 Go 服务负责。

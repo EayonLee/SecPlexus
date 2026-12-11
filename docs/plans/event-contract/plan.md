@@ -1,5 +1,7 @@
 # 标准事件契约实施计划
 
+本文中的提交链接指向当时审查的实现。当前 Ingest 的可执行入口及数据契约见[模块说明](../../../src/apps/ingest/README.md)。
+
 Event 契约进入实施阶段。以下保留实施前的差距与验收条件。跨模块存量审查与部署演练见[平台架构复审](../platform-architecture-review/plan.md)。产品实现和验证按下列顺序推进。[契约规范](spec.md) · [源码调研](../../design/architecture/event-schema-research.md) · [项目测试标准](../../development/testing.md)
 
 本文保留早期试制期间的方案和验证记录。当前配置、留存、接口及 SQL 以[首次发行基线](../first-release-baseline/spec.md)和[事件存储](storage.md)为准。
@@ -26,7 +28,7 @@ Event 契约进入实施阶段。以下保留实施前的差距与验收条件�
 
 - Ingest 竞态测试与真实 PostgreSQL 仓储集成通过。Web 类型检查通过，单测 22 个文件、77 个用例通过。Web lint 通过，仍有现存告警。容量压测须使用专用环境。
 - 使用已配置的 PostgreSQL、Redis 与 Kafka，`ingest.spec.ts` 四条浏览器用例通过，覆盖 JSON 导入、枚举与条件说明、样本验证、目录断线重试、复开并保存规则、HTTP 接入、Kafka 接入向导和实际收包、只读访问边界、全宽与居中布局跨页保留。全栈启动验证 Ingest 服务凭证可读取 IAM 的权限目录。[浏览器用例](../../../src/apps/web/tests/e2e/ingest.spec.ts)
-- 以隔离 ClickHouse 26.8.47.5 联调真实 Kafka。数据库拒绝写入时消费位移保持未提交，恢复后原组提交正确的下一位移。另一组重复消费后仍可按证据键准确回读。手工修改保留天数或列注释均被识别。归档进程需由有目标 ClickHouse 的部署环境单独启用。[归档集成用例](../../../src/apps/ingest/internal/consumer/worker_integration_test.go)
+- 以隔离 ClickHouse 26.8.47.5 联调真实 Kafka。数据库拒绝写入时消费位移保持未提交，恢复后原组提交正确的下一位移。另一组重复消费后仍可按证据键准确回读。手工修改保留天数或列注释均被识别。归档进程需由有目标 ClickHouse 的部署环境单独启用。[归档集成用例](https://github.com/EayonLee/SecPlexus/blob/aea08f1a33a47feba39b9cc22656f50088988242/src/apps/ingest/internal/consumer/worker_integration_test.go)
 
 ## 实施前确认的差距
 
@@ -36,7 +38,7 @@ Event 契约进入实施阶段。以下保留实施前的差距与验收条件�
 | 高 | 通用分类回退为 `6003`，组装器沿用规则预填的 `metadata.uid` 和 `metadata.version`。这会影响分类、消息身份和写入时的版本解释。 | 无规则、无法分类、报文截断、篡改平台保留路径分别有可诊断结果。标准记录的正文 UID 与发布 ID 一致。规则编译覆盖常量、直接映射及父对象赋值。 |
 | 中 | 采集源可能只提供地址，也可能同时提供端口。ClickHouse 投影保留端口。 | 以含端口与缺端口两种样本验证提取、整数转换、范围及 NULL。用已知发生时间的样本核对时间单位，区分来源厂商、产品和平台处理组件。 |
 
-[正常启动装配](../../../src/apps/ingest/internal/bootstrap/serve.go) · [流水线与正文组装](../../../src/apps/ingest/internal/service/pipeline/pipeline.go) · [topic 选择](../../../src/apps/ingest/internal/publish/kafka.go) · [死信测试](../../../src/apps/ingest/internal/service/pipeline/deadletter_test.go) · [内置规则](../../../src/apps/ingest/migrations/postgresql/00002_fortigate_cef.sql)
+[正常启动装配](../../../src/apps/ingest/internal/bootstrap/serve.go) · [流水线与正文组装](https://github.com/EayonLee/SecPlexus/blob/80e187420472c7b5430c62fe2ab4bc3c5d5314a7/src/apps/ingest/internal/pipeline/pipeline.go) · [topic 选择](https://github.com/EayonLee/SecPlexus/blob/837fefdfab8a436508b88b4b9e5098bed6266efe/src/apps/ingest/internal/publish/kafka.go) · [死信测试](https://github.com/EayonLee/SecPlexus/blob/80e187420472c7b5430c62fe2ab4bc3c5d5314a7/src/apps/ingest/internal/pipeline/deadletter_test.go) · 内置规则（当期设计）
 
 ## 性能与资源预算
 

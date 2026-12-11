@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { integrationEnvironment } from './dependencies.mjs';
 import { kafkaContainer } from './kafka-container.mjs';
@@ -22,6 +23,11 @@ function docker(args, env = process.env) {
 }
 try {
   const env = integrationEnvironment({ useDocker, withClickHouse });
+  const runnerOptions = env.SPX_TEST_VRL_RUNNER ? ['--runner', env.SPX_TEST_VRL_RUNNER] : [];
+  const runner = spawnSync('go', ['run', './src/apps/ingest/cmd', 'check-runner', '--print-path', ...runnerOptions],
+    { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
+  if (runner.status !== 0) throw new Error('Ingest VRL preflight failed.');
+  env.SPX_TEST_VRL_RUNNER = runner.stdout.trim();
   if (useDocker) {
     const name = `spx-test-${randomBytes(6).toString('hex')}`;
     env.POSTGRES_PASSWORD = randomBytes(24).toString('hex');
@@ -63,7 +69,6 @@ try {
     env.SPX_TEST_POSTGRESQL_CONTAINER = pg;
     env.SPX_TEST_POSTGRESQL_URL = `postgres://postgres:${env.POSTGRES_PASSWORD}@127.0.0.1:${pgPort}/postgres?sslmode=disable`;
     env.SPX_TEST_REDIS_URL = `redis://127.0.0.1:${redisPort}/0`;
-    env.SPX_TEST_ISOLATED_REDIS_URL = env.SPX_TEST_REDIS_URL;
   } else {
     for (const tool of ['pg_dump', 'pg_restore']) {
       if (spawnSync(tool, ['--version'], { env, stdio: 'ignore' }).status !== 0)
@@ -75,23 +80,13 @@ try {
   }
   if (withClickHouse) env.SPX_TEST_REQUIRE_CLICKHOUSE = '1';
   startup.signal.throwIfAborted();
-  const go = ['test', ...(process.argv.includes('--race') ? ['-race'] : []), '-tags', 'integration', '-count=1', './src/apps/iam/...', './src/apps/console/...'];
-  // Library cases exercise private receive paths against the same isolated dependencies.
-  const rust = [
-    'test', '--locked', '-p', 'spx-ingest', '--lib',
-    '--test', 'rule_repository', '--test', 'redis_observation', '--test', 'http_receive',
-  ];
-  if (withClickHouse) rust.push('--test', 'event_storage', '--test', 'archive_delivery');
-  rust.push('--', '--ignored');
-  for (const [executable, args] of [['go', go], ['cargo', rust]]) {
-    startup.signal.throwIfAborted();
-    child = spawn(executable, args, { env, stdio: 'inherit' });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.once('error', reject);
-      child.once('exit', (code) => resolve(code ?? 1));
-    });
-    if (process.exitCode !== 0) break;
-  }
+  const go = ['test', ...(process.argv.includes('--race') ? ['-race'] : []),
+    '-tags', 'integration,ingest_vrl_runner', '-count=1', './src/apps/iam/...', './src/apps/console/...', './src/apps/ingest/...'];
+  child = spawn('go', go, { env, stdio: 'inherit' });
+  process.exitCode = await new Promise((resolve, reject) => {
+    child.once('error', reject);
+    child.once('exit', (code) => resolve(code ?? 1));
+  });
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

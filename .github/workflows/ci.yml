@@ -32,19 +32,9 @@ jobs:
         if: runner.os == 'Windows'
         run: choco install make -y --no-progress
 
-      - name: Install OpenSSL development files (Windows)
-        if: runner.os == 'Windows'
-        run: |
-          & "$env:VCPKG_INSTALLATION_ROOT/vcpkg.exe" install openssl:x64-windows
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $openSsl = Join-Path $env:VCPKG_INSTALLATION_ROOT 'installed/x64-windows'
-          "OPENSSL_DIR=$openSsl" >> $env:GITHUB_ENV
-          "OPENSSL_ROOT_DIR=$openSsl" >> $env:GITHUB_ENV
-          (Join-Path $openSsl 'bin') >> $env:GITHUB_PATH
-
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
           cache: true
 
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.1.0
@@ -68,6 +58,7 @@ jobs:
   # 固定 24.04 而不是 ubuntu-latest：恢复用例的 pg_dump 必须与 postgres:16 容器同主版本，
   # 24.04 提供 postgresql-client-16，而 26.04 只提供更新的主版本。
   integration:
+    needs: vrl-linux
     name: Integration (ubuntu-24.04)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -78,12 +69,22 @@ jobs:
 
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
           cache: true
 
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.1.0
         with:
           version: 10.32.1
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ingest-vrl-linux-amd64
+          path: ${{ runner.temp }}/spx-vrl
+
+      - name: Install Ingest VRL runner
+        run: |
+          chmod +x "$RUNNER_TEMP/spx-vrl/ingest-vrl"
+          echo "$RUNNER_TEMP/spx-vrl" >> "$GITHUB_PATH"
 
       # 恢复用例用宿主机的 pg_dump/pg_restore，主版本必须与 postgres:16 容器一致。
       # 显式把 16 的 bin 放到 PATH 最前，避免 pg_wrapper 选到镜像里预装的其它主版本。
@@ -96,7 +97,7 @@ jobs:
       - name: Check Compose configuration
         run: node --test tests/integration/compose.test.mjs
 
-      # --docker 是脚本的显式授权：创建独立临时 PG/Redis 容器、随机端口与临时凭据，结束后清理自有资源。
+      # --docker 是脚本的显式授权：创建独立临时依赖容器、随机端口与临时凭据，结束后清理自有资源。
       - name: Run integration tests
         run: make integration ARGS="--docker --clickhouse"
 
@@ -116,25 +117,19 @@ jobs:
             test "$(id -u)" -ne 0
             test "$SPX_INGEST_BIND_HOST" = 0.0.0.0
             test -z "${SPX_INGEST_LOG_FILE?}"
-            exec ingest check-store-config
+            ingest check-store-config
           '
+          docker run --rm --network none --read-only \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/src/apps/ingest/schema/parsing_rules/testdata/skyeye/kafka-json/http-post-ipv6.input.log,target=/sample.log,readonly" \
+            spx-ingest:ci check-rule --builtin fd834b21-9f44-48c3-83cf-ddcaaa49dec3 --received-at-ms 1787000000000 /sample.log > /dev/null
 
-  rust:
-    name: Rust workspace (Ubuntu)
-    runs-on: ubuntu-latest
+  vrl-linux:
+    name: VRL executor (Linux)
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
-    services:
-      postgres:
-        image: postgres:16-alpine@sha256:0cefaabd882e42bcb2a2f3dc56d3ce4770560ba62fd7f197f1a2e008fd5731ab
-        env:
-          POSTGRES_USER: spx_ci
-          POSTGRES_PASSWORD: spx_ci
-          POSTGRES_DB: spx_ingest_sqlx
-        ports:
-          - 5432/tcp
-        options: >-
-          --health-cmd "pg_isready -U spx_ci -d spx_ingest_sqlx"
-          --health-interval 3s --health-timeout 5s --health-retries 15
+    defaults:
+      run:
+        working-directory: src/packages/rust
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.3.1
         with:
@@ -154,32 +149,17 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked
 
-      - name: Install SQLx CLI
-        run: cargo install sqlx-cli --version 0.9.1 --locked --no-default-features --features postgres,rustls
+      - name: Build the standalone runner
+        run: cargo build --locked --release -p spx-vrl-runner --bin ingest-vrl
 
-      - name: Migrate Ingest test schema
-        run: cargo run --locked -p spx-ingest -- migrate
-        env:
-          SPX_POSTGRESQL_HOST: 127.0.0.1
-          SPX_POSTGRESQL_PORT: ${{ job.services.postgres.ports['5432'] }}
-          SPX_POSTGRESQL_USER: spx_ci
-          SPX_POSTGRESQL_PASSWORD: spx_ci
-          SPX_POSTGRESQL_DATABASE: spx_ingest_sqlx
-          SPX_INGEST_LOG_FILE: ""
-
-      - name: Verify SQLx query metadata
-        working-directory: src/apps/ingest
-        run: cargo sqlx prepare --check -- --locked
-        env:
-          DATABASE_URL: postgres://spx_ci:spx_ci@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/spx_ingest_sqlx?sslmode=disable
-          SQLX_OFFLINE: "false"
-
-      - name: Verify installed Ingest rules and repository constraints
-        run: cargo test --locked -p spx-ingest --test rule_repository -- --ignored
-        env:
-          SPX_TEST_POSTGRESQL_URL: postgres://spx_ci:spx_ci@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/spx_ingest_sqlx?sslmode=disable
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ingest-vrl-linux-amd64
+          path: src/packages/rust/target/release/ingest-vrl
+          if-no-files-found: error
 
   quality:
+    needs: vrl-linux
     name: Static checks
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -206,7 +186,7 @@ jobs:
 
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
           cache: true
 
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.1.0
@@ -225,7 +205,7 @@ jobs:
       - name: Go vet
         run: go vet ./src/...
 
-      # goinstall 让 action 用 CI 自己的 Go 1.27.4 从源码构建：
+      # goinstall 让 action 用 CI 自己的 Go 1.27.5 从源码构建：
       # 预编译二进制可能由更旧的 Go 构建，会拒绝分析 go.mod 声明的更高语言版本。
       - name: Go lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
@@ -250,12 +230,22 @@ jobs:
         with:
           python-version: '3.14'
 
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ingest-vrl-linux-amd64
+          path: ${{ runner.temp }}/spx-vrl
+
+      - name: Install Ingest VRL runner
+        run: |
+          chmod +x "$RUNNER_TEMP/spx-vrl/ingest-vrl"
+          echo "$RUNNER_TEMP/spx-vrl" >> "$GITHUB_PATH"
+
       - name: OCSF field catalog is reproducible
         run: |
           python -m pip install ocsf-schema-compiler==1.0.1 jsonschema==4.26.0
           python src/apps/ingest/schema/events/generate.py --check --write-compiled "$RUNNER_TEMP/ocsf-compiled.json"
-          cargo build --locked -p spx-ingest --bin ingest
-          python src/apps/ingest/schema/events/check_published.py "$RUNNER_TEMP/ocsf-compiled.json" --ingest target/debug/ingest
+          go build -o "$RUNNER_TEMP/ingest" ./src/apps/ingest/cmd
+          python src/apps/ingest/schema/events/check_published.py "$RUNNER_TEMP/ocsf-compiled.json" --ingest "$RUNNER_TEMP/ingest"
 
       # 生成代码入库，必须与 queries/*.sql 同步；漂移即失败。
       - name: Generated query code is up to date
@@ -270,6 +260,7 @@ jobs:
   # 端到端：真实 Next 构建 + 双 IAM/双 Console 副本 + 浏览器。只有它能覆盖登录、
   # 改密、撤权与 SSE 取消的产品流程，因此也放进 CI；组件由 --docker 临时创建。
   e2e:
+    needs: vrl-linux
     name: E2E (ubuntu-24.04)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -280,7 +271,7 @@ jobs:
 
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
           cache: true
 
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.1.0
@@ -295,6 +286,16 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ingest-vrl-linux-amd64
+          path: ${{ runner.temp }}/spx-vrl
+
+      - name: Install Ingest VRL runner
+        run: |
+          chmod +x "$RUNNER_TEMP/spx-vrl/ingest-vrl"
+          echo "$RUNNER_TEMP/spx-vrl" >> "$GITHUB_PATH"
 
       # --with-deps 同时装浏览器运行所需系统库（含中文字体）；CI 无桌面环境，缺库会启动失败。
       # apt 依赖 azure.archive.ubuntu.com，该镜像偶发 DNS 解析失败，因此有限重试。
@@ -340,7 +341,7 @@ jobs:
 
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
           cache: true
 
       - name: Scan for committed secrets (gitleaks)
@@ -351,5 +352,5 @@ jobs:
           go run github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.7.1 scan source
           --lockfile=go.mod
           --lockfile=pnpm-lock.yaml
-          --lockfile=Cargo.lock
+          --lockfile=src/packages/rust/Cargo.lock
           --config osv-scanner.toml

@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/redis/go-redis/v9"
 
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/schema"
 	rediskey "github.com/EayonLee/SecPlexus/src/packages/go/redis/key"
 )
 
@@ -84,11 +85,11 @@ func run(ctx context.Context, args []string) error {
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var id string
+			var id uuid.UUID
 			if err := rows.Scan(&id); err != nil {
 				return errors.New("cannot read owned Kafka input")
 			}
-			fmt.Println("spx-ingest-" + id)
+			fmt.Println(schema.KafkaInputGroup(id))
 		}
 		return rows.Err()
 	case "drop":

@@ -54,7 +54,7 @@ Architecture, database and layering rules:
 
 | Tool | Version or requirement |
 | --- | --- |
-| Go | 1.27.4 |
+| Go | 1.27.5 |
 | Node.js | 22.12 or later; 24 recommended |
 | pnpm | 10.32.1 |
 | GNU Make | Required for root commands on all platforms |
@@ -83,7 +83,7 @@ review it. Set the connections for your deployment, the CSRF key and separate IA
 [configuration guide](docs/development/configuration.md) for field requirements;
 keep `.env`, credentials and logs out of version control.
 
-For the complete stack, run `make compose-up`. For source development, prepare the dependencies and Event topics, then run `make dev`. It migrates IAM and Ingest and starts IAM, Console, Rust Ingest and Web. The startup script launches the Ingest Event writer for persistence. See [local setup](README.md#run-locally) and [Ingest](src/apps/ingest/README.md).
+For the complete stack, run `make compose-up`. For source development, prepare the dependencies and Event topics, then run `make dev`. It migrates IAM and Ingest and starts IAM, Console, Go Ingest and Web. The startup script launches the Ingest Event writer for persistence. See [local setup](README.md#run-locally) and [Ingest](src/apps/ingest/README.md).
 
 The initial administrator can change their password in Profile. Repeated initialization preserves the existing credentials. [Administrator maintenance](src/apps/iam/README.md#运维命令)
 

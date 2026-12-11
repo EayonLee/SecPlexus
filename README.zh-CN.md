@@ -22,7 +22,7 @@ SecPlexus 不是另一个 SIEM，不是另一个 EDR，也不是在旧控制台�
 <div align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License" /></a>
   <a href="https://github.com/EayonLee/SecPlexus/actions/workflows/ci.yml"><img src="https://github.com/EayonLee/SecPlexus/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI 状态" /></a>
-  <img src="https://img.shields.io/badge/Go-1.27.4-00ADD8?logo=go&amp;logoColor=white" alt="Go 1.27.4" />
+  <img src="https://img.shields.io/badge/Go-1.27.5-00ADD8?logo=go&amp;logoColor=white" alt="Go 1.27.5" />
   <img src="https://img.shields.io/badge/Next.js-16.4.3-000000?logo=nextdotjs&amp;logoColor=white" alt="Next.js 16.4.3" />
   <img src="https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&amp;logoColor=white" alt="PostgreSQL 16" />
   <img src="https://img.shields.io/badge/Redis-7-DC382D?logo=redis&amp;logoColor=white" alt="Redis 7" />
@@ -147,7 +147,7 @@ flowchart LR
 
 | 层次 | 选择 |
 | --- | --- |
-| 服务 | IAM 与 Console 使用 Go 1.27、Gin、sqlc、Goose、pgx；Ingest 使用 Rust 1.95、Tokio、Axum、SQLx；规划中的 correlator、agent-runtime、SOAR、ai-policy 使用 Python；Web 使用 Next.js 16 + React 19 |
+| 服务 | IAM、Console 和 Ingest 使用 Go 1.27、Gin、sqlc、Goose、pgx。Ingest 镜像内置 VRL 执行器；规划中的 correlator、agent-runtime、SOAR、ai-policy 使用 Python；Web 使用 Next.js 16 + React 19 |
 | 数据 | PostgreSQL 16、Redis 7、Kafka、ClickHouse。S3 兼容对象存储属于规划 |
 | AI（规划） | 图编排 agent runtime、`llm-gateway`（Bifrost core）、NeMo Guardrails、`ai-gateway`（agentgateway） |
 | 工具 | pnpm、GNU Make、Biome、Vitest、Playwright、Go test |
@@ -158,8 +158,8 @@ flowchart LR
 
 | 工具 | 版本或要求 |
 | --- | --- |
-| Go | 1.27.4 |
-| Rust | 用 [rustup](https://rustup.rs/) 安装 Cargo，仓库锁定工具链 1.95.0 |
+| Go | 1.27.5 |
+| Ingest VRL 执行器 | 宿主机开发 Ingest 时将预编译的 `ingest-vrl` 加入 PATH，镜像已内置。[安装说明](src/apps/ingest/README.md#本地-vrl-执行器) |
 | Node.js | 22.12 及以上；建议 24 |
 | pnpm | 10.32.1 |
 | GNU Make | 三个平台执行根命令都需要 |
@@ -218,9 +218,9 @@ Windows 上精确停止它启动的进程树。全部配置项与反向代理设
 | `make preview [MODULES="..."]` | 启动后端并预览已构建的 Web。 |
 | `make compose-up [SERVICES="..."]` | 构建并启动 Compose 清单中的服务。 |
 | `make stop` | 停止当前工作区应用与容器，保留数据。 |
-| `make test` | 运行脚本、Go、Rust 与 Web 单元测试。 |
+| `make test` | 运行脚本、Go 与 Web 单元测试。CI 单独验证 VRL 工作区。 |
 | `make test-e2e ARGS="--docker"` | 运行 Playwright 浏览器套件。 |
-| `make integration ARGS="--docker --clickhouse"` | 运行 Go 和 Rust 集成测试。 |
+| `make integration ARGS="--docker --clickhouse"` | 运行 Go 服务与 VRL 联合集成测试。 |
 | `make typecheck` / `make lint` | TypeScript 类型检查 / Biome lint。 |
 | `make vet` / `make lint-go` / `make vuln-go` | Go vet、golangci-lint、govulncheck。 |
 | `make catalogs` / `make catalogs-generate` | 检查 / 生成共享结果码与权限目录。 |

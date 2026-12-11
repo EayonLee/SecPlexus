@@ -13,9 +13,15 @@
 
 ## 运行与故障工况
 
-1. 用 `cargo bench --locked -p spx-ingest --bench sample-processing` 检查短样例解析、映射、OCSF 校验和序列化。测试记录版本、硬件、样例大小及延迟分位。微基准结果单列。
+1. 按[HTTP 容量对照步骤](../../../tests/performance/README.md)使用相同报文、规则与依赖比较两版设备接收确认。另测规则编译、样例执行、OCSF 校验和序列化，以区分热路径开销。测试记录版本、硬件、样例大小及延迟分位。微基准结果单列。
 2. 用隔离 PostgreSQL、Redis、Kafka、ClickHouse 和正常启动入口回放代表性报文。覆盖 HTTP 单条与批量、Syslog TCP 与 UDP、Kafka 多分区、留存开和关。核对每条确认和落库结果，采集 P95/P99、CPU、峰值 RSS、磁盘、分区积压、PG 锁等待及回查扫描量。
 3. 演练分区重平衡、关闭、ClickHouse 不可写、Kafka 确认不明和恢复后积压追赶。对照重复物理行与逻辑事件数，验证同位点的来源 ID、接收时间、规则和留存截止时间。
 4. 结合部署环境复测长稳、超长报文、突发及恢复。根据实测确定进程资源、并发、批次、归档时效和磁盘告警阈值。
 
-既有 50,000 EPS 是容量目标。旧版 Go 单机成批输入结果留在 [早期测试记录](../ingest-closeout/plan.md)。当前 Rust 用实际协议组合、规则和确认方式验证后方可据此容量签收。
+既有 50,000 EPS 是容量目标。旧版 Go 单机成批输入结果留在 [早期测试记录](../ingest-closeout/plan.md)。当前 Go 服务及配套 VRL 执行器用实际协议组合、规则和确认方式验证后方可据此容量签收。
+
+## 历史对照数据
+
+旧实现曾在隔离 PostgreSQL 16.15 写入 20,000 条规则和 10,000 条位点边界。暖读时规则列表首屏约 0.63 ms，按分区查快照约 0.11 ms。旧 ClickHouse 表含同月 262,144 条合成事件，按 ID 和时间查询扫描了 31/32 个数据粒度，按类和时间查询扫描了 2/32。两组数据可用于设定对照负载，当前版本须复测。
+
+[历史样本、查询及测量条件](https://github.com/EayonLee/SecPlexus/blob/130f2d6c32144e3ae1014b89dd8a80d9bd103a95/docs/plans/vrl-parsing-rules/contract-and-storage-review.md#数据库审查)

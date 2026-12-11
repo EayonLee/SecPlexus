@@ -11,6 +11,7 @@ import (
 
 	"github.com/twmb/franz-go/pkg/kgo"
 
+	"github.com/EayonLee/SecPlexus/src/apps/ingest/schema"
 	"github.com/EayonLee/SecPlexus/tests/integration/kafkafixture"
 )
 
@@ -39,7 +40,7 @@ func main() {
 		default:
 			log.Fatal("invalid test topic operation")
 		}
-	case action == "delete-group" && (regexp.MustCompile(`^spx-ingest-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`).MatchString(name) ||
+	case action == "delete-group" && (regexp.MustCompile(`^`+regexp.QuoteMeta(schema.KafkaInputGroupPrefix)+`[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`).MatchString(name) ||
 		regexp.MustCompile(`^spx-e2e-[0-9a-f]{32}-ingest-(events|source-records)$`).MatchString(name)):
 		err = kafkafixture.DeleteGroup(client, name)
 	default:

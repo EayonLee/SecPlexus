@@ -3,9 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
-import { PlusIcon, Trash2Icon } from "lucide-react";
+import { Trash2Icon } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Combobox, ComboboxContent, ComboboxInput, ComboboxItem, ComboboxList } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
@@ -228,18 +229,22 @@ export function RuleMapping({
   sources,
   sourceOptions,
   candidateClass,
-  readOnly,
+  readOnly = false,
+  sampleReady = false,
   problem,
 }: {
   mappings: OutputMapping[];
-  onChange: (mappings: OutputMapping[]) => void;
+  onChange?: (mappings: OutputMapping[]) => void;
   sources: SourceValue[];
   sourceOptions: SourceValue[];
   candidateClass?: number | null;
-  readOnly: boolean;
+  readOnly?: boolean;
+  sampleReady?: boolean;
   problem?: { classUid?: number | null; path?: string };
 }) {
   const t = useTranslations("RuleWorkbench");
+  const detail = useTranslations("RuleDetail");
+  const common = useTranslations("Common");
   const locale = useLocale() === "zh-CN" ? "zh-CN" : "en";
   const [active, setActive] = useState<number>();
   const problemRow = useRef<HTMLTableRowElement>(null);
@@ -283,21 +288,24 @@ export function RuleMapping({
   const suggested = constraints.flatMap(({ mapping_paths }) => (mapping_paths.length <= 3 ? mapping_paths : []));
   const pinned = new Set([...required, ...(details?.recommended_mapping_paths ?? []), ...suggested]);
   const shown = writable
-    .filter(({ path }) => pinned.has(path) || saved.has(path) || (path === problemPath && (problemClass == null || selected?.class_uid === problemClass)))
+    .filter(({ path }) => saved.has(path) || (!readOnly &&
+      (pinned.has(path) || (path === problemPath && (problemClass == null || selected?.class_uid === problemClass)))))
     .sort((a, b) => Number(required.has(b.path)) - Number(required.has(a.path)));
   const optional = writable.filter(({ path }) => !shown.some((field) => field.path === path));
   const available =
     classes.data?.classes.filter(
       (entry) => !entry.deprecated && !mappings.some(({ class_uid }) => class_uid === entry.class_uid),
     ) ?? [];
-  const sourceByPath = new Map(sources.map((source) => [source.path, source]));
+  const hasSampleForMapping = candidateClass != null && selected?.class_uid === candidateClass;
+  // A sample field with the same path can carry a different meaning in another event class.
+  const sourceByPath = new Map((readOnly && !hasSampleForMapping ? [] : sources).map((source) => [source.path, source]));
 
   function update(field: EventField, patch?: Partial<FieldMapping>) {
     if (!selected) return;
     const entry = { target_path: field.path, ...saved.get(field.path), ...patch };
     const fields = selected.fields.filter(({ target_path }) => target_path !== field.path);
     if (patch) fields.push(entry);
-    onChange(mappings.map((mapping) => (mapping.class_uid === selected.class_uid ? { ...mapping, fields } : mapping)));
+    onChange?.(mappings.map((mapping) => (mapping.class_uid === selected.class_uid ? { ...mapping, fields } : mapping)));
   }
 
   return (
@@ -319,17 +327,30 @@ export function RuleMapping({
               }))}
               onSelect={(id) => {
                 const class_uid = Number(id);
-                onChange([...mappings, { class_uid, fields: [] }]);
+                onChange?.([...mappings, { class_uid, fields: [] }]);
                 setActive(class_uid);
               }}
             />
           </div>
         )}
       </div>
-      {classes.isError && (
-        <p role="alert" className="text-sm text-destructive">
-          {t("catalogError")}
-        </p>
+      {(classes.isError || result.isError) && (
+        <Alert variant="destructive">
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+            {t("catalogError")}
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                if (classes.isError) void classes.refetch();
+                if (result.isError) void result.refetch();
+              }}
+            >
+              {common("retry")}
+            </Button>
+          </AlertDescription>
+        </Alert>
       )}
       {selected && (
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -348,24 +369,43 @@ export function RuleMapping({
             ))}
           </div>
           {!readOnly && (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={() => onChange(mappings.filter((entry) => entry !== selected))}
-            >
-              <Trash2Icon />
-              {t("removeClass")}
-            </Button>
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              {optional.length > 0 && (
+                <div className="w-56 max-w-full">
+                  <AddChoice
+                    label={t("addMapping")}
+                    options={optional.map((field) => ({
+                      id: field.path,
+                      label: field.name[locale],
+                      terms: `${field.name[locale]} ${field.path}`,
+                    }))}
+                    onSelect={(path) => {
+                      const field = optional.find((item) => item.path === path);
+                      if (field) update(field, {});
+                    }}
+                  />
+                </div>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => onChange?.(mappings.filter((entry) => entry !== selected))}
+              >
+                <Trash2Icon />
+                {t("removeClass")}
+              </Button>
+            </div>
           )}
         </div>
       )}
-      {result.isError && (
-        <p role="alert" className="text-sm text-destructive">
-          {t("catalogError")}
-        </p>
+      {readOnly && sampleReady && selected && !hasSampleForMapping && (
+        <p className="text-sm text-muted-foreground" role="status">{detail("sampleDoesNotProduceType")}</p>
       )}
-      {constraints.some(({ mapping_paths }) => mapping_paths.length > 1) && (
+      {readOnly && details && shown.length === 0 && (
+        <p className="text-sm text-muted-foreground">{detail("noMappings")}</p>
+      )}
+      {!readOnly && constraints.some(({ mapping_paths }) => mapping_paths.length > 1) && (
         <div className="grid gap-1 text-xs text-muted-foreground">
           {constraints
             .filter(({ mapping_paths }) => mapping_paths.length > 1)
@@ -382,11 +422,15 @@ export function RuleMapping({
       )}
       {shown.length > 0 && (
         <div className="min-w-0 overflow-hidden rounded-lg border">
-          <Table>
+          <Table className={readOnly ? "min-w-96 table-fixed" : undefined}>
             <TableHeader>
               <TableRow>
                 {(["standardField", "sourceField", "sourceValue", "defaultValue", "actions"] as const).map(
-                  (key) => (key !== "actions" || !readOnly) && <TableHead key={key}>{t(key)}</TableHead>,
+                  (key) => (key !== "actions" || !readOnly) && (
+                    <TableHead key={key} className={readOnly && key === "standardField" ? "w-1/3" : undefined}>
+                      {t(key)}
+                    </TableHead>
+                  ),
                 )}
               </TableRow>
             </TableHeader>
@@ -403,19 +447,19 @@ export function RuleMapping({
                     data-invalid={invalid || undefined}
                     className={invalid ? "bg-destructive/5" : undefined}
                   >
-                    <TableCell className="min-w-44 align-top">
+                    <TableCell className={readOnly ? "align-top whitespace-normal" : "min-w-44 align-top"}>
                       <div className="flex flex-wrap items-center gap-1.5">
                         {field.name[locale]}
                         <ValueTypeBadge
                           kind={field.array ? "array" : field.json_type}
                           label={field.array ? `${field.logical_type}[]` : field.logical_type}
                         />
-                        {required.has(field.path) && <span className="text-xs text-destructive">{t("required")}</span>}
+                        {!readOnly && required.has(field.path) && <span className="text-xs text-destructive">{t("required")}</span>}
                       </div>
-                      <code className="text-xs text-muted-foreground">{field.path}</code>
+                      <code className="break-all text-xs text-muted-foreground">{field.path}</code>
                       {invalid && <p className="text-xs text-destructive">{t("mappingIssue")}</p>}
                     </TableCell>
-                    <TableCell className="align-top">
+                    <TableCell className={readOnly ? "align-top whitespace-normal" : "align-top"}>
                       <SourceEditor
                         sources={sourceOptions}
                         path={entry?.source_path}
@@ -423,19 +467,28 @@ export function RuleMapping({
                         onChange={(source_path) => update(field, { source_path })}
                       />
                     </TableCell>
-                    <TableCell className="min-w-28 max-w-52 align-top">
+                    <TableCell className={readOnly ? "align-top whitespace-normal" : "min-w-28 max-w-52 align-top"}>
                       {value ? (
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <code className="max-w-full truncate" title={value.display}>
-                            {value.display || '""'}
-                          </code>
+                        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                          {value.display.length > 96 ? (
+                            <details className="min-w-0">
+                              <summary className="text-primary cursor-pointer">{detail("expandValue")}</summary>
+                              <pre className="bg-muted mt-2 max-h-52 overflow-auto rounded-md p-2 text-xs break-all whitespace-pre-wrap">
+                                {value.display}
+                              </pre>
+                            </details>
+                          ) : (
+                            <code className={readOnly ? "break-all whitespace-pre-wrap" : "max-w-full truncate"} title={readOnly ? undefined : value.display}>
+                              {value.display || '""'}
+                            </code>
+                          )}
                           <ValueTypeBadge kind={value.value_type} />
                         </div>
                       ) : (
                         "—"
                       )}
                     </TableCell>
-                    <TableCell className="align-top">
+                    <TableCell className={readOnly ? "align-top whitespace-normal" : "align-top"}>
                       <DefaultEditor
                         field={field}
                         value={entry?.default}
@@ -476,25 +529,6 @@ export function RuleMapping({
             ))}
           </ul>
         </details>
-      )}
-      {!readOnly && optional.length > 0 && (
-        <div className="flex items-center gap-2">
-          <PlusIcon className="size-4 text-muted-foreground" />
-          <div className="w-56">
-            <AddChoice
-              label={t("addMapping")}
-              options={optional.map((field) => ({
-                id: field.path,
-                label: field.name[locale],
-                terms: `${field.name[locale]} ${field.path}`,
-              }))}
-              onSelect={(path) => {
-                const field = optional.find((item) => item.path === path);
-                if (field) update(field, {});
-              }}
-            />
-          </div>
-        </div>
       )}
     </section>
   );

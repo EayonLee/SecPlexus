@@ -5,7 +5,6 @@ import { zParsingRuleBody, zRulePreview } from "../../src/spx/api/ingest/schemas
 
 const definition = {
   parser: { type: "vrl", source: ". = parse_json!(.message)" },
-  match_conditions: null,
   additional_fields: [],
   event_contract_version: "v1",
   output_mappings: [],
@@ -53,7 +52,6 @@ test("accepts multiple OCSF events and output diagnostics in original sample gro
     compile_diagnostics: [],
     samples: [
       {
-        skipped: false,
         events: [{ class_uid: 4004 }, { class_uid: 4002 }],
         candidates: [
           { index: 0, class_uid: 4004, fields: [] },
@@ -62,7 +60,6 @@ test("accepts multiple OCSF events and output diagnostics in original sample gro
         diagnostics: [],
       },
       {
-        skipped: false,
         events: [],
         candidates: [{ index: 0, class_uid: 4004, fields: [] }],
         diagnostics: [{ index: 0, issue: { code: "missing_field", field: "time" } }],

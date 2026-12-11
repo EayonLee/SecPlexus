@@ -35,6 +35,7 @@ import { ListPagination, ListRecordLink } from "../components/list-controls";
 import { SearchField } from "../components/search-field";
 import { ListSurface, Toolbar } from "../components/toolbar";
 import { useListLocation } from "../components/use-list-location";
+import { ParsingRuleDetail } from "./parsing-rule-detail";
 import { ParsingRuleEditor } from "./parsing-rule-editor";
 
 export function ParsingRulesPage({ id }: { id?: string }) {
@@ -107,9 +108,7 @@ export function ParsingRulesPage({ id }: { id?: string }) {
   if (id) {
     const editor = {
       copyRequested,
-      readOnly,
       parsingRule: editing === "new" ? undefined : editing,
-      canWrite,
       onClose: () => router.push(parsingRuleHref()),
       onSave: async (saved: ApiParsingRuleDetail) => {
         const detailKey = [...parsingRuleKey, "detail", saved.id];
@@ -123,13 +122,17 @@ export function ParsingRulesPage({ id }: { id?: string }) {
     };
     return (
       <CollectionBoundary query={detail} pageTitle={t("parsingRules")} hasContent={!!editing} title={t("loadFailed")}>
-        {editing && (
-          <ParsingRuleEditor
-            key={`${id}:${copyRequested}:${readOnly}:${readOnly ? (detail.data?.version ?? "") : ""}`}
-            {...editor}
+        {readOnly && detail.data ? (
+          <ParsingRuleDetail
+            key={`${id}:${detail.data.version}`}
+            rule={detail.data}
+            canWrite={canWrite}
+            onClose={editor.onClose}
             onCopy={() => router.push(parsingRuleHref(id, "copy"))}
             onEdit={() => router.push(parsingRuleHref(id, "edit"))}
           />
+        ) : editing && (
+          <ParsingRuleEditor key={`${id}:${copyRequested}`} {...editor} />
         )}
       </CollectionBoundary>
     );

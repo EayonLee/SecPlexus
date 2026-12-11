@@ -1,5 +1,9 @@
 # 数据接入向导与解析规则编辑器实施计划
 
+本页保留早期接入与解析产品的决策依据。当前规则工作台使用[单页 VRL 规则契约](../ingest-parser-model/spec.md)，服务架构与验收使用[Go 迁移计划](../ingest-go-migration/plan.md)。
+
+本文中的提交链接指向当时审查的实现。当前 Ingest 的可执行入口及数据契约见[模块说明](../../../src/apps/ingest/README.md)。
+
 状态：已实施。交付目标和页面布局见[设计说明](spec.md)。
 
 ## 实施顺序
@@ -34,7 +38,7 @@
 | 试算 | `POST /api/v1/ingest/mappings/validate` 沿用 `ingest.mapping.write`。在现有编译、解析与投影路径中取中间字段，保留字段类型。普通设备接入路径无需保留调试用副本。编译失败展示规则级错误，单条解析失败关联样本索引。提取值仅用于当前授权试算响应；日志、审计摘要和浏览器持久化存储均不记录样本内容。 |
 | 权限与入口 | 新建接入点沿用接入点写权限。仅在具备相应读取和试算权限时提供绑定并验证规则的路径。只读角色可以查看已授权数据；所有创建、修改、删除仍由 Ingest 校验 IAM 权限。Console 保持现有职责。 |
 
-实现时从[接入页面](../../../src/apps/web/src/spx/pages/ingest.tsx)、[规则页面](../../../src/apps/web/src/spx/pages/mappings.tsx)、[试算处理器](../../../src/apps/ingest/internal/handler/admin.go)和[归一化逻辑](../../../src/apps/ingest/internal/normalizer/apply.go)入手。共用页面外壳和诊断组件；协议参数及字段映射逻辑留在各自业务页面。
+实现时从[接入页面](../../../src/apps/web/src/spx/pages/ingest.tsx)、[规则页面](../../../src/apps/web/src/spx/pages/mappings.tsx)、[试算处理器](https://github.com/EayonLee/SecPlexus/blob/612ee1741016110d95744ddfeeebd4f258f6c44c/src/apps/ingest/internal/handler/admin.go)和[归一化逻辑](https://github.com/EayonLee/SecPlexus/blob/612ee1741016110d95744ddfeeebd4f258f6c44c/src/apps/ingest/internal/normalizer/apply.go)入手。共用页面外壳和诊断组件；协议参数及字段映射逻辑留在各自业务页面。
 
 ## 验证矩阵
 

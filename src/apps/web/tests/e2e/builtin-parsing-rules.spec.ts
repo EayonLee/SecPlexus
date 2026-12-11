@@ -162,13 +162,16 @@ test("内置天眼流量探针规则可从模板创建接入并独立复制", as
         .toEqual(event);
     }
     await page.goto(`/ingest/parsing-rules/${ruleID}`);
-    const sampleBox = main.getByRole("textbox", { name: "样本 1", exact: true });
-    await expect(sampleBox).toHaveValue(sample);
-    await expect(sampleBox).not.toBeEditable();
-    await main.getByRole("textbox", { name: "样本 2", exact: true }).click();
+    await main.getByRole("button", { name: "样本原文", exact: true }).click();
+    const rawSample = main.locator('pre[data-slot="code-block-content"]');
+    await expect.poll(() => rawSample.textContent()).toBe(sample);
+    expect(await rawSample.evaluate((node: HTMLElement) => node.isContentEditable)).toBe(false);
+    await main.getByRole("combobox", { name: "日志样本", exact: true }).click();
+    await page.getByRole("option", { name: /^样本 2(?: ·|$)/ }).click();
     const preview = main.getByRole("region", { name: "事件预览" });
-    await preview.getByText("OCSF JSON", { exact: true }).click();
-    await expect(preview.locator("pre")).toContainText('"class_uid": 4003');
+    const json = preview.getByText("OCSF JSON", { exact: true });
+    await json.click();
+    await expect(json.locator("..").locator("pre")).toContainText('"class_uid": 4003');
     await main.getByRole("button", { name: "复制为自定义规则", exact: true }).click();
     await expect(page).toHaveURL(/\?copy=1$/);
     await main.getByLabel("名称", { exact: true }).fill(name);
@@ -177,8 +180,8 @@ test("内置天眼流量探针规则可从模板创建接入并独立复制", as
     await parseLogs.click();
     await expect(parseLogs).toBeDisabled();
     await main.getByRole("button", { name: "预览标准事件" }).click();
-    await preview.getByText("OCSF JSON", { exact: true }).click();
-    await expect(preview.locator("pre")).toContainText("/p%2Fq");
+    await json.click();
+    await expect(json.locator("..").locator("pre")).toContainText("/p%2Fq");
     await expect(main.getByRole("button", { name: "保存", exact: true })).toBeEnabled();
     const savedResponse = page.waitForResponse(
       (response) => response.url().endsWith("/api/v1/ingest/parsing-rules") && response.request().method() === "POST",
@@ -196,7 +199,8 @@ test("内置天眼流量探针规则可从模板创建接入并独立复制", as
     expect(storedCopy.samples).toEqual(samples);
     expect(storedCopy.samples[0]).toBe(sample);
     await page.goto(`/ingest/parsing-rules/${saved.id}`);
-    await expect(main.getByRole("textbox", { name: "样本 1", exact: true })).toHaveValue(sample);
+    await main.getByRole("button", { name: "样本原文", exact: true }).click();
+    await expect.poll(() => rawSample.textContent()).toBe(sample);
     expect(storedCopy.definition).toMatchObject(original.definition);
   } finally {
     try {

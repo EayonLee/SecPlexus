@@ -237,9 +237,6 @@ export function InputDetails({
                           ...(input.stats.discarded
                             ? [{ label: t("discardedCount"), value: format.number(input.stats.discarded) }]
                             : []),
-                          ...(input.stats.skipped
-                            ? [{ label: t("skippedCount"), value: format.number(input.stats.skipped) }]
-                            : []),
                           { label: t("outputEventCount"), value: format.number(input.stats.output_events) },
                         ]
                       : []),

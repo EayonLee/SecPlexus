@@ -10,6 +10,8 @@ test("generated inventory rejects unlisted files while leaving handwritten input
   try {
     const generated = [
       "src/apps/web/src/auth/extra.gen.ts",
+      "src/apps/ingest/internal/enum/extra.gen.go",
+      "src/apps/ingest/internal/repository/observation/extra.gen.go",
       "src/packages/go/result/extra.gen.go",
       "src/packages/go/iamclient/extra.gen.go",
     ];

@@ -40,7 +40,9 @@ export function SearchField({
           aria-label={placeholder}
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.nativeEvent.isComposing) onSubmit?.(event.currentTarget.value);
+            if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            onSubmit?.(event.currentTarget.value);
           }}
         />
       </InputGroup>

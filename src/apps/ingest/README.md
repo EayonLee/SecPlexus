@@ -6,14 +6,14 @@ Ingest 接收 HTTP、Syslog 和 Kafka 安全日志，以一条接入绑定一条
 
 ## 本地启动与验证
 
-填写[根环境模板](../../../.env.example)中的连接和服务凭据。已有开发依赖时，从仓库根目录运行：
+在宿主机[安装 VRL 执行器](#本地-vrl-执行器)，再填写[根环境模板](../../../.env.example)中的连接和服务凭据。已有开发依赖时，从仓库根目录运行：
 
 ```sh
 make config MODULES="iam console ingest web"
 make dev MODULES="iam console ingest web"
 ```
 
-`make dev` 在 Ingest 重新编译成功后一起重启接收和归档，使两者使用同一个可执行文件。启动前检查平台 Kafka 主题和归档消费组访问。
+`make dev` 先用重新编译的 Ingest 检查执行器版本。检查通过后一起重启接收和归档，使两者使用同一个可执行文件。检查失败时保留正在运行的进程。启动前检查平台 Kafka 主题和归档消费组访问。就绪探针检查 PostgreSQL 和 Redis；Kafka 的投递和归档进度需单独验证。
 
 使用 Compose 启动应用、基础依赖和事件归档时运行 `make compose-up`。镜像固定基础镜像摘要，接收和归档共用同一镜像。容器以非 root 用户运行，默认接收服务网络连接并写入标准输出。CI 构建镜像并在无网络条件下检查归档配置。 [Dockerfile](Dockerfile) · [Docker 镜像最佳实践](https://docs.docker.com/build/building/best-practices/#pin-base-image-versions)
 
@@ -28,13 +28,13 @@ curl --fail-with-body -X POST "${INGEST_BASE_URL}/api/v1/ingest/events/${INPUT_I
   --data '{"src":"192.0.2.12","dst":"198.51.100.4"}'
 ```
 
-源码启动的默认地址是 `http://127.0.0.1:8082`。Compose 可经 Web 的同源入口访问。测试报文需符合绑定规则，返回中的 `accepted` 是接入已确认处理的报文数，`skipped` 是未匹配、已处理的报文数。用接入诊断检查解析失败，用事件回查确认结果已到达 ClickHouse。
+源码启动的默认地址是 `http://127.0.0.1:8082`。Compose 可经 Web 的同源入口访问。测试报文需符合绑定规则，回执 `accepted` 是接入已确认处理的报文数，`rejected` 是未确认的报文数。用接入诊断检查解析失败，用事件回查确认结果已到达 ClickHouse。
 
 ## 工作流程
 
 ```mermaid
 flowchart LR
-    H["HTTP 设备推送"] --> R["接收与规则匹配"]
+    H["HTTP 设备推送"] --> R["接收与分帧"]
     S["Syslog TCP / UDP"] --> R
     K["外部 Kafka 主题"] --> R
     R -->|启用原文留存，先确认投递| B["secplexus.ingest.source-records"]
@@ -54,12 +54,12 @@ flowchart LR
 
 | 环节 | 操作及定位入口 |
 | --- | --- |
-| HTTP | 按接入校验 Bearer 令牌。JSON 请求体作为一条报文，纯文本和 NDJSON 按行。用 `accepted + skipped` 定位已确认前缀，依 `Retry-After` 重送未确认后缀。确认未知时可能重复。 [设备推送路由](src/api/device_events.rs) |
-| Syslog | 按接入监听 TCP 和 UDP，支持 RFC 3164、5424 和 TCP 分帧。部署时发布实际的监听端口。 [监听实现](src/sources/syslog.rs) · [端口配置](../../../docs/design/architecture/03-deployment-architecture.md#syslog-端口) |
-| 外部 Kafka | 从配置中的源主题消费。首次准备时固定本平台接收时间、执行快照和留存策略。平台确认事件或无正文诊断后提交源位点。相同的主题 UUID、分区、位点和候选位置产生相同事件 ID。命名凭据限定 bootstrap 地址，部署网络与 TLS 控制 broker 实际连通范围。 [消费与提交](src/sources/kafka.rs) · [配置](config.yaml) |
-| 解析及确认 | 每个已启用接入绑定一条规则。接入经匹配后交给规则所选的解析器。当前 VRL 从 `.message` 读取原始文本，从 `%received_at` 读取接收时间（Unix 毫秒）。每条报文可产生多个单独校验的事件候选。 [接收逻辑](src/inputs/receive.rs) · [VRL 契约](src/parsing_rules/vrl.rs) · [OCSF 校验](src/events.rs) |
-| 平台 Kafka | 图中是默认命名。三个主题及两个归档消费组由 `SPX_KAFKA_NAMESPACE` 与固定后缀组合。每套部署使用同一且唯一的命名空间。 [主题和组定义](schema/kafka-resources.json) · [主题管理](src/kafka/admin.rs) |
-| 归档及回查 | 归档进程确认 ClickHouse 写入、或确认永久失败已进入诊断主题后提交平台位点。按事件 ID 和发生时间窗读取 Event。 [归档循环](src/archive.rs) · [事件仓储](src/repository/event_store.rs) |
+| HTTP | 按接入校验 Bearer 令牌。并发读取请求体数同时受请求数上限和在途字节预算约束。JSON 请求体作为一条报文，纯文本和 NDJSON 按行。用 `accepted` 定位已确认前缀，依 `Retry-After` 重送未确认后缀。确认未知时可能重复。 [设备推送路由](internal/router/device_events.go) |
+| Syslog | 按接入监听 TCP 和 UDP，支持 RFC 3164、5424 和 TCP 分帧。部署时发布实际的监听端口。 [监听实现](internal/connection/syslog/listener.go) · [端口配置](../../../docs/design/architecture/03-deployment-architecture.md#syslog-端口) |
+| 外部 Kafka | 从配置中的源主题消费。首次准备时固定本平台接收时间、执行快照和留存策略。平台确认事件或无正文诊断后提交源位点。相同的主题 UUID、分区、位点和候选位置产生相同事件 ID。命名凭据限定 bootstrap 地址，部署网络与 TLS 控制 broker 实际连通范围。 [消费与提交](internal/service/ingestion/kafka_source.go) · [配置](config.yaml) |
+| 解析及确认 | 每个已启用接入绑定一条规则。报文分帧后交给所绑定规则的解析器。当前 VRL 从 `.message` 读取原始文本，从 `%received_at` 读取接收时间（Unix 毫秒）。每条报文可产生多个单独校验的事件候选。 [接收逻辑](internal/service/ingestion/record.go) · [VRL 契约](../../packages/rust/vrl-runner/src/engine.rs) · [OCSF 校验](internal/service/event/normalization.go) |
+| 平台 Kafka | 图中是默认命名。三个主题及两个归档消费组由 `SPX_KAFKA_NAMESPACE` 与固定后缀组合。每套部署使用同一且唯一的命名空间。 [主题和组定义](schema/kafka-resources.json) · [主题管理](internal/connection/kafka/admin.go) |
+| 归档及回查 | 归档进程确认 ClickHouse 写入、或确认永久失败已进入诊断主题后提交平台位点。按事件 ID 和发生时间窗读取 Event。 [归档循环](internal/service/archive/archive.go) · [事件仓储](internal/repository/eventstore/store.go) |
 
 ## 接口与契约
 
@@ -68,8 +68,8 @@ flowchart LR
 | 资源 | 契约 |
 | --- | --- |
 | `/inputs` | 管理接入及协议参数。绑定时提交规则 ID 与预期版本，厂商及产品来自规则。原文留存默认关闭，开启时配置保留天数和单条字节上限。 |
-| `/parsing-rules` | 按名称、厂商或产品搜索。 `template=true` 筛选可用于接入的内置规则。保存 `definition` 与有序样例。定义包含匹配条件、带类型标记的解析器、补充字段和输出映射。更新和删除提交当前 `version`。 |
-| `POST /parsing-rules/preview` | 分别试验匹配、解析字段或标准事件。返回源字段类型、编译位置或归一化诊断。保存时服务端重新执行完整规则。 |
+| `/parsing-rules` | 按名称、厂商或产品搜索。 `template=true` 筛选可用于接入的内置规则。保存 `definition` 与有序样例。定义包含带类型标记的解析器、补充字段和输出映射。更新和删除提交当前 `version`。 |
+| `POST /parsing-rules/preview` | 支持解析字段和标准事件两个预览阶段。返回源字段类型、编译位置或归一化诊断。保存时服务端重新执行完整规则。 |
 | `GET /parsing-rules/:id/preview` | 重放已保存的样例。 |
 | `/event-schema` | 读取受支持的 OCSF 类、字段、约束和目录版本。 |
 | `GET /events/:id` | 按非零 UUID 回查标准事件，使用 RFC 3339 的 `from` 与 `to`，限定在最多 31 天的半开区间。 |
@@ -77,7 +77,7 @@ flowchart LR
 | `GET /events/:id/raw-data/download` | 下载原始字节，另需 `ingest.events.download_raw`，下载时写审计。 |
 | `GET /inputs/:id/source-records/:record_id` | 用接入诊断给出的来源记录 ID 与 `received_at` 毫秒定位原文。需接入读取及原文权限，路径后加 `/download` 下载。 |
 
-内置规则可查看和复制。规则目录登记固定 UUID、协议、带类型标记的解析器及随产品分发的样例。当前 VRL 变体的 `source_file` 指定要编入二进制的脚本。运行 `pnpm catalogs:generate` 更新嵌入入口。 [内置规则目录](schema/parsing_rules/builtin.json) · [Serde 带标签枚举](https://serde.rs/enum-representations.html#internally-tagged)
+内置规则可查看和复制。规则目录登记固定 UUID、协议、带类型标记的解析器及随产品分发的样例。当前 VRL 变体的 `source_file` 指定要编入二进制的脚本。规则、脚本与样例由 Go 的 embed 在构建时打包。 [内置规则目录](schema/parsing_rules/builtin.json) · [规则定义](internal/service/parsingrule/definition.go)
 
 安装按 UUID 同步，内容变化递增版本，重复安装同一内容保持版本。CI 验证数据库安装，并将随产品分发的样例和规则专用目录里的回归样例送入 OCSF 验证。 [输出校验器](schema/events/check_published.py)
 
@@ -85,14 +85,14 @@ flowchart LR
 
 | 存储 | 维护边界 |
 | --- | --- |
-| PostgreSQL | [迁移](migrations/pg)管理接入、规则、Kafka 分区执行快照和审计出箱。业务变更与审计在同一事务提交。 |
-| Redis | [流量与限流键](schema/redis-keys.json)记录 HTTP 限流和按接入、UTC 分钟聚合的短期统计。统计区分来源、未匹配报文和标准输出。最近 20 条已确认诊断另有短期索引，只保存诊断和定位字段。 |
+| PostgreSQL | [迁移](migrations/postgresql)管理接入、规则、Kafka 分区执行快照和审计出箱。业务变更与审计在同一事务提交。 |
+| Redis | [流量与限流键](schema/redis-keys.json)记录 HTTP 限流和按接入、UTC 分钟聚合的短期统计。统计区分接收、解析结论和标准输出。最近 20 条已确认诊断另有短期索引，只保存诊断和定位字段。 |
 | Kafka | 标准与诊断主题默认保留 7 天。原文投递使用独立主题和消费组，Kafka 保留 24 小时供归档恢复。主题及组名以[资源契约](schema/kafka-resources.json)为准。 |
 | ClickHouse | `events` 按时间 UTC 月分区，保存标准事件及检索投影。`source_records` 独立保存 `raw_data` 原字节，查询直接限制到期时间，TTL 负责清理。[事件投影](schema/events/projection.json) · [原文 DDL](migrations/clickhouse/00001_source_records.sql) |
 
 ### Event 字段与存储设计
 
-平台契约 `v1` 固定采用 OCSF 1.10.0。[契约源](schema/events/event-contract.json)维护受支持类及平台补充，[生成脚本](schema/events/generate.py)根据固定上游版本生成[字段目录](schema/events/catalog.json)，[运行校验](src/events.rs)消费该目录。上游许可见 [LICENSE](schema/events/upstream/LICENSE) 和 [NOTICE](schema/events/upstream/NOTICE)。
+平台契约 `v1` 固定采用 OCSF 1.10.0。[契约源](schema/events/event-contract.json)维护受支持类及平台补充，[生成脚本](schema/events/generate.py)根据固定上游版本生成[字段目录](schema/events/catalog.json)，[运行校验](internal/service/event/normalization.go)消费该目录。上游许可见 [LICENSE](schema/events/upstream/LICENSE) 和 [NOTICE](schema/events/upstream/NOTICE)。
 
 HTTP 和 DNS 事件提供 `connection_info` 时，该对象必须包含 `direction_id`。内置规则在来源未提供方向时使用 OCSF 的未知值 `0`。 [OCSF 网络连接对象](https://github.com/ocsf/ocsf-schema/blob/v1.10.0/objects/network_connection_info.json)
 
@@ -100,39 +100,48 @@ HTTP 和 DNS 事件提供 `connection_info` 时，该对象必须包含 `directi
 
 ## 开发与运维
 
-### 代码目录与平台契约
+### 按任务查代码
 
-`main.rs` 是命令入口。`startup/` 装配接收及归档。按职责到 `sources/` 查协议，到 `inputs/` 查接入配置和接收逻辑，到 `parsing_rules/` 查规则定义、解析器、预览和内置规则，到 `events.rs` 查 OCSF 校验，到 `archive.rs` 查交付。HTTP 资源在 `api/`，查询和存储在 `repository/`，共享 Kafka 管理及分区交接在 `kafka/`。原生连接、日志和 IAM 调用复用[共享 crate](../../packages/README.md#rust-crate)。
+| 要修改的内容 | 入口和边界 |
+| --- | --- |
+| 服务启动、优雅关闭、运维命令 | [cmd](cmd) 分发命令，[bootstrap](internal/bootstrap) 一次性装配依赖。接收和归档是同一二进制的两个独立进程。 |
+| API、鉴权、请求响应 | [router](internal/router) 在同一 Gin engine 下注册业务路由。[handler](internal/handler) 解析请求，[model](internal/model) 定义 HTTP 契约。管理接口复用平台 IAM 和 result，设备认证与批次确认独立。 |
+| 接入配置和实收 | [input](internal/service/input) 管理协议参数、绑定和令牌，[ingestion](internal/service/ingestion) 负责实时接收、处置与确认。Syslog 分帧、Kafka 客户端与 VRL 管道在 [connection](internal/connection)。 |
+| 规则与标准事件 | [parsingrule](internal/service/parsingrule) 校验规则并执行字段映射，[event](internal/service/event) 处理 OCSF 校验、元数据和导出。预览、CLI 和实收复用相同规则定义与校验器。 |
+| 持久化 | [repository](internal/repository) 拥有 PostgreSQL 查询和事务。[eventstore](internal/repository/eventstore) 拥有 ClickHouse 投影与迁移，[observation](internal/repository/observation) 保存 Redis 限流和短期观测。 |
 
-### Rust 开发
+### 本地 VRL 执行器
 
-构建使用仓库固定的 Rust 工具链。librdkafka 需要 C 工具链、CMake 和 OpenSSL 开发库。Linux 和 macOS 使用 `pkg-config` 查找系统库。Windows x64 安装 Visual Studio C++ Build Tools，通过 vcpkg 安装 `openssl:x64-windows`，将 `OPENSSL_DIR` 和 `OPENSSL_ROOT_DIR` 指向 vcpkg 的 `installed/x64-windows`，并将其中的 `bin` 加到 PATH 以加载 OpenSSL DLL。 [rust-openssl 构建文档](https://docs.rs/openssl/latest/openssl/#building) · [Windows CI 配置](../../../.github/workflows/ci.yml)
+Go 服务从 `PATH` 启动 `ingest-vrl`，通过私有管道核对协议和 [VRL 引擎](https://github.com/vectordotdev/vrl)版本。源码启动、规则诊断和容器使用相同的执行方式。执行器不监听端口，不接收数据库或 IAM 凭据。实收按规则 UUID 与版本缓存最多 128 条已编译规则。相同冷版本的并发请求共用一次编译，失败可重试。执行器中断时，外部 Kafka 位点不会得到确认。
 
-用 [rustup](https://rustup.rs/) 安装 Rust。仓库根目录的 `rust-toolchain.toml` 选择版本。启动脚本优先使用 PATH 中的 Cargo，其次检查 rustup 的标准安装目录。直接运行 Cargo 命令时，在当前终端加载 rustup 的环境配置或将 Cargo 的 `bin` 目录加入 PATH。
+1. 按当前代码的[执行器版本](../../packages/rust/vrl-runner/Cargo.toml)，在 [GitHub Releases](https://github.com/EayonLee/SecPlexus/releases) 找标签 `ingest-vrl-v<版本>`。下载对应平台的包及 `SHA256SUMS`。
+2. 将下载包的 SHA-256 与 `SHA256SUMS` 中同名文件的记录比对。macOS 可用 `shasum -a 256 <文件>`，Linux 可用 `sha256sum <文件>`，Windows 可用 `Get-FileHash -Algorithm SHA256 <文件>`。
+3. 解压后将可执行文件放进已加入 `PATH` 的工具目录。运行 `make config MODULES=ingest` 校验。缺失或版本不符时，启动在迁移前退出并提示安装。只构建 Go 程序时无需执行器。
 
-开发和测试构建默认仅保留文件名和行号，用于定位错误堆栈并缩小 `target/debug/`。需要在调试器里查看局部变量时，用 `CARGO_PROFILE_DEV_DEBUG=2` 运行开发构建。 [Cargo 调试信息级别](https://doc.rust-lang.org/cargo/reference/profiles.html#debug)
-
-实时接入共用一个编译缓存和同一池 CPU 额度。规则 ID 与版本决定可复用的编译产物。同一版本的并发缓存未命中合并编译，达到容量时逐条淘汰。阻塞任务持有实际使用的 CPU 和报文字节额度，调用方取消等待后也按任务生命周期释放。 [执行预算与缓存](src/inputs/execution.rs)
+| 平台 | 下载包 |
+| --- | --- |
+| Ubuntu 24.04 x86-64 | `ingest-vrl-linux-amd64.tar.gz` |
+| Apple 芯片 Mac | `ingest-vrl-darwin-arm64.tar.gz` |
+| Windows x86-64 | `ingest-vrl-windows-amd64.tar.gz` |
 
 ```sh
-cargo test --locked -p spx-ingest
-cargo clippy --workspace --locked --all-targets -- -D warnings
-cargo bench --locked -p spx-ingest --bench sample-processing
-cargo run --locked -p spx-ingest -- check-rule --builtin fd834b21-9f44-48c3-83cf-ddcaaa49dec3 --received-at-ms 1787000000000 \
-  src/apps/ingest/schema/parsing_rules/testdata/skyeye/kafka-json/http-post-ipv6.input.log
+go run ./src/apps/ingest/cmd check-runner --print-path
+go run ./src/apps/ingest/cmd check-rule --builtin fd834b21-9f44-48c3-83cf-ddcaaa49dec3 --received-at-ms 1787000000000 src/apps/ingest/schema/parsing_rules/testdata/skyeye/kafka-json/http-post-ipv6.input.log
 ```
 
-目录漂移检查使用 `ocsf-schema-compiler==1.0.1` 执行 `python src/apps/ingest/schema/events/generate.py --check`。CI 读取内置规则目录，调用实际二进制生成事件并校验固定版本的 OCSF 输出。 [输出校验器](schema/events/check_published.py)真实组件和容量验证见[测试指南](../../../docs/development/testing.md)及[容量规范](../../../docs/plans/event-contract/performance.md)。
+VRL 执行器的开发、锁定依赖和构建规则归 [Rust 工作区](../../packages/rust/Cargo.toml)。按指定路径重放或诊断时，可向 `check-runner`、`check-rule` 或 `serve` 传入 `--runner`。
 
-### PostgreSQL 查询
+维护者发布执行器时，从通过 CI 的主分支提交创建与 Cargo 版本一致的标签，再从该标签运行 [Publish Ingest VRL](../../../.github/workflows/ingest-vrl-release.yml)。工作流会解包并用真实 Go 客户端校验各平台执行器，全部通过后发布下载包和校验和。发布后更新执行器二进制应提升 Cargo 版本并使用新标签。普通 CI 的 Linux 临时产物用于本次集成验收。
 
-复杂 SQL 放在 [sql/queries](sql/queries) 中，各资源对应[仓储](src/repository)。修改查询或表结构后，在隔离 PostgreSQL 上运行迁移，再从模块目录执行 `cargo sqlx prepare -- --locked` 更新离线元数据。验证用 `cargo sqlx prepare --check -- --locked`。CI 也会跑这一步。
+### PostgreSQL 查询与迁移
 
-`ingest migrate` 维护 `public.spx_ingest_migrations`。开发启动在应用迁移之前调用只读的 `ingest check-database` 核对数据库基线。发现已有 `ingest` schema 且缺少当前迁移账本时，先核对连接的库和源码版本。需要继续使用旧接入、规则和待投递审计时，使用与该库匹配的源码。切换到当前开发基线时，按[开发基线重建](../../../docs/development/configuration.md#未发布开发基线的重建)分配独立资源。
+[业务 SQL](internal/repository/queries) 按资源维护，`make sqlc` 生成查询代码，`make sqlc-check` 检查漂移，`make sqlc-vet` 在隔离数据库验证查询。[Goose 基线](migrations/postgresql) 拥有 `ingest.goose_db_version` 迁移账本。接入更新在同一事务中核对绑定规则和版本、修改记录、写审计出箱。外部 IAM 投递在事务提交后进行。
+
+开发启动先执行只读 `check-database`。如果目标模式已有业务表却没有当前账本，会在写入前停止。为本次未发布的迁移分配空数据库，原开发库不自动转换或删除。运维步骤见[配置指南](../../../docs/development/configuration.md)。归档还需要独立的 ClickHouse DDL，所以 [migrations](migrations) 按存储系统分目录。
 
 ### ClickHouse 事件存储
 
-在根目录运行 `make event-store ACTION=check-event-store` 核对 schema 和归档权限。独立部署先运行 `init-event-topics` 和 `migrate-event-store`，再用 `check-kafka --store` 核对归档所需的主题及消费组权限，最后启动 `store-events`。`store-events` 的回环 `/health/ready` 分别报告 `events` 和 `source_records`，等待初次分配并且两条通道均能处理批次时返回 200。Compose 默认使用 8083，源码启动可通过 `SPX_INGEST_ARCHIVE_HEALTH_PORT` 指定固定端口。一条通道失败时独立重建消费者，从 broker 确认位点恢复。源位点过期时核对受影响分区与缺口，保留消费组和主题身份。 [运行及恢复](../../../docs/plans/event-contract/storage.md)
+在根目录运行 `make event-store ACTION=check-event-store` 核对 schema 和归档权限。独立部署先运行 `init-event-topics` 和 `migrate-event-store`，再用 `check-kafka --store` 核对归档所需的主题及消费组权限，最后启动 `store-events`。`store-events` 的回环 `/health/ready` 分别报告 `events` 和 `source_records`，等待初次分配并且两条通道均能处理批次时返回 200。Compose 默认使用 8083，源码启动可通过 `SPX_INGEST_ARCHIVE_HEALTH_PORT` 指定固定端口。一条通道失败时独立重建消费者，从 broker 确认位点恢复。查询归档位点遇到协调器首次启动或换主时，最多额外查询四次，等待受请求截止时间约束。权限错误直接返回。没有拿到位点的原文不能标记为归档完成。源位点过期时核对受影响分区与缺口，保留消费组和主题身份。 [运行及恢复](../../../docs/plans/event-contract/storage.md)
 
 ### 修改已有主题的保留期
 
@@ -142,4 +151,6 @@ cargo run --locked -p spx-ingest -- check-rule --builtin fd834b21-9f44-48c3-83cf
 
 使用 `ingest --help` 查看命令。`check-config` 和 `check-store-config` 检查运行设置，`check-kafka` 检查平台主题。开发日志按接收与归档分文件，容器输出由 Docker 收集。用请求 ID 或接入 ID 关联日志和审计，接收失败再查诊断主题和消费组进度。原文查看与下载具备独立权限，需等待 IAM 审计确认。原文缺行时用 Kafka 确认的分区、位点和归档进度区分积压与无法取回。普通事件详情可用 `format=ocsf` 下载上游事件 JSON。 [结构化日志与错误定位](../../../docs/development/observability.md)
 
-停止接收时，所有协议任务同时收到关闭信号。Syslog 停止监听后等待已接收报文的 TCP 任务。协议任务共用 15 秒关闭窗口，超时记录接入 ID。 [通道监督](src/sources.rs)
+停止接收时，HTTP 监听器与接入任务接收同一取消信号，连接池和执行器在工作任务退出后关闭。 [服务生命周期](internal/bootstrap/serve.go) · [接入监督](internal/service/ingestion/socket_inputs.go)
+
+真实组件、备份恢复和浏览器测试见[测试指南](../../../docs/development/testing.md)。吞吐、P99 及包括执行器在内的内存比较见[容量验收](../../../tests/performance/README.md)和[当前迁移记录](../../../docs/plans/ingest-go-migration/plan.md)。

@@ -1,5 +1,7 @@
 # 平台架构审查与整改顺序
 
+本文中的提交链接指向当时审查的实现。当前 Ingest 的可执行入口及数据契约见[模块说明](../../../src/apps/ingest/README.md)。
+
 当前已完成源码入口、迁移、现有规范与目标设计的首轮静态对照。每一阶段在此登记“发现、影响、归属、修改及验证结果”，能由既有专题承接的任务链接回原计划。上线结论以对应服务、数据库或浏览器的实测为准。
 
 仓库入口、模块边界、事件交付、Web 维护和验证链路的逐项审查见[仓库审查表](review.md)。
@@ -10,9 +12,9 @@
 |---|---|---|
 | 应用运行方式 | [启动脚本](../../../scripts/start.mjs) 和[构建脚本](../../../scripts/build.mjs) 分别列出应用，[环境注入](../../../scripts/environment.mjs) 另行选择模块权限。新增应用可能只进入部分入口。 | 合并重复的可运行应用清单及其命令能力，环境权限维持显式最小范围。测试从根入口分别选择四个应用，核对离线配置检查、产物、启动、就绪与只停止所选运行资源的实际语义；停止若仅支持整栈则验证仅清理本栈，并在 README 明示。 |
 | 目录与依赖方向 | 三套 Go 服务的路由、DTO 和后台消费曾使用不同入口。 | 已细化[后端结构指南](../../development/backend-structure.md)，并给共享 Go lint 增加路由、业务和驱动之间的导入检查。各模块的变更见下方。 |
-| Ingest 用例边界 | 保存、预览和运行时加载已复用归一化业务包的[规则编译入口](../../../src/apps/ingest/internal/normalizer/definition.go)。仓储保存规则及修订，IAM 服务凭证启动时可校验权限目录。 | 核对两个操作者并发修改同一规则时的可见结果，必要时用已读版本作更新前置条件。 |
+| Ingest 用例边界 | 保存、预览和运行时加载已复用归一化业务包的[规则编译入口](https://github.com/EayonLee/SecPlexus/blob/612ee1741016110d95744ddfeeebd4f258f6c44c/src/apps/ingest/internal/normalizer/definition.go)。仓储保存规则及修订，IAM 服务凭证启动时可校验权限目录。 | 核对两个操作者并发修改同一规则时的可见结果，必要时用已读版本作更新前置条件。 |
 | 服务时间 | 本地重启时 Go 结构化日志以宿主偏移序列化时间。共享 [logging](../../../src/packages/go/logging/logging.go) 未显式将日志时间字段转为 UTC。 | 统一共享处理器的 UTC 输出，并以非 UTC 的 `TZ` 环境运行跨服务回归，核对日志、响应和已有数据格式。 |
-| 数据所有权 | [存储包注释](../../../src/apps/ingest/internal/repository/database.go) 仍描述两张表和下游持有 CK；已有[审计 outbox 迁移](../../../src/apps/ingest/migrations/postgresql/00003_audit_outbox.sql)。[数据库规范](../../development/database-design.md) 的通用描述包含 PG 专属主键与时间类型。 | 及时修正现有 PG 职责说明。实施 CK 时将通用规则、PG 与 CK 特有约束分开，给迁移测试表补真实 CK 层。outbox 的审计 JSON 与标准 Event 各有契约。阶段验收按实库状态分别核对。 |
+| 数据所有权 | [存储包注释](https://github.com/EayonLee/SecPlexus/blob/612ee1741016110d95744ddfeeebd4f258f6c44c/src/apps/ingest/internal/repository/database.go) 仍描述两张表和下游持有 CK；已有审计 outbox 迁移（当期设计）。[数据库规范](../../development/database-design.md) 的通用描述包含 PG 专属主键与时间类型。 | 及时修正现有 PG 职责说明。实施 CK 时将通用规则、PG 与 CK 特有约束分开，给迁移测试表补真实 CK 层。outbox 的审计 JSON 与标准 Event 各有契约。阶段验收按实库状态分别核对。 |
 | 治理与生成物 | 现行共享生成范围为权限和结果码；标准字段的中文名、运行库的实际列结构、字段消费类型均会随版本演进。 | 由[Event 计划](../event-contract/plan.md)落实单一字段目录、物理投影和双向漂移负例；有首个跨模块消费者时才扩展生成物规则。 |
 | 工程工具及构建 | 根 sqlc 配置、vet 临时文件、迁移边界 CLI 和 Web 镜像规则的审查证据已归档。 | 依据[仓库布局整改计划](../repository-layout/plan.md)逐项回归。应用结构检查的入口也必须通过“违规输入导致命令失败”的负例。 |
 

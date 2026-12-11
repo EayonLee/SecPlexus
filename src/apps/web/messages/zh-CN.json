@@ -369,7 +369,6 @@
   "Ingest": {
     "recentDiagnostics": "近期解析诊断",
     "openRaw": "原始日志",
-    "skippedCount": "规则未匹配",
 
     "retainRaw": "留存原始日志",
     "retentionDays": "保留天数",
@@ -578,17 +577,16 @@
     "size": "{bytes} 字节"
   },
   "RuleWorkbench": {
+    "noSourceResults": "没有符合搜索条件的源字段。",
+    "selectSample": "选择样本",
+    "searchSource": "搜索源字段",
+    "previewStale": "草稿已修改，请重新预览后保存。",
+    "eventParsing": "事件解析",
+    "expandScript": "放大脚本编辑器",
     "mappingIssue": "请检查此字段映射",
 
     "basic": "基础信息",
-    "configuration": "解析配置",
-    "parser": "解析方式",
-    "testMatch": "测试匹配",
-    "matched": "匹配",
     "fieldsEmpty": "添加样例日志并运行解析后，这里显示解析字段。",
-    "removeCondition": "删除条件",
-    "matchSyntax": "每行一个值。正则不支持前后查找和反向引用。",
-    "checkMatchCondition": "请检查条件值或正则表达式。",
 
     "valueType": "类型",
     "unset": "未设置",
@@ -610,19 +608,8 @@
     "removeField": "移除字段",
     "platformFields": "平台生成字段",
     "addMapping": "添加标准字段",
-    "match": "匹配条件",
-    "matchMode": "条件关系",
-    "all": "全部满足",
-    "any": "任一满足",
-    "contains": "包含",
-    "not_contains": "不包含",
-    "regex": "正则匹配",
-    "matchOperator": "运算符",
-    "matchValues": "每行一个值",
-    "addCondition": "添加条件",
     "parsedFields": "解析字段",
     "addField": "添加字段",
-    "skipped": "样例不符合匹配条件",
     "candidate": "候选",
     "candidateNumber": "候选 {number}",
     "additionalField": "补充字段",
@@ -634,6 +621,17 @@
     "checkField": "请填写此项，最多 {limit} 个字符。",
     "conflict": "规则已被修改或名称已被使用。当前草稿仍可编辑。"
   },
+  "RuleDetail": {
+    "expandValue": "展开长值",
+    "anyProtocol": "不限协议",
+    "version": "版本",
+    "updated": "更新时间",
+    "sampleWithTypes": "{label} · {names}",
+    "sampleRaw": "样本原文",
+    "previewError": "无法加载样本解析结果。",
+    "sampleDoesNotProduceType": "当前样本未生成此事件类型。",
+    "noMappings": "此事件类型未配置字段映射。"
+  },
   "RuleSamplePreview": {
     "sampleTooLarge": "样例为 {actual, number} 字节，上限为 {limit, number} 字节。",
     "field": "字段",
@@ -644,7 +642,8 @@
     "eventWithName": "事件 {number} · {name}",
     "candidateNumber": "候选 {number}",
     "location": "第 {line} 行，第 {column} 列",
-    "uncoveredClasses": "样例未生成以下事件类型：{names}。"
+    "uncoveredClasses": "这些样例尚未覆盖：{names}。",
+    "structuredValue": "展开 JSON 值"
   },
   "IngestSetup": {
     "sampleWorkspace": "样本与结果",

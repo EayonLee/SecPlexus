@@ -1,5 +1,7 @@
 # SecPlexus 标准事件契约
 
+本文中的提交链接指向当时审查的实现。当前 Ingest 的可执行入口及数据契约见[模块说明](../../../src/apps/ingest/README.md)。
+
 Event 规范和所有权已确认，当前 ClickHouse 存储与查询见[事件存储](storage.md)。这里的 Event 指接入后供检测、检索和分析使用的一条标准化安全记录。事件产生告警的条件、告警聚合和案件状态由各自业务定义。
 
 现行平台契约为 `v1`，字段以锁定的 OCSF 1.10.0 为准。多类日志、异常 Event 和验收出口按[首次发行基线](../first-release-baseline/spec.md)执行。
@@ -15,11 +17,11 @@ Event 规范和所有权已确认，当前 ClickHouse 存储与查询见[事件�
 
 **权威定义跟随领域所有者，公共包负责分发。** 模块内维护可跨语言读取的 JSON；确有多个代码消费者时，将同版本派生的消费类型与枚举发布到 `src/packages/` 的相应语言包，CI 通过重新生成检查漂移。模块私有仓储类型、ClickHouse 行结构、HTTP DTO、告警转换策略仍归各自模块。Web 通过拥有者的授权 API 发现运行中的字段与枚举。后台消费方构建时绑定已发布契约，消费消息时按版本解释。Alert 运行时目录在确有界面需要时由 correlator 暴露。
 
-预览和实时接入共同使用 `normalizer.Result` 保存候选字段、未映射项和折算警告。`pipeline.Event` 持有消息正文和发布元数据，标准流正文为校验通过的根级 OCSF JSON。诊断消息经同一发布器发送到独立主题。字段定义仍由 JSON 契约拥有，跨模块的强类型消费代码在出现实际消费者时从同版契约派生。[归一化实现](../../../src/apps/ingest/internal/normalizer/apply.go) · [事件发布](../../../src/apps/ingest/internal/service/pipeline/pipeline.go) · [ClickHouse 存储设计](storage.md)
+预览和实时接入共同使用 `normalizer.Result` 保存候选字段、未映射项和折算警告。`pipeline.Event` 持有消息正文和发布元数据，标准流正文为校验通过的根级 OCSF JSON。诊断消息经同一发布器发送到独立主题。字段定义仍由 JSON 契约拥有，跨模块的强类型消费代码在出现实际消费者时从同版契约派生。[归一化实现](https://github.com/EayonLee/SecPlexus/blob/837fefdfab8a436508b88b4b9e5098bed6266efe/src/apps/ingest/internal/normalizer/apply.go) · [事件发布](https://github.com/EayonLee/SecPlexus/blob/80e187420472c7b5430c62fe2ab4bc3c5d5314a7/src/apps/ingest/internal/pipeline/pipeline.go) · [ClickHouse 存储设计](storage.md)
 
 ## 标准及所有权
 
-首版平台契约的目标基线为 OCSF 1.10.0。平台选择支持的事件类、对象和扩展，沿用上游英文路径、类型、枚举编码与语义。每个已支持的类满足所选版本的必填字段和条件约束。首条验证链路采用已有 FortiGate 流量样本对应的 Network Activity。版本化规则产出的标准事件标记 1.10.0。存量规则切换前需逐项核对实际输出与消费者支持范围。[OCSF 版本文件](https://github.com/ocsf/ocsf-schema/blob/1.10/version.json) · [网络活动定义](https://github.com/ocsf/ocsf-schema/blob/1.10/events/network/network_activity.json) · [现有事件组装](../../../src/apps/ingest/internal/service/pipeline/pipeline.go)
+首版平台契约的目标基线为 OCSF 1.10.0。平台选择支持的事件类、对象和扩展，沿用上游英文路径、类型、枚举编码与语义。每个已支持的类满足所选版本的必填字段和条件约束。首条验证链路采用已有 FortiGate 流量样本对应的 Network Activity。版本化规则产出的标准事件标记 1.10.0。存量规则切换前需逐项核对实际输出与消费者支持范围。[OCSF 版本文件](https://github.com/ocsf/ocsf-schema/blob/1.10/version.json) · [网络活动定义](https://github.com/ocsf/ocsf-schema/blob/1.10/events/network/network_activity.json) · [现有事件组装](https://github.com/EayonLee/SecPlexus/blob/80e187420472c7b5430c62fe2ab4bc3c5d5314a7/src/apps/ingest/internal/pipeline/pipeline.go)
 
 **Ingest 拥有标准事件契约，唯一权威定义放在 `src/apps/ingest/schema/events/`，以 JSON 随代码版本管理。** 清单锁定 OCSF 版本、提交、支持的事件类及平台契约版本。同目录保存构建所需的上游定义、许可证和平台扩展。解析继承及对象引用后形成按事件类查询的字段目录。上游标准字段保留原有英文路径与枚举编号。[官方字段字典](https://github.com/ocsf/ocsf-schema/blob/1.10/dictionary.json)
 

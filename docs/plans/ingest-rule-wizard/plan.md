@@ -1,5 +1,7 @@
 # 解析规则四步向导与事件契约实施计划
 
+本页保留早期接入与解析产品的决策依据。当前规则工作台使用[单页 VRL 规则契约](../ingest-parser-model/spec.md)，服务架构与验收使用[Go 迁移计划](../ingest-go-migration/plan.md)。
+
 状态：已实施，核心流程已验收，持续容量待验证 · 2026-11-27
 需求与验收标准见[规格](spec.md)。本计划承接[混合日志解析](../ingest-mixed-event-parsing/spec.md)、[规则清理](../ingest-rule-cleanup/spec.md)和[事件存储设计](../event-contract/storage.md)。本次范围包含解析规则的新建、编辑和查看，与数据接入的模板选择、样本验证、引用跳转和诊断衔接。执行以本文的样本向导、全字段目录和单一 `v1` 决策为准。
 
