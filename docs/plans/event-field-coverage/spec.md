@@ -1,5 +1,7 @@
 # 事件字段覆盖与映射要求
 
+本文中的提交链接指向当时审查的实现。当前 Ingest 的可执行入口及数据契约见[模块说明](../../../src/apps/ingest/README.md)。
+
 状态：已实现，术语的运营人员复核待完成。标准基线为 OCSF 1.10.0。范围覆盖 Ingest 当前目录中的全部事件类，以及 Web、Kafka、ClickHouse 和下游分析共同使用的字段契约。[实施计划](plan.md)
 
 ## 审查结论
@@ -9,16 +11,16 @@
 | 已核实的问题 | 对接入和调查的影响 |
 |---|---|
 | 设备身份、操作者和目标用户的合法表达被收窄。文件、进程和 API 类目前只能用账号名或用户 ID 满足操作者要求。 | 后台进程或云服务发起的操作可能有可靠身份，却配置不了有效规则。为通过校验随意填一个账号，会把后续调查引向错误的人。[上游 Actor](https://github.com/ocsf/ocsf-schema/blob/2d209039d9c476ab76e83fb58b6f99374d40a994/objects/actor.json) |
-| 漏洞数组目前只收取 `cve.uid`、标题和严重性，并要求每项有 CVE。上游允许漏洞公告、CVE、CWE 三者恰有其一。 | 只有厂商公告的漏洞无法正确接入；同一来源同时提供多种标识时，要按上游结构保留主标识和有明确语义的关联信息。[上游 Vulnerability](https://github.com/ocsf/ocsf-schema/blob/2d209039d9c476ab76e83fb58b6f99374d40a994/objects/vulnerability.json) · [现有对象转换](../../../src/apps/ingest/internal/normalizer/contract.go) |
+| 漏洞数组目前只收取 `cve.uid`、标题和严重性，并要求每项有 CVE。上游允许漏洞公告、CVE、CWE 三者恰有其一。 | 只有厂商公告的漏洞无法正确接入；同一来源同时提供多种标识时，要按上游结构保留主标识和有明确语义的关联信息。[上游 Vulnerability](https://github.com/ocsf/ocsf-schema/blob/2d209039d9c476ab76e83fb58b6f99374d40a994/objects/vulnerability.json) · [现有对象转换](https://github.com/EayonLee/SecPlexus/blob/837fefdfab8a436508b88b4b9e5098bed6266efe/src/apps/ingest/internal/normalizer/contract.go) |
 | 当前目录没有 DNS 应答、来源事件 ID、进程的父进程 UID，以及网络活动的单次流量字节数；已有的是累计流量字段。 | 无法从标准字段直接回答“这个域名返回过哪个 IP”“这条发现对应厂商哪条记录”“是谁启动了这个进程”。单次与累计流量混用还会导致重复统计。[已发布字段](../../../src/apps/ingest/schema/events/catalog.json) |
 | 向导会把约束各分支的代表字段加入固定行。发布样本校验器校验了类型、枚举和 required，但没有把上游对象的 `at_least_one`、`just_one` 转成校验条件。 | 页面容易让人理解为某个代表字段必填。现有样本即使通过发布校验，也无法单凭这个结果证明互斥和替代条件正确。[映射行](../../../src/apps/web/src/spx/pages/rule-mapping-rows.tsx) · [发布校验器](../../../src/apps/ingest/schema/events/check_published.py) |
 | 网络类别英文被本地覆盖为 Network Events。部分中文枚举仍显示 Inbound、Outbound、Interactive 等普通英文词。账号变更 3001 已被上游弃用。 | 人工选择和按标准目录查询时会看到不同词汇；新规则误选旧类后，活动编码还可能具有不同含义。[上游类别](https://github.com/ocsf/ocsf-schema/blob/2d209039d9c476ab76e83fb58b6f99374d40a994/categories.json) · [账号变更弃用说明](https://github.com/ocsf/ocsf-schema/blob/2d209039d9c476ab76e83fb58b6f99374d40a994/events/iam/account_change.json) |
 
-在临时目录运行现有发布样本测试，实际生成的 12 条事件均通过现有发布校验器。随后分别移除 HTTP 事件的请求和响应、在同一漏洞元素内同时提供 CVE 和 CWE，两条不合规样本也都通过了这个校验器。该结果复现了 CI 校验缺口；规则保存和实际归一化有各自的检查，应分别验收。[发布样本测试](../../../src/apps/ingest/internal/service/pipeline/published_corpus_test.go) · [发布校验器](../../../src/apps/ingest/schema/events/check_published.py)
+在临时目录运行现有发布样本测试，实际生成的 12 条事件均通过现有发布校验器。随后分别移除 HTTP 事件的请求和响应、在同一漏洞元素内同时提供 CVE 和 CWE，两条不合规样本也都通过了这个校验器。该结果复现了 CI 校验缺口；规则保存和实际归一化有各自的检查，应分别验收。[发布样本测试](https://github.com/EayonLee/SecPlexus/blob/80e187420472c7b5430c62fe2ab4bc3c5d5314a7/src/apps/ingest/internal/pipeline/published_corpus_test.go) · [发布校验器](../../../src/apps/ingest/schema/events/check_published.py)
 
 ## 所有事件都具备什么
 
-OCSF 基础事件有七个无条件必填的顶层字段。下面同时列出它们的来源和平台自己的保证。标准约束作用于最终输出；一个合法的自动值可以满足必填。原始日志里缺失的身份、地址、漏洞编号、成功或失败结果均不得猜测。[Base Event](https://github.com/ocsf/ocsf-schema/blob/2d209039d9c476ab76e83fb58b6f99374d40a994/events/base_event.json) · [Metadata](https://github.com/ocsf/ocsf-schema/blob/2d209039d9c476ab76e83fb58b6f99374d40a994/objects/metadata.json) · [实际事件组装](../../../src/apps/ingest/internal/service/pipeline/pipeline.go)
+OCSF 基础事件有七个无条件必填的顶层字段。下面同时列出它们的来源和平台自己的保证。标准约束作用于最终输出；一个合法的自动值可以满足必填。原始日志里缺失的身份、地址、漏洞编号、成功或失败结果均不得猜测。[Base Event](https://github.com/ocsf/ocsf-schema/blob/2d209039d9c476ab76e83fb58b6f99374d40a994/events/base_event.json) · [Metadata](https://github.com/ocsf/ocsf-schema/blob/2d209039d9c476ab76e83fb58b6f99374d40a994/objects/metadata.json) · [实际事件组装](https://github.com/EayonLee/SecPlexus/blob/80e187420472c7b5430c62fe2ab4bc3c5d5314a7/src/apps/ingest/internal/pipeline/pipeline.go)
 
 | 最终输出 | 来源 | 映射页的行为 |
 |---|---|---|

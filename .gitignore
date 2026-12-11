@@ -120,5 +120,6 @@ bin/*.exe
 .local/
 .tmp-exec-out.txt
 
-# Rust workspace build outputs
+# VRL 构建产物和本地已有的根构建缓存
+/src/packages/rust/target/
 /target/

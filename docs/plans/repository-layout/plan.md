@@ -1,5 +1,7 @@
 # 仓库布局整改计划
 
+本文中的提交链接指向当时审查的实现。当前 Ingest 的可执行入口及数据契约见[模块说明](../../../src/apps/ingest/README.md)。
+
 本次完成目录审查和离线拆分试验。以下运行行为变更待实施，可独立交付。运行模块的目录规范、业务与存储边界、源码和部署入口由[平台架构复审计划](../platform-architecture-review/plan.md)承接。
 
 | 优先级 | 审查发现 | 修改及可观察的验收结果 |
@@ -9,7 +11,7 @@
 | 中 | 根 sqlc 配置绑定了两套私有实现；vet 硬编码模块列表，按文本插入规则并写固定的根临时文件。同一 checkout 并发运行会互相覆盖或清理文件。 | 按下述步骤拆分，验证生成、数据库预编译及并发清理。 |
 | 低 | 解析语料说明引用了不存在的根 `tests/e2e/`。 | 本次已修正为 Web 实际位置，同时保留根 `make test-e2e` 使用方法。 |
 
-[Web Dockerfile](../../../src/apps/web/Dockerfile) · [构建上下文](../../../.dockerignore) · [根命令](../../../package.json) · [迁移检查 CLI](../../../scripts/migrations-check.mjs) · [语料说明](../../../src/apps/ingest/internal/parser/testdata/corpus/README.md)
+[Web Dockerfile](../../../src/apps/web/Dockerfile) · [构建上下文](../../../.dockerignore) · [根命令](../../../package.json) · [迁移检查 CLI](../../../scripts/migrations-check.mjs) · [语料说明](https://github.com/EayonLee/SecPlexus/blob/837fefdfab8a436508b88b4b9e5098bed6266efe/src/apps/ingest/internal/parser/testdata/corpus/README.md)
 
 ## sqlc 迁移顺序
 

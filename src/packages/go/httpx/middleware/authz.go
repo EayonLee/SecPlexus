@@ -39,7 +39,7 @@ func guard(client *iamclient.Client, action, targetType, idParam string, durable
 		if unsafeMethod(request.Method) {
 			if origin := request.Header.Get("Origin"); client.WebOrigin() != "" && origin != client.WebOrigin() {
 				logging.From(request.Context()).Warn("Origin rejected for state change", "event", "auth.origin_rejected", "action", action)
-				result.Fail(ctx.Writer, result.CodePermissionDenied)
+				result.Fail(ctx.Writer, result.CodeOriginInvalid)
 				ctx.Abort()
 
 				return
@@ -47,7 +47,7 @@ func guard(client *iamclient.Client, action, targetType, idParam string, durable
 
 			if request.Header.Get("X-CSRF-Token") == "" {
 				logging.From(request.Context()).Warn("CSRF token missing", "event", "auth.csrf_missing", "action", action)
-				result.Fail(ctx.Writer, result.CodePermissionDenied)
+				result.Fail(ctx.Writer, result.CodeCSRFInvalid)
 				ctx.Abort()
 
 				return
@@ -61,27 +61,26 @@ func guard(client *iamclient.Client, action, targetType, idParam string, durable
 				switch failure.Status {
 				case http.StatusUnauthorized:
 					recordAudit(client, request.Context(), request, action, targetType, ctx.Param(idParam), string(iamclient.AuditOutcomeDenied), "")
-					result.Fail(ctx.Writer, result.CodeUnauthenticated)
+					result.Fail(ctx.Writer, failure.Code)
 					ctx.Abort()
 
 					return
 				case http.StatusForbidden:
 					recordAudit(client, request.Context(), request, action, targetType, ctx.Param(idParam), string(iamclient.AuditOutcomeDenied), "")
-					result.Fail(ctx.Writer, result.CodePermissionDenied)
+					result.Fail(ctx.Writer, failure.Code)
 					ctx.Abort()
 
 					return
 				case http.StatusTooManyRequests:
 					ctx.Writer.Header().Set("Retry-After", "60")
-					result.Fail(ctx.Writer, result.CodeRateLimited)
+					result.Fail(ctx.Writer, failure.Code)
 					ctx.Abort()
 
 					return
 				}
 			}
 
-			logging.From(request.Context()).Error("IAM authorization unavailable",
-				"event", "auth.unavailable", "action", action, "error", logging.Error(err))
+			// IAM 客户端已记录本次调用的失败阶段；这里仅负责拒绝业务请求。
 			result.Fail(ctx.Writer, result.CodeServiceUnavailable)
 			ctx.Abort()
 
@@ -93,6 +92,7 @@ func guard(client *iamclient.Client, action, targetType, idParam string, durable
 			ctx.Request = request.WithContext(iamclient.ContextWithAudit(request.Context(), iamclient.AuditEvent{
 				Action: action, TargetType: targetType, Outcome: string(iamclient.AuditOutcomeSuccess),
 				RequestID: RequestID(request), DecisionID: decision.DecisionID,
+				Metadata: map[string]any{"user_id": decision.Principal.UserID, "session_id": decision.Principal.SessionID},
 			}))
 		}
 		ctx.Next()

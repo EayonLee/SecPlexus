@@ -7,14 +7,14 @@
 | 存储 | 存什么 | 访问方式 | 迁移 |
 |---|---|---|---|
 | PostgreSQL / IAM | 用户、角色、会话和审计 | `sqlc` 编译模块的 `internal/repository/queries/*.sql` | `goose`，账本 `iam.goose_db_version` |
-| PostgreSQL / Ingest | 数据接入、解析规则、外部 Kafka 位点快照和审计出箱 | SQLx 类型化绑定、事务和静态查询 | SQLx，账本 `public.spx_ingest_migrations` |
-| ClickHouse | 标准事件按事件 ID 和时间范围回查，原字节按接入、接收时间、来源记录 ID 单独读取 | [Ingest 事件仓储](../../src/apps/ingest/src/repository/event_store.rs)通过官方 Rust 客户端，以类型化 RowBinary 同步批量写入 | `migrate-event-store` 应用[版本化 DDL](../../src/apps/ingest/migrations/clickhouse)，校验实表后在 `event_schema_migrations` 登记版本与校验和 |
+| PostgreSQL / Ingest | 数据接入、解析规则、外部 Kafka 位点快照和审计出箱 | sqlc 生成查询与 database/sql 事务 | goose，账本 `ingest.goose_db_version` |
+| ClickHouse | 标准事件按事件 ID 和时间范围回查，原字节按接入、接收时间、来源记录 ID 单独读取 | [Ingest 事件仓储](../../src/apps/ingest/internal/repository/eventstore)使用官方 clickhouse-go 客户端同步提交批次 | `migrate-event-store` 应用[版本化 DDL](../../src/apps/ingest/migrations/clickhouse)，校验实表后在 `event_schema_migrations` 登记版本与校验和 |
 
 ## 共同边界
 
 - 查询和行结构由实际拥有数据的应用维护，API 层组装响应。输入用绑定参数，动态标识符来自封闭集合。复杂查询明确列名及单位，新增过滤或排序一起验证查询计划。
 - 事务由需要保证不变量的操作持有。业务写入和审计记录或审计出箱一起提交。跨进程的 Kafka 交付和 IAM 投递使用确认、重试与稳定 ID。
-- 迁移后在真实隔离数据库验证行为与生成漂移。Go 核对 sqlc 输出，Rust 核对 SQLx 离线元数据。不同语言使用数据库驱动的原生事务和取消机制。
+- 迁移后在真实隔离数据库验证行为与生成漂移。运行 sqlc 漂移检查，核对生成参数与返回列。
 
 ## Go 服务的 PostgreSQL 规则
 
@@ -27,9 +27,9 @@
 7. 用例依赖完成操作所需的仓储能力。跨资源写入由用例协调事务；单个仓储操作需要原子提交多条记录时，由仓储管理事务。具体调用见下文的[两条业务写入路径](#两条业务写入路径)。
 8. 表结构变更走前进迁移，每表每业务列必须有 `COMMENT ON`；封闭取值集用 `CHECK` + `internal/enum` 常量。
 
-## Rust Ingest 的 PostgreSQL 实现
+## Ingest 的 PostgreSQL 实现
 
-Ingest 通过 `spx-connections` 打开 SQLx 池。仓储按业务资源引用较长的 `sql/queries/<resource>/<operation>_<object>.sql`。稳定查询用 SQLx 文件宏校验参数和列类型，列名、`RETURNING` 和绑定参数均显式列出。短单语句用就地 `query!`。动态查询用绑定参数，连接探针和固定事务命令可内联。锁和事务由操作的所有者维护。查询变更后在隔离库迁移并更新 `.sqlx`，CI 用同一 PostgreSQL 基线校验元数据。[Ingest SQL 入口](../../src/apps/ingest/README.md#postgresql-查询) · [SQLx CLI 0.9.1](https://github.com/transact-rs/sqlx/tree/v0.9.1/sqlx-cli#enable-building-in-offline-mode-with-query)
+[业务查询](../../src/apps/ingest/internal/repository/queries)按资源分文件。管理操作在同一事务内校验期望版本、修改规则或接入并写入审计出箱，任一步失败均回滚。接入和归档进程从同一份 [goose 迁移](../../src/apps/ingest/migrations/postgresql) 读取当前基线。[sqlc 查询入门](https://docs.sqlc.dev/en/latest/tutorials/getting-started-postgresql.html) · [goose](https://github.com/pressly/goose)
 
 ## IAM 的 PostgreSQL 实现
 
@@ -54,7 +54,7 @@ Ingest 通过 `spx-connections` 打开 SQLx 池。仓储按业务资源引用较
 ## ClickHouse 规则
 
 1. 查询必须带时间范围与 `LIMIT`，禁止无界扫描；聚合优先用物化视图预聚合，不要每次全量。
-2. 写入采用有条数、字节和期限上限的批次。Ingest 使用类型化 RowBinary 批量写入，确认后提交消费位移。重放沿用已发布事件的同一排序键，精确查询覆盖后台合并前的重复记录。[ClickHouse 批量写入](https://clickhouse.com/docs/optimize/bulk-inserts)
+2. 写入采用有条数、字节和期限上限的批次。Ingest 使用clickhouse-go 的 PrepareBatch、Append 和 Send，确认后提交消费位移。重放沿用已发布事件的同一排序键，精确查询覆盖后台合并前的重复记录。[ClickHouse 批量写入](https://clickhouse.com/docs/optimize/bulk-inserts)
 3. 只追加不更新；需要「当前状态」的数据放 PostgreSQL。
 4. 建表按保留期和实际查询明确分区、排序键。Ingest 的 [Event 表](../plans/event-contract/storage.md) 按 UTC 事件发生月分区并永久保留，以事件类、发生时间及事件 ID 排序。变更字段时核对权威目录、物理投影与实际表结构，目标负载下验证扫描量和合并能力。
 5. 跨存储查询由用例组合。使用 PostgreSQL 查询实体及时间窗，再按边界查 ClickHouse 事件。
@@ -66,5 +66,5 @@ Ingest 通过 `spx-connections` 打开 SQLx 池。仓储按业务资源引用较
 
 ## 两条业务写入路径
 
-- **Ingest 绑定解析规则。** SQLx 事务复核规则版本、更新接入并写入审计 outbox，冲突时回滚。[Ingest 接入仓储](../../src/apps/ingest/src/repository/inputs.rs)
+- **Ingest 绑定解析规则。** 事务复核规则版本、更新接入并写入审计 outbox，冲突时回滚。[Ingest 接入仓储](../../src/apps/ingest/internal/repository/input_management.go)
 - **IAM 全量替换用户角色。** `service.ReplaceUserRoles` 通过模块的 `Store.Transaction` 协调事务，向授权检查、角色关系更新和审计写入传入同一事务句柄。[角色用例](../../src/apps/iam/internal/service/roles.go) · [事务装配](../../src/apps/iam/internal/service/service.go)

@@ -17,14 +17,6 @@ export const zFieldMapping = z.object({
 });
 
 export const zRuleDefinition = z.object({
-  match_conditions: z
-    .object({
-      mode: z.enum(["all", "any"]),
-      conditions: z.array(
-        z.object({ operator: z.enum(["contains", "not_contains", "regex"]), values: z.array(z.string()) }),
-      ),
-    })
-    .nullable(),
   parser: z.object({ type: z.literal("vrl"), source: z.string().min(1) }),
   additional_fields: z.array(z.object({ name: z.string(), value: zLiteral })),
   event_contract_version: z.string(),
@@ -35,8 +27,7 @@ export type RuleDefinition = z.infer<typeof zRuleDefinition>;
 export type FieldMapping = z.infer<typeof zFieldMapping>;
 export type LiteralValue = z.infer<typeof zLiteral>;
 export type RulePreviewInput =
-  | ({ phase: "match"; samples: string[] } & Pick<RuleDefinition, "match_conditions">)
-  | ({ phase: "fields"; samples: string[] } & Pick<RuleDefinition, "match_conditions" | "parser" | "additional_fields">)
+  | ({ phase: "fields"; samples: string[] } & Pick<RuleDefinition, "parser" | "additional_fields">)
   | ({ phase: "events" } & Pick<ParsingRuleBody, "definition" | "samples" | "name" | "vendor_name" | "product_name">);
 
 export const zParsingRule = z.object({
@@ -84,7 +75,6 @@ export const zRulePreview = z.object({
   samples: z.array(
     z.object({
       events: z.array(z.record(z.string(), z.unknown())),
-      skipped: z.boolean(),
       candidates: z.array(
         z.object({
           index: z.int(),
@@ -157,7 +147,6 @@ export const zInput = z.object({
       received: z.number(),
       parse_failed: z.number(),
       discarded: z.number().optional(),
-      skipped: z.number(),
       output_events: z.number(),
       last_received: z.string().nullable(),
       confirmed: z.number(),

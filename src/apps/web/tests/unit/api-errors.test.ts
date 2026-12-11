@@ -63,7 +63,6 @@ it("preserves actionable rule validation errors and the request ID", async () =>
         samples: ["sample"],
         definition: {
           parser: { type: "vrl", source: ". = {}" },
-          match_conditions: null,
           additional_fields: [],
           event_contract_version: "v1",
           output_mappings: [],

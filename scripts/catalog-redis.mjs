@@ -28,17 +28,21 @@ export function redisExports(write) {
       return `// ${key.name} ${key.description}\n${key.name} Template = ${JSON.stringify(key.template.replace("{digest}", "%s"))}\n` +
         `// ${key.name}TTLSeconds 是固定窗口的秒数。\n${key.name}TTLSeconds = ${key.ttl_seconds}\n`;
     }).join("") + ")\n");
-  const types = { uuid: "uuid::Uuid", utc_unix_minute: "i64" };
-  write("src/apps/ingest/src/observation/keys.gen.rs", header +
+  write("src/apps/ingest/internal/repository/observation/keys.gen.go", header +
+    'package observation\n\nimport ("fmt"; "github.com/google/uuid")\n' +
     readKeys("ingest").map((key) => {
+      const name = key.name.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
       assert.match(key.name, /^[a-z_]+$/);
-      const parameters = key.parameters.map(({ name, encoding }) => {
+      const types = { uuid: ["uuid.UUID", "%s"], utc_unix_minute: ["int64", "%d"] };
+      let format = key.template;
+      const args = key.parameters.map(({ name, encoding }) => {
         assert(Object.hasOwn(types, encoding), `Unsupported key parameter encoding ${encoding}`);
-        return `${name}: ${types[encoding]}`;
-      }).join(", ");
-      return `\n/// ${key.description}\npub fn ${key.name}(${parameters}) -> String {\n    format!(${JSON.stringify(key.template)})\n}\n` +
-        (Number.isSafeInteger(key.ttl_seconds)
-          ? `\n/// ${key.description}保留秒数。\npub const ${key.name.toUpperCase()}_TTL_SECONDS: u64 = ${key.ttl_seconds};\n`
-          : "");
+        const [type, verb] = types[encoding];
+        format = format.replace(`{${name}}`, verb);
+        return `${name} ${type}`;
+      });
+      if (key.ttl_seconds !== undefined) assert(Number.isSafeInteger(key.ttl_seconds) && key.ttl_seconds > 0);
+      return `\n// ${name}Key ${key.description}\nfunc ${name}Key(${args.join(", ")}) string { return fmt.Sprintf(${JSON.stringify(format)}, ${key.parameters.map(p => p.name).join(", ")}) }\n` +
+        (key.ttl_seconds ? `const ${name}TTLSeconds = ${key.ttl_seconds}\n` : "");
     }).join(""));
 }

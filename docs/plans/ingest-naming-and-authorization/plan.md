@@ -1,5 +1,7 @@
 # 实施与验收
 
+本文中的提交链接指向当时审查的实现。当前 Ingest 的可执行入口及数据契约见[模块说明](../../../src/apps/ingest/README.md)。
+
 整条解析规则的现行命名见[解析规则命名规范](../parsing-rule-naming/spec.md)。本计划记录当时的命名与鉴权方案。
 
 依据 [spec.md](spec.md)。按测试先行推进；命名是纯重构，用"现有行为不变"的测试作为护栏。
@@ -17,7 +19,7 @@ IAM 基线角色 + 权限目录 ────────────────
 
 ## 第一组：命名统一（纯重构）
 
-- [x] [命名回归测试](../../../src/apps/ingest/internal/naming_guard_test.go)检查 Ingest 的现行 Go 源码，随模块测试运行。
+- [x] [命名回归测试](https://github.com/EayonLee/SecPlexus/blob/80e187420472c7b5430c62fe2ab4bc3c5d5314a7/src/apps/ingest/internal/naming_guard_test.go)检查 Ingest 的现行 Go 源码，随模块测试运行。
 - [x] **前向迁移** `00003`：`ALTER TABLE ingest.sources RENAME TO inputs`、`RENAME COLUMN transport TO protocol`、`parse_rules → mappings`、`spec → definition`、`sources.parse_rule_id → mappings.mapping_id`（外键与索引随之改名），并同步 `COMMENT ON`；**不修改已应用的 00001/00002**。
 - [x] 迁移 `ingest.sources` → `ingest.inputs`、`sources.transport` → `inputs.protocol`、`ingest.parse_rules` → `ingest.mappings`、`parse_rules.spec` → `mappings.definition`。表为空，直接改基线迁移（项目未发版，历史迁移可合并）。
 - [x] 代码改名：`internal/source` → `internal/service/input`；`Entry`；`Protocol`；`Lookup`；`normalizer.Rule` → `normalizer.Mapping`；`normalizer.Engine` → `normalizer.Compiled`；`repository/model` 的 `ParseRule` → `Mapping`。

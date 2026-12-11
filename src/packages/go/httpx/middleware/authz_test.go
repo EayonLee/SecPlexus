@@ -11,6 +11,7 @@ import (
 
 	"github.com/EayonLee/SecPlexus/src/packages/go/httpx/middleware"
 	"github.com/EayonLee/SecPlexus/src/packages/go/iamclient"
+	"github.com/EayonLee/SecPlexus/src/packages/go/result"
 )
 
 // newGuard 起一个假 IAM：authorize 返回给定决策，audit 记录收到的事实。
@@ -65,7 +66,14 @@ func newGuard(t *testing.T, allowed bool, status int) (*gin.Engine, *[]iamclient
 		c.Status(http.StatusOK)
 	})
 
-	engine.Use()
+	engine.POST("/durable", middleware.GuardWithDurableAudit(client, iamclient.PermissionIngestInputWrite, "input", ""), func(c *gin.Context) {
+		a, ok := iamclient.AuditFromContext(c.Request.Context())
+		if !ok {
+			c.Status(500)
+			return
+		}
+		c.JSON(200, a)
+	})
 
 	return engine, audits
 }
@@ -143,6 +151,9 @@ func TestGuardRejectsMissingCSRFToken(t *testing.T) {
 	if response.Code != http.StatusForbidden {
 		t.Fatalf("状态 = %d，期望 403", response.Code)
 	}
+	if !strings.Contains(response.Body.String(), string(result.CodeCSRFInvalid)) {
+		t.Fatalf("wrong CSRF code: %s", response.Body.String())
+	}
 	if len(*audits) != 0 {
 		t.Fatal("CSRF 被拒时不应写审计")
 	}
@@ -161,6 +172,9 @@ func TestGuardRejectsCrossOrigin(t *testing.T) {
 
 	if response.Code != http.StatusForbidden {
 		t.Fatalf("状态 = %d，期望 403", response.Code)
+	}
+	if !strings.Contains(response.Body.String(), string(result.CodeOriginInvalid)) {
+		t.Fatalf("wrong origin code: %s", response.Body.String())
 	}
 	if len(*audits) != 0 {
 		t.Fatal("跨站请求不应写审计")
@@ -219,5 +233,18 @@ func TestGuardAuditsDeniedRequestWithoutInvalidTarget(t *testing.T) {
 	engine.ServeHTTP(response, trustedRequest("/api/v1/ingest/inputs/invalid-id"))
 	if response.Code != http.StatusForbidden || len(*audits) != 1 || (*audits)[0].TargetID != "" || (*audits)[0].RequestID == "" {
 		t.Fatal("denied request must be traceable without forwarding an invalid resource ID")
+	}
+}
+
+func TestDurableAuditUsesAuthorizedActor(t *testing.T) {
+	engine, audits := newGuard(t, true, 0)
+	response := httptest.NewRecorder()
+	engine.ServeHTTP(response, trustedRequest("/durable"))
+	var fact iamclient.AuditEvent
+	if err := json.Unmarshal(response.Body.Bytes(), &fact); err != nil {
+		t.Fatal(err)
+	}
+	if response.Code != 200 || len(*audits) != 0 || fact.Metadata["user_id"] != "user-1" || fact.Metadata["session_id"] != "s1" {
+		t.Fatalf("unattributed durable fact %+v or duplicate writes %d", fact, len(*audits))
 	}
 }

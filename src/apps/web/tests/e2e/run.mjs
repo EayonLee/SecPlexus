@@ -10,7 +10,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertStackAvailable } from "../../../../../scripts/runtime.mjs";
 import { terminateProcessTree } from "../../../../../scripts/processes.mjs";
-import { buildIngest } from "../../../../../scripts/build-ingest.mjs";
 
 const root = fileURLToPath(new URL("../../../../../", import.meta.url));
 const executableSuffix = process.platform === "win32" ? ".exe" : "";
@@ -143,6 +142,9 @@ async function ready(url, child, check = (response) => response.ok) {
   );
 }
 try {
+  const ingestBinary = path.join(directory, `ingest${executableSuffix}`);
+  command("go", ["build", "-trimpath", "-o", ingestBinary, "./src/apps/ingest/cmd"]);
+  command(ingestBinary, ["check-runner"], { env: systemEnv, stdio: "inherit" });
   assertStackAvailable(root, true);
   if (!useDocker) {
     external = testDependencies({ withClickHouse: true });
@@ -262,8 +264,6 @@ try {
   const consoleBinary = path.join(directory, `console${executableSuffix}`);
   command("go", ["build", "-o", iamBinary, "./src/apps/iam/cmd"]);
   command("go", ["build", "-o", consoleBinary, "./src/apps/console/cmd"]);
-  const ingestBinary = path.join(directory, `ingest${executableSuffix}`);
-  buildIngest(root, ingestBinary, { release: !process.argv.includes("--dev") });
   const postgresEndpoint = new URL(databaseURL);
   const redisEndpoint = new URL(redisURL);
   if (

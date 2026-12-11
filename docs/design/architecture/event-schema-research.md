@@ -1,6 +1,6 @@
 # 平台事件字段契约调研
 
-此文记录 Go Ingest 时期的调研与决定。当前 Ingest 使用 Rust、VRL 和 OCSF 1.10.0，运行契约见[现行规格](../../plans/ingest-parser-model/spec.md)。
+此文记录 Go Ingest 时期的调研与决定。当前 Ingest 使用 Go、VRL 和 OCSF 1.10.0，运行契约见[现行规格](../../plans/ingest-parser-model/spec.md)。
 
 SecPlexus 应发布一份基于指定 OCSF 版本的事件契约。平台维护业务可以依赖的字段路径、逻辑类型、枚举值和适用类别，接入规则负责把厂商数据转换到这份契约。接入内部可以用动态对象处理原始报文，向下游发布标准事件时需要验证实际输出。以下区分源码观察与设计建议。
 

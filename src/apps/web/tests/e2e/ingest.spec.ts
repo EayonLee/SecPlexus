@@ -114,7 +114,6 @@ function mapping(class_uid: number, activity: number, paths: Record<string, stri
 function definition(source: string, output_mappings: ReturnType<typeof mapping>[]) {
   return {
     parser: { type: "vrl", source },
-    match_conditions: null,
     additional_fields: [],
     event_contract_version: "v1",
     output_mappings,
@@ -581,7 +580,9 @@ test("Ingest 的只读会话可以查看接入和规则预览但不能写入", a
       expect(saved.status()).toBe(200);
       expect((await saved.json()).data.verified).toBe(true);
       await page.goto(`/ingest/parsing-rules/${builtinId}?edit=1`);
-      await expect(page.getByLabel("名称", { exact: true })).not.toBeEditable();
+      await expect(page.getByRole("heading", { name: "E2E sample parser", exact: true })).toBeVisible();
+      await expect(page.getByRole("textbox", { name: "名称", exact: true })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "编辑", exact: true })).toHaveCount(0);
       await expect(page.getByRole("region", { name: "事件预览" })).toBeVisible();
       await expect(page.getByRole("button", { name: "保存", exact: true })).toHaveCount(0);
       const draft = await reader.post("/api/v1/ingest/parsing-rules/preview", {

@@ -10,7 +10,7 @@
 | `src/apps/ingest/config.yaml` | Ingest 监听、共享依赖、数据接入通道、事件主题与写入 |
 | `src/apps/web/.env.example` → `.env.local` | Web独立运行的Next.js配置 |
 
-根 `.env.example` 集中列出部署选项，复制为 `.env` 后填写。常用项直接设置，低频项解除注释后覆盖。启动入口合并进程环境和根 `.env`，再按模块和运行角色注入。Go 与 Rust 模块的 `config.yaml` 声明运行默认值。私有 `.env` 和日志保存在本地。
+根 `.env.example` 集中列出部署选项，复制为 `.env` 后填写。常用项直接设置，低频项解除注释后覆盖。启动入口合并进程环境和根 `.env`，再按模块和运行角色注入。各模块的 `config.yaml` 声明运行默认值。私有 `.env` 和日志保存在本地。
 
 ## PostgreSQL 与 Redis
 
@@ -40,19 +40,19 @@ PostgreSQL 使用 `SPX_POSTGRESQL_SSLMODE=verify-full` 校验证书和主机。R
 | 模块 | 迁移工具与账本 |
 |---|---|
 | IAM（Go） | goose Provider、`WithSessionLocker` 和 `iam.goose_db_version` |
-| Ingest（Rust） | SQLx Migrator 的原生迁移锁与 `public.spx_ingest_migrations`。停止旧接入后的切换与恢复参见 [Ingest README](../../src/apps/ingest/README.md) |
+| Ingest（Go） | goose Provider、模块级迁移锁和 `ingest.goose_db_version`。初始化与恢复参见 [Ingest README](../../src/apps/ingest/README.md) |
 
-跨 schema 引用和 DDL 归属遵守[数据库规范](database-design.md)。共享 PostgreSQL 连接配置由 `spx-connections` 提供，Rust 应用直接使用 SQLx 来执行自己的迁移及事务。
+跨 schema 引用和 DDL 归属遵守[数据库规范](database-design.md)。[postgresql](../../src/packages/go/postgresql) 提供连接配置，业务模块各自拥有查询与事务。
 
 ## Redis 键模板
 
-Go 共享客户端位于 [redis](../../src/packages/go/redis)，Rust 共享客户端位于 [spx-connections](../../src/packages/rust/connections/src/redis.rs)。键使用 `spx:<模块>:` 前缀，后续键段由所属模块定义，例如 `spx:iam:ratelimit:account:<sha256>`。每个业务所有者在 `schema/redis-keys.json` 定义键模板、参数、值与过期语义。由目录任务生成实际消费的声明，生产代码和测试清理共用构造入口。同一部署的副本共用连接与前缀。[IAM](../../src/apps/iam/schema/redis-keys.json) · [Ingest](../../src/apps/ingest/schema/redis-keys.json)
+共享客户端位于 [redis](../../src/packages/go/redis)。键使用 `spx:<模块>:` 前缀，后续键段由所属模块定义，例如 `spx:iam:ratelimit:account:<sha256>`。每个业务所有者在 `schema/redis-keys.json` 定义键模板、参数、值与过期语义。由目录任务生成实际消费的声明，生产代码和测试清理共用构造入口。同一部署的副本共用连接与前缀。[IAM](../../src/apps/iam/schema/redis-keys.json) · [Ingest](../../src/apps/ingest/schema/redis-keys.json)
 
 ## 服务位置、监听与浏览器入口
 
 同机源码启动时使用本机地址，Compose 使用服务名。默认只需配置应用端口。开发入口为 `http://127.0.0.1:<SPX_WEB_PORT>`，端口改变后，IAM 的浏览器可信来源一同派生。通过域名、服务器 IP 或反向代理访问时填写实际的 `SPX_WEB_ORIGIN`，例如 `https://sec.example.com`。
 
-独立部署时，使用 `SPX_<APP>_HOST` 和 `SPX_<APP>_PORT` 配置调用目标。只有明确需要监听其他网卡时才设置 `SPX_<APP>_BIND_HOST`。Go 和 Rust 服务跟随模块 YAML 的监听默认值，Compose 在容器内部指定监听地址。Web 的容器内端口与宿主机发布端口由 Compose 管理。
+独立部署时，使用 `SPX_<APP>_HOST` 和 `SPX_<APP>_PORT` 配置调用目标。只有明确需要监听其他网卡时才设置 `SPX_<APP>_BIND_HOST`。服务跟随模块 YAML 的监听默认值，Compose 在容器内部指定监听地址。Web 的容器内端口与宿主机发布端口由 Compose 管理。
 
 外部 HTTPS 由反向代理终止，Ingest 接入监听使用 HTTP。连接独立的上游代理时，可用 `SPX_INGEST_ORIGIN` 指定完整来源，私有 CA 由 Web 进程的 `NODE_EXTRA_CA_CERTS` 提供。
 
@@ -67,7 +67,7 @@ Go 共享客户端位于 [redis](../../src/packages/go/redis)，Rust 共享客�
 根入口先按“进程环境 > 根.env”合并并过滤到所属模块。根`.env`遵循 dotenv 语义（由 Node `node:util` 的`parseEnv`解析）：**未加引号时，值中的`#`及其后内容被当作注释丢弃**。含`#`、空格或其它特殊字符的值必须用单引号或双引号包裹，例如`SPX_IAM_BOOTSTRAP_PASSWORD="SecPlexus#2026"`；反斜杠转义`\#`不生效。校验错误会报出实际接收到的字符数以暴露此类截断，例如`bootstrap.password must contain a valid 12–128 character administrator password (got 9)`。后端字段优先级为：**进程环境 > 根.env > YAML字面值**；模块 YAML 是默认值的唯一来源，不维护另一份 Viper 默认表。显式空值保留，随后进行类型及业务配置校验。仅 YAML 字段声明的变量参与映射，不自动扫描任意环境键。模块独立运行不读取根.env。
 
 
-YAML 使用标准参数表达式 `${NAME-default}`（未设置才后备）或 `${NAME:-default}`（未设置或空值后备）。变量名称、优先级与默认值都在字段旁声明；Go 通过 mapstructure 转换标量。Rust 的 `spx-config` 使用 YAML Organization 维护的 [`yaml_serde`](https://docs.rs/crate/yaml_serde/0.10.7) 解析节点，再展开整个字符串节点内的表达式，最后由 Serde 绑定模块结构。两种加载方式都限制配置文件为 64 KiB，并在边界校验部署设置。错误不输出秘密值。修改配置后重启。服务调用方是以服务ID为键的`service_clients`映射；凭证和action白名单属于同一配置项，不能以数组顺序猜测调用方。
+YAML 使用标准参数表达式 `${NAME-default}`（未设置才后备）或 `${NAME:-default}`（未设置或空值后备）。变量名称、优先级与默认值都在字段旁声明；Go 通过 mapstructure 转换标量。共享加载器在配置边界校验部署设置。错误不输出秘密值。修改配置后重启。服务调用方是以服务ID为键的`service_clients`映射；凭证和action白名单属于同一配置项，不能以数组顺序猜测调用方。
 
 ## 运行
 
@@ -89,7 +89,7 @@ make compose-up
 
 未发布的表结构被替换时，为当前工作区分配空的开发资源。可复用同一套开发服务，在私有 `.env` 中设置工作区专用的 `SPX_POSTGRESQL_DATABASE`、`SPX_KAFKA_NAMESPACE`、`SPX_CLICKHOUSE_DATABASE` 和独立的 `SPX_REDIS_DB`。PostgreSQL 数据库需预先创建并由开发运行角色持有。运行 `make dev` 统一初始化 IAM、Ingest、事件主题和归档；空库的首次登录使用配置中的初始化管理员。核对三个后端的 `/health/ready`、Web 登录以及规则样例预览，再停止并重启一次验证重复初始化。
 
-Kafka 命名空间和 ClickHouse 库一起切换，以免归档启动时消费另一个环境的主题。普通启动只应用当前基线及初始化任务。开发资源的创建、重建和销毁各自显式执行。 [PostgreSQL 创建数据库](https://www.postgresql.org/docs/16/sql-createdatabase.html) · [SQLx 数据库与迁移命令](https://github.com/transact-rs/sqlx/blob/main/sqlx-cli/README.md) · [Supabase 开发工作流](https://github.com/supabase/supabase/blob/master/apps/docs/content/guides/local-development/cli-workflows.mdx)
+Kafka 命名空间和 ClickHouse 库一起切换，以免归档启动时消费另一个环境的主题。普通启动只应用当前基线及初始化任务。开发资源的创建、重建和销毁各自显式执行。 [PostgreSQL 创建数据库](https://www.postgresql.org/docs/16/sql-createdatabase.html) · [goose 迁移工具](https://github.com/pressly/goose) · [Supabase 开发工作流](https://github.com/supabase/supabase/blob/master/apps/docs/content/guides/local-development/cli-workflows.mdx)
 
 本地开发用 PostgreSQL、Redis 是持久资源：`make compose-up SERVICES="postgresql redis"` 创建或启动同一套容器，数据使用命名卷保存；以后可在 Docker Desktop 中直接启动已有容器，也可重复执行该命令。`make stop`只停止它们，不删除容器、卷或账号数据。普通启动、停止和测试清理都不能对这套开发资源执行 `down -v`、`rm -v` 或全局 prune；自动化测试另用隔离测试资源（临时数据库或显式测试容器），并仅清理本次测试资源。
 
@@ -106,6 +106,8 @@ Kafka 命名空间和 ClickHouse 库一起切换，以免归档启动时消费�
 | make test-e2e [ARGS="--docker"] / make integration [ARGS="--docker --race"] | 浏览器 E2E / 集成测试 |
 
 所有统一启动入口都先检查.env：缺失则生成并提示检查，不覆盖已有文件。开发编译使用系统临时目录，正常退出后清理，不创建.local。启动器把本次服务根进程写入仓库内`.spx/run.json`（已被Git忽略），`stop`据此按进程树清理；Windows、macOS与Linux使用同一记录。首次生成的`.env`请按平台方式限制权限，例如macOS/Linux的`chmod 600 .env`或Windows的ACL设置。
+
+本地 Ingest 收数进程从 PATH 查找预编译的 `ingest-vrl`。容器已在 PATH 中内置同源产物，独立归档进程不依赖执行器。见 [Ingest 安装说明](../../src/apps/ingest/README.md#本地-vrl-执行器)。
 
 模块独立运行不自动读取根.env，由进程环境提供密码等值：
 

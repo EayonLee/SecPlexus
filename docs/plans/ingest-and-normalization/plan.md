@@ -1,5 +1,7 @@
 # 实施与验收
 
+本页保留早期接入与解析产品的决策依据。当前规则工作台使用[单页 VRL 规则契约](../ingest-parser-model/spec.md)，服务架构与验收使用[Go 迁移计划](../ingest-go-migration/plan.md)。
+
 依据 [spec.md](spec.md)。按测试先行推进：每项先写失败测试，再实现。测试分层按 [testing.md](../../development/testing.md) 判定表执行。
 
 ## 依赖关系

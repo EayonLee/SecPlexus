@@ -8,13 +8,9 @@ export function extraGeneratedFiles(outputs, previous, root = ".") {
     "src/packages/go/result",
     "src/packages/go/iamclient",
     "src/packages/go/redis/key",
-    "src/apps/ingest/src/observation",
-    "src/apps/ingest/src/inputs",
-    "src/apps/ingest/src/parsing_rules",
-    "src/apps/ingest/src/kafka",
+    "src/apps/ingest/internal/enum",
+    "src/apps/ingest/internal/repository/observation",
     "src/apps/web/src/spx/api/ingest",
-    "src/packages/rust/http/src",
-    "src/packages/rust/iam-client/src",
     "src/apps/web/src/auth",
   ]) {
     const absolute = path.join(root, directory);

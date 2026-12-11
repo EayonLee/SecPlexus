@@ -1,5 +1,7 @@
 # 内置解析规则与数据接入模板
 
+本页保留早期接入与解析产品的决策依据。当前规则工作台使用[单页 VRL 规则契约](../ingest-parser-model/spec.md)，服务架构与验收使用[Go 迁移计划](../ingest-go-migration/plan.md)。
+
 此文档记录此前交付的模板。FortiGate 和 NGINX 内置内容已由迁移 00011 退役。当前内置目录见[Ingest 说明](../../../src/apps/ingest/README.md)。
 
 内置 NGINX JSON Access 与 FortiGate Traffic and Admin Login，分别通过 Kafka 和 Syslog 接入。[实施与验收计划](plan.md)
@@ -30,7 +32,7 @@
 
 ## 字段映射依据
 
-NGINX 规则读取 JSON 格式的访问日志，原始字段映射保存在[发布迁移](../../../src/apps/ingest/migrations/postgresql/00003_builtin_parsing_rules.sql)。下表覆盖发布定义中的全部源字段，以及由平台补齐的公共字段。OCSF 目标以 1.10.0 为准。[原始变量定义](https://nginx.org/en/docs/http/ngx_http_core_module.html#variables) · [访问日志模块](https://nginx.org/en/docs/http/ngx_http_log_module.html) · [事件契约](../../../src/apps/ingest/schema/events/event-contract.json)
+NGINX 规则读取 JSON 格式的访问日志，原始字段映射保存在发布迁移（当期设计）。下表覆盖发布定义中的全部源字段，以及由平台补齐的公共字段。OCSF 目标以 1.10.0 为准。[原始变量定义](https://nginx.org/en/docs/http/ngx_http_core_module.html#variables) · [访问日志模块](https://nginx.org/en/docs/http/ngx_http_log_module.html) · [事件契约](../../../src/apps/ingest/schema/events/event-contract.json)
 
 | 来源 | 标准字段 | 转换与证据 |
 |---|---|---|
@@ -42,7 +44,7 @@ NGINX 规则读取 JSON 格式的访问日志，原始字段映射保存在[发�
 | `response_code` 或 `nginx_status` | `http_response.code` 或 `status_code` | 前者是已发响应的整型状态码；后者保留来源产品的状态文本。采集示例只将已完成、写出数据且状态在 100–599 的请求作为响应记录。实测本地 444、499 无响应，上游实际返回的同码响应则正常记录。[NGINX 状态定义](https://github.com/nginx/nginx/blob/release-1.31.2/src/http/ngx_http_request.h) · [OCSF HTTP Response](https://github.com/ocsf/ocsf-schema/blob/2d209039d9c476ab76e83fb58b6f99374d40a994/objects/http_response.json) · [OCSF status_code](https://github.com/ocsf/ocsf-schema/blob/2d209039d9c476ab76e83fb58b6f99374d40a994/dictionary.json) |
 | `body_bytes_sent` | 不映射 | 采集值可以包含分块传输开销。实测正文 5 字节、日志 15 字节；OCSF `http_response.body_length` 表示实际正文长度。[NGINX 计数实现](https://github.com/nginx/nginx/blob/release-1.31.2/src/http/modules/ngx_http_log_module.c#L834-L847) · [OCSF HTTP Response](https://github.com/ocsf/ocsf-schema/blob/2d209039d9c476ab76e83fb58b6f99374d40a994/objects/http_response.json) |
 
-公共字段沿用同一条事件流水线。规则选择类 4002，平台据此生成类别 4，按类与活动编码计算 `type_uid`。访问日志没有安全严重度，使用 Unknown（0）。`metadata.uid` 标识平台事件，`metadata.version` 来自 OCSF 契约。已映射的产品身份优先，缺项由接入身份补齐。`metadata.spx` 记录接入、规则修订、接收时间和时间来源，供定位该条记录。[事件组装](../../../src/apps/ingest/internal/service/pipeline/event.go) · [OCSF Metadata](https://github.com/ocsf/ocsf-schema/blob/2d209039d9c476ab76e83fb58b6f99374d40a994/objects/metadata.json)
+公共字段沿用同一条事件流水线。规则选择类 4002，平台据此生成类别 4，按类与活动编码计算 `type_uid`。访问日志没有安全严重度，使用 Unknown（0）。`metadata.uid` 标识平台事件，`metadata.version` 来自 OCSF 契约。已映射的产品身份优先，缺项由接入身份补齐。`metadata.spx` 记录接入、规则修订、接收时间和时间来源，供定位该条记录。[事件组装](https://github.com/EayonLee/SecPlexus/blob/80e187420472c7b5430c62fe2ab4bc3c5d5314a7/src/apps/ingest/internal/pipeline/event.go) · [OCSF Metadata](https://github.com/ocsf/ocsf-schema/blob/2d209039d9c476ab76e83fb58b6f99374d40a994/objects/metadata.json)
 
 ### FortiGate 设备日志
 

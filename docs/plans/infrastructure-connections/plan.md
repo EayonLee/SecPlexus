@@ -1,5 +1,7 @@
 # 基础设施连接实施计划
 
+本文中的提交链接指向当时审查的实现。当前 Ingest 的可执行入口及数据契约见[模块说明](../../../src/apps/ingest/README.md)。
+
 已实施，已完成隔离部署和开发服务器实际连接验收。当前配置见[根模板](../../../.env.example)，部署命令见[配置指南](../../development/configuration.md)。
 
 ## 一、改造前的基线
@@ -8,7 +10,7 @@
 |---|---|---|
 | PostgreSQL | [共享连接代码](../../../src/packages/go/postgresql/config.go)优先返回现有 URL，分项生成的连接串固定带 `sslmode=disable`。IAM 与 Ingest 各有一份 YAML 映射。 | 单改根文件会使 TLS 选项无效，残留 URL 还会覆盖新的主机和凭据。两个模块与共享包须同批修改。 |
 | Redis | [连接配置](../../../src/packages/go/redis/config.go)优先用 URL，分项固定使用 `redis`。两个模块在加载时回填 URL，[建连](../../../src/packages/go/redis/open.go)再解析一遍。 | 从有效旧连接提取 ACL 用户和逻辑库；直接采用模板默认账号可能导致远程认证失败。 |
-| Kafka | [模块 YAML](../../../src/apps/ingest/config.yaml)当前 broker 默认留空，[配置加载器](../../../src/apps/ingest/internal/config/config.go)派生两个主题和消费组。[资源检查](../../../src/apps/ingest/internal/connection/kafka/preflight.go)校验已有主题的保留策略。 | 根模板与 YAML 都需改为本机 broker 默认值。切换连接时保留当前协议、认证、命名空间及留存设置，避免换到新的主题或消费组。 |
+| Kafka | [模块 YAML](../../../src/apps/ingest/config.yaml)当前 broker 默认留空，[配置加载器](../../../src/apps/ingest/internal/config/config.go)派生两个主题和消费组。[资源检查](https://github.com/EayonLee/SecPlexus/blob/3dda08d08ffb4430371e100201610a6c8b58c231/src/apps/ingest/internal/connection/kafka/preflight.go)校验已有主题的保留策略。 | 根模板与 YAML 都需改为本机 broker 默认值。切换连接时保留当前协议、认证、命名空间及留存设置，避免换到新的主题或消费组。 |
 | ClickHouse | [校验与启动](../../../src/apps/ingest/internal/config/config.go)读 URL 及旧库名键。写入和迁移需要有效 URL；[查询客户端](../../../src/apps/ingest/internal/bootstrap/serve.go)仅在 URL 非空时创建。用新 HOST、PORT、TLS、DATABASE 单独执行 `check-store-config` 已复现退出码 1。 | 迁移、权限检查、写入、详情查询必须共用生效库名和 HTTP(S) 端点。替换“URL 非空才启用回查”的旧判断。 |
 | 容器 | 用测试域名与非默认端口渲染 [Compose](../../../deploy/compose/compose.yaml)，Ingest 仍连接 `postgresql:5432`、`redis:6379`、`kafka:9092`、`http://clickhouse:8123`。设置 PG、Redis 的 PORT 只改变了宿主机发布端口。Kafka 通告容器内地址；Kafka、ClickHouse 均未发布宿主机端口。 | 默认整栈服务发现是预期行为。外接覆盖须同时调整环境、初始化、依赖等待与启动集合。基础设施容器自己的探针继续检查其本身。 |
 | 启动与交付 | [源码启动](../../../scripts/start.mjs)迁移 PG，随后启动四个应用。[事件维护入口](../../../scripts/event-store.mjs)另行执行主题初始化、事件表迁移和写入。[Compose 脚本](../../../scripts/compose.mjs)固定传入基础文件的 `-f`。 | 文档给出能实际运行的完整链路。外接 Compose 明确用原生双 `-f` 命令。Go 镜像在构建时复制 YAML，更新 YAML 后重新构建应用镜像。 |

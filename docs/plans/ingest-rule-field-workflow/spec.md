@@ -1,5 +1,7 @@
 # 按事件类型配置解析规则与字段映射
 
+本页保留早期接入与解析产品的决策依据。当前规则工作台使用[单页 VRL 规则契约](../ingest-parser-model/spec.md)，服务架构与验收使用[Go 迁移计划](../ingest-go-migration/plan.md)。
+
 当前界面以[解析规则工作台](../ingest-parsing-workbench/spec.md)为准。本规范继续定义事件字段、映射和验证契约。
 状态：向导与规则校验已实施 · 2026-11-27
 

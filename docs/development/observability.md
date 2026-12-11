@@ -1,6 +1,6 @@
 # 运行日志与错误定位
 
-Go 服务通过 `src/packages/go/logging` 和 `log/slog` 输出 JSON。Rust 服务通过 `spx-logging` 和 tracing 输出 JSON。两者由模块 YAML 配置级别、stdout、文件和轮转，遵守同一套事件、关联标识和脱敏约定。本地默认文件包括 `logs/iam.log`、`logs/ingest.log`、`logs/ingest.store.log` 和 `logs/console.log`。容器由运行平台收集 stdout。Rust Ingest 由 Tower 传递请求标识，接入和管理接口按需要在日志事件中写入 `request_id`。
+Go 服务通过 `src/packages/go/logging` 和 `log/slog` 输出 JSON。模块 YAML 配置级别、stdout、文件及轮转。本地文件包括 `logs/iam.log`、`logs/ingest.log`、`logs/ingest.store.log` 和 `logs/console.log`。容器由运行平台收集 stdout。各 HTTP 服务通过共享 Gin 中间件提供请求 ID 和完成记录。
 
 ## 开发与评审
 
@@ -37,8 +37,8 @@ Go 服务通过 `src/packages/go/logging` 和 `log/slog` 输出 JSON。Rust 服�
 | 管理写操作 | iam.management.completed、ingest.management.completed | IAM 记录管理阶段与结果。Ingest 接入和规则在提交后记录动作、操作、目标和请求 ID。 |
 | 改密 | iam.password_changed | 更新凭据和撤销旧会话的事务已提交；不记录新旧密码 |
 | PostgreSQL / Redis | dependency.failed、dependency.unready、dependency.recovered | 区分建连与就绪故障，看 dependency 和可用的受控错误类别 |
-| 内部 IAM 调用 | rpc.completed、rpc.failed | 请求和上游请求关联、action、受控失败阶段、TLS/网络错误类别 |
-| Rust Ingest HTTP | ingest.http.completed、ingest.authorization.denied、ingest.authorization.unavailable | 完成记录包含请求 UUID、方法、路由模式、状态与耗时。用拒绝或授权依赖失败区分权限与故障。 |
+| 内部 IAM 调用 | rpc.completed、rpc.canceled、rpc.failed | 请求和上游请求关联、action、受控失败阶段、TLS/网络错误类别。主动取消只记 Debug |
+| Ingest HTTP | http.completed、audit.write_failed、ingest.storage.read_failed | 完成记录包含请求 UUID、方法、路由模式、状态与耗时。结合 IAM 决策、审计或存储错误判断请求失败阶段。 |
 | Ingest 详情回查 | ingest.storage.read_failed、ingest.observation.read_failed、audit.write_failed | 区分 ClickHouse 读取失败、Redis 诊断不可用及 IAM 审计写入失败。只有独立授权与审计均完成后，才返回原文。 |
 | Ingest 数据接入 | ingest.inputs.refresh_failed、ingest.input.stopped | 查接入刷新与通道启动，按来源 ID 定位。 |
 | Ingest 归档与审计 | ingest.events.store_starting、ingest.events.store_stopped、audit.delivery_failed、audit.delivery_recovered、audit.delivery_rejected | 核对 Kafka 位点、ClickHouse 结构及待投递审计。 |
@@ -62,4 +62,4 @@ Go 应用 HTTP 由[共享 Gin 中间件](../../src/packages/go/httpx/middleware/
 
 HTTP 推送按进程和原因记录接收拒绝。并发额度耗尽、限流和限流后端不可用使用不同原因。Syslog 分帧、加压及发布失败用同一窗口汇总，并按接入累计丢弃数。首例记录 `ingest.receive_rejected`，结束的 UTC 分钟用 `ingest.receive_rejection_summary` 给出次数。在线解析阻塞任务发生 panic 时记录 `ingest.engine_panic`，省略 panic 内容。归档任务各自记录 `ingest.archive.failed` 和 `ingest.archive.recovered`，记录归档通道；原文进度查询失败使用 `ingest.archive.progress_failed`。
 
-Rust Ingest 在审计出箱首次投递失败时记录警告，恢复时记录结果。永久拒绝带 `audit_id`，按该标识检查保留的出箱记录。权限内的原文访问审计保留决定、用户、会话和可信资源标识，日志与审计均省略原文字节。 [Ingest 运行入口](../../src/apps/ingest/README.md) · [OWASP 审计记录](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html#which-events-to-log)
+Ingest 与管理变更同事务写审计出箱。投递失败时检查未确认或被拒绝的记录，再用请求标识关联 IAM。权限内的原文访问审计保留决定、用户、会话和可信资源标识，日志与审计均省略原文字节。 [Ingest 运行入口](../../src/apps/ingest/README.md) · [OWASP 审计记录](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html#which-events-to-log)

@@ -1,5 +1,7 @@
 # 商业交付整改实施计划
 
+本文中的提交链接指向当时审查的实现。当前 Ingest 的可执行入口及数据契约见[模块说明](../../../src/apps/ingest/README.md)。
+
 状态：已批准，实施中。[目标行为和架构](spec.md) · [源码与厂商对照](references.md)
 
 独立安装包及签名发行验收延后。当前部署入口与范围见[首次发行基线](../first-release-baseline/spec.md#compose-与交付范围)，以下保留原方案与已实施记录。
@@ -12,17 +14,17 @@
 | --- | --- | --- | --- |
 | #2 发行包 | Compose 包含 IAM、Console、Web 和基础服务。真实接入 E2E 另行启动源码，不能验证交付包。[Compose](../../../deploy/compose/compose.yaml) · [测试入口](../../../src/apps/web/tests/e2e/run.mjs) | A | 同一签名摘要通过联网和离线安装验证。空机器、已有卷重启及归档开关均走实际发行物。 |
 | #3 来源信任 | Web 转发白名单没有可信来源，IAM 对代理连接地址限流。[Web API 转发](../../../src/apps/web/src/app/api/v1/%5Bmodule%5D/%5B...path%5D/route.ts) · [IAM 路由](../../../src/apps/iam/internal/router/routes.go) | B | 两个客户端穿过正式入口，有独立来源限流和可关联审计。会话、CSRF、SSE 和设备推送通路保持正确。 |
-| #4 原始样本 | 规则定义解码接受原文键，普通详情返回定义 JSON。当前向导的临时使用约定无法约束 API 客户端。[写入校验](../../../src/apps/ingest/internal/normalizer/definition.go) · [详情投影](../../../src/apps/ingest/internal/handler/management_lists.go) | C | 合成敏感文本可作临时试算，无法残留到规则、修订、审计、日志、普通详情和新生成的支持包。 |
-| #5 配置生效 | 刷新按全量批处理，一条编译失败继续使用旧快照。管理 API 只有数据库写入结果。[刷新](../../../src/apps/ingest/internal/bootstrap/sources.go) · [接入写入查询](../../../src/apps/ingest/internal/repository/queries/inputs.sql) | D、E | 一条坏规则仅影响自身。两个实例在规定窗口内停止接受旧代次，已确认与待处理记录有明确去向。 |
-| #6 诊断可信 | 接入统计取自进程内计数，序列额度耗尽后缺失。详情无法区分缺失和零。[计数实现](../../../src/apps/ingest/internal/service/pipeline/pipeline.go) · [详情](../../../src/apps/web/src/spx/pages/ingest-input-details.tsx) | E | 多实例、重启、超过旧序列额度、观测过期以及解析或归档失败，页面均能给出准确状态和后续操作。 |
-| #7 样本校验 | 写入和试算使用不同验证函数。隔离合成探针已经复现超量、超长和不匹配 JSON 的样本通过写入校验。[定义校验](../../../src/apps/ingest/internal/normalizer/definition.go) · [样本提取](../../../src/apps/ingest/internal/handler/extract.go) | C | 同一输入约束贯通提取、试算和最终应用。错误定位样本行，改定义后旧预览不能通过写入。 |
-| #8 规范输出 | 目录生成可复现，归档投影仍接受缺 `metadata.product` 的旧正例，投影检查与完整规范校验的职责混淆。[归档样本](../../../src/apps/ingest/internal/repository/event/row_test.go) | C、D | 每个支持的事件类通过独立上游契约的正反样本。输出缺失必填嵌套字段的测试失败。归档测试验证物理一致性与隔离行为。 |
-| #9 重放 | 同一 Kafka 来源位置复用旧 ID，重试执行当前规则。合成探针实测同 ID 在改规则后得到 `class_uid=0` 和 `4001`，对应不同归档键。[Kafka 消费](../../../src/apps/ingest/internal/channel/kafkachannel/consumer.go) · [归档键](../../../src/apps/ingest/migrations/clickhouse/00001_events.sql.tmpl) | D | 在发布已确认、位移未提交时重启并发起规则更新，重读输出与原发布字节等价，仅一个逻辑事件。主动重算生成可区分的新产物。 |
-| #10 环境隔离 | 默认主题和组名复用，归档代码固定库名。跨环境隔离需要覆盖所有数据系统。[Ingest 配置](../../../src/apps/ingest/config.yaml) · [归档迁移](../../../src/apps/ingest/internal/repository/event/migrate.go) | A、D | 两套部署共用支持的外部基础设施时，主题、消费组、数据库和授权各自独立。冲突配置在应用迁移前报错。 |
-| #11 升级 | IAM 常驻实例负责同步权限，旧版本存在写回路径。ClickHouse 后续历史修订仍读取当前投影。[IAM Seed](../../../src/apps/iam/internal/repository/store.go) · [结构校验](../../../src/apps/ingest/internal/repository/event/store.go) | B、F | 旧实例启动无法重新激活已退役键。对空库、旧物理修订及中断账本重复升级，最终结构和权限状态一致。 |
+| #4 原始样本 | 规则定义解码接受原文键，普通详情返回定义 JSON。当前向导的临时使用约定无法约束 API 客户端。[写入校验](https://github.com/EayonLee/SecPlexus/blob/837fefdfab8a436508b88b4b9e5098bed6266efe/src/apps/ingest/internal/normalizer/definition.go) · [详情投影](https://github.com/EayonLee/SecPlexus/blob/aea08f1a33a47feba39b9cc22656f50088988242/src/apps/ingest/internal/handler/management_lists.go) | C | 合成敏感文本可作临时试算，无法残留到规则、修订、审计、日志、普通详情和新生成的支持包。 |
+| #5 配置生效 | 刷新按全量批处理，一条编译失败继续使用旧快照。管理 API 只有数据库写入结果。[刷新](https://github.com/EayonLee/SecPlexus/blob/aea08f1a33a47feba39b9cc22656f50088988242/src/apps/ingest/internal/bootstrap/sources.go) · [接入写入查询](../../../src/apps/ingest/internal/repository/queries/inputs.sql) | D、E | 一条坏规则仅影响自身。两个实例在规定窗口内停止接受旧代次，已确认与待处理记录有明确去向。 |
+| #6 诊断可信 | 接入统计取自进程内计数，序列额度耗尽后缺失。详情无法区分缺失和零。[计数实现](https://github.com/EayonLee/SecPlexus/blob/80e187420472c7b5430c62fe2ab4bc3c5d5314a7/src/apps/ingest/internal/pipeline/pipeline.go) · [详情](../../../src/apps/web/src/spx/pages/ingest-input-details.tsx) | E | 多实例、重启、超过旧序列额度、观测过期以及解析或归档失败，页面均能给出准确状态和后续操作。 |
+| #7 样本校验 | 写入和试算使用不同验证函数。隔离合成探针已经复现超量、超长和不匹配 JSON 的样本通过写入校验。[定义校验](https://github.com/EayonLee/SecPlexus/blob/837fefdfab8a436508b88b4b9e5098bed6266efe/src/apps/ingest/internal/normalizer/definition.go) · [样本提取](https://github.com/EayonLee/SecPlexus/blob/837fefdfab8a436508b88b4b9e5098bed6266efe/src/apps/ingest/internal/handler/extract.go) | C | 同一输入约束贯通提取、试算和最终应用。错误定位样本行，改定义后旧预览不能通过写入。 |
+| #8 规范输出 | 目录生成可复现，归档投影仍接受缺 `metadata.product` 的旧正例，投影检查与完整规范校验的职责混淆。[归档样本](https://github.com/EayonLee/SecPlexus/blob/80e187420472c7b5430c62fe2ab4bc3c5d5314a7/src/apps/ingest/internal/repository/event/row_test.go) | C、D | 每个支持的事件类通过独立上游契约的正反样本。输出缺失必填嵌套字段的测试失败。归档测试验证物理一致性与隔离行为。 |
+| #9 重放 | 同一 Kafka 来源位置复用旧 ID，重试执行当前规则。合成探针实测同 ID 在改规则后得到 `class_uid=0` 和 `4001`，对应不同归档键。[Kafka 消费](https://github.com/EayonLee/SecPlexus/blob/837fefdfab8a436508b88b4b9e5098bed6266efe/src/apps/ingest/internal/channel/kafkachannel/consumer.go) · [归档键](../../../src/apps/ingest/migrations/clickhouse/00001_events.sql.tmpl) | D | 在发布已确认、位移未提交时重启并发起规则更新，重读输出与原发布字节等价，仅一个逻辑事件。主动重算生成可区分的新产物。 |
+| #10 环境隔离 | 默认主题和组名复用，归档代码固定库名。跨环境隔离需要覆盖所有数据系统。[Ingest 配置](../../../src/apps/ingest/config.yaml) · [归档迁移](https://github.com/EayonLee/SecPlexus/blob/80e187420472c7b5430c62fe2ab4bc3c5d5314a7/src/apps/ingest/internal/repository/event/migrate.go) | A、D | 两套部署共用支持的外部基础设施时，主题、消费组、数据库和授权各自独立。冲突配置在应用迁移前报错。 |
+| #11 升级 | IAM 常驻实例负责同步权限，旧版本存在写回路径。ClickHouse 后续历史修订仍读取当前投影。[IAM Seed](../../../src/apps/iam/internal/repository/store.go) · [结构校验](https://github.com/EayonLee/SecPlexus/blob/80e187420472c7b5430c62fe2ab4bc3c5d5314a7/src/apps/ingest/internal/repository/event/store.go) | B、F | 旧实例启动无法重新激活已退役键。对空库、旧物理修订及中断账本重复升级，最终结构和权限状态一致。 |
 | #12 恢复 | 单组件恢复有手册和测试，缺一次可核对的跨组件恢复点。归档失败元数据的原文依赖 Kafka 保留窗口。[IAM README](../../../src/apps/iam/README.md#七个命令) · [归档恢复](../event-contract/storage.md#归档消费组的失败处理) | F、G | 以独立新环境演练恢复，旧会话失效，事件、规则、消费位移和审计可对账。过期缺口可见，实际 RPO、RTO 有证据。 |
 | #13 容量 | 当前约 49,567 EPS 来自 30 秒短 JSON，存在受理前拒收，不能代表持续混合容量。[现有基准](../event-contract/performance.md#容量依据) | G | 归档开启与关闭分别验收。报告混合样本占比、资源、吞吐、P99、拒收和恢复。满足发布清单声明的容量。 |
-| #14 规则维护 | 修订表保存快照，路由没有历史查看、恢复和应用结果入口。[修订表](../../../src/apps/ingest/migrations/postgresql/00006_mapping_revisions.sql) · [规则路由](../../../src/apps/ingest/internal/router/mappings.go) | C、E | 从已发布事件的规则 ID、修订号能查到对应定义。并发编辑冲突可修正，恢复产生新修订，并显示实际生效结果。 |
+| #14 规则维护 | 修订表保存快照，路由没有历史查看、恢复和应用结果入口。修订表（当期设计） · [规则路由](https://github.com/EayonLee/SecPlexus/blob/aea08f1a33a47feba39b9cc22656f50088988242/src/apps/ingest/internal/router/mappings.go) | C、E | 从已发布事件的规则 ID、修订号能查到对应定义。并发编辑冲突可修正，恢复产生新修订，并显示实际生效结果。 |
 | #15 分类术语 | 网络类别与具体网络活动同名。选择器直接消费目录标签。[契约源](../../../src/apps/ingest/schema/events/event-contract.json) · [选择器](../../../src/apps/web/src/spx/pages/rule-event-type-picker.tsx) | C | 中文和英文均能一眼区分分组与事件。搜索支持常用别称，事件类编码与上游相同。 |
 | #16 支持基线 | Kafka 架构基线 4.2.2，集成夹具 3.9.0。Web 模板表把现有必填事件类型写成可选。[架构版本](../../design/architecture/02-technical-architecture.md) · [Kafka 夹具](../../../tests/integration/kafka-container.mjs) · [Web README](../../../src/apps/web/README.md) | A、G | 发行清单、构建、集成和运维描述引用同一支持基线。规则能力和术语的修改贯通 API、SQL 投影、UI 与文档。 |
 

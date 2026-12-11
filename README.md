@@ -167,7 +167,7 @@ The diagram shows the target architecture. The current implementation includes I
 
 | Layer | Choices |
 | --- | --- |
-| Services | Go 1.27, Gin, sqlc, Goose, pgx for IAM and Console; Rust 1.95, Tokio, Axum and SQLx for Ingest; Python for the planned correlator, agent-runtime, SOAR and ai-policy; Next.js 16 and React 19 for Web |
+| Services | Go 1.27, Gin, sqlc, Goose and pgx for IAM, Console and Ingest; a bundled Rust VRL runner for Ingest; Python for the planned correlator, agent-runtime, SOAR and ai-policy; Next.js 16 and React 19 for Web |
 | Data | PostgreSQL 16, Redis 7, Kafka and ClickHouse. S3-compatible object storage is planned |
 | AI (planned) | Graph-orchestrated agent runtime, `llm-gateway` (Bifrost core), NeMo Guardrails, `ai-gateway` (agentgateway) |
 | Tooling | pnpm, GNU Make, Biome, Vitest, Playwright, Go test |
@@ -179,7 +179,7 @@ The diagram shows the target architecture. The current implementation includes I
 | Tool | Version / requirement |
 | --- | --- |
 | Go | 1.27.4 |
-| Rust | [rustup](https://rustup.rs/) with Cargo. The repository selects 1.95.0 |
+| Ingest VRL runner | Install the prebuilt `ingest-vrl` on PATH for native Ingest development. The image includes it. [Installation](src/apps/ingest/README.md#本地-vrl-执行器) |
 | Node.js | 22.12 or newer; 24 recommended |
 | pnpm | 10.32.1 |
 | GNU Make | Required for the root commands on all platforms |
@@ -240,9 +240,9 @@ setting and the reverse-proxy setup.
 | `make preview [MODULES="..."]` | Run the backends and preview the built Web app. |
 | `make compose-up [SERVICES="..."]` | Build and start the services in the Compose file. |
 | `make stop` | Stop this checkout's applications and containers; keep data. |
-| `make test` | Run script, Go, Rust and Web unit tests. |
+| `make test` | Run script, Go and Web unit tests. CI tests the VRL runner in its own workspace. |
 | `make test-e2e ARGS="--docker"` | Run the Playwright browser suite. |
-| `make integration ARGS="--docker --clickhouse"` | Run Go and Rust integration tests. |
+| `make integration ARGS="--docker --clickhouse"` | Run Go service and VRL integration tests. |
 | `make typecheck` / `make lint` | TypeScript type check / Biome lint. |
 | `make vet` / `make lint-go` / `make vuln-go` | Go vet, golangci-lint, govulncheck. |
 | `make catalogs` / `make catalogs-generate` | Check / regenerate shared result-code and permission catalogs. |

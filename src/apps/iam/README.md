@@ -185,13 +185,11 @@ HTTPS 环境  __Host-spx_session   HttpOnly, SameSite=Lax, Path=/, Secure
 
 ## 接口与契约
 
-### 别的服务怎么用
-
 ### 调用方接入
 
 Console 在启动时使用配置中的 IAM 地址和服务凭证创建客户端，再由路由为 `/api/v1/console/context` 声明 `console.context.read`。共享中间件把原请求的会话、CSRF 和来源信息交给 IAM。授权结果包含 `allowed`、`decision_id` 和 `principal`。就绪检查用 `ValidateActions` 核对依赖的权限键；需要持久审计的服务通过 `RecordAudit` 提交事实。[Console 路由](../console/internal/router/routes.go) · [授权契约](../../packages/go/iamclient/types.go) · [审计与目录客户端](../../packages/go/iamclient/audit.go)
 
-Rust 调用方使用 `spx-iam-client`。两种语言共用 IAM 所有的契约与固定样例，服务端授权和审计的实际行为以真实接口回归为准。[OpenAPI](schema/service/openapi.yaml) · [契约样例](schema/service/fixtures.json) · [Rust IAM 客户端](../../packages/rust/iam-client/src/lib.rs)
+Console 与 Ingest 共用 [Go IAM 客户端](../../packages/go/iamclient)。授权和审计的协议由 IAM 维护，回归测试使用真实服务验证授权放行、拒绝与审计投递。[OpenAPI](schema/service/openapi.yaml) · [契约样例](schema/service/fixtures.json)
 
 ### 两条铁律
 
@@ -212,7 +210,7 @@ service_clients:
 
 Console 与 Ingest 均作为独立服务客户端直连 IAM。Console 按用户会话请求 `console.context.read`，就绪探针读取权限目录。Ingest 按数据接入、事件读取和解析规则分别请求权限，并向 IAM 投递管理审计。IAM 的服务客户端白名单与用户有效权限共同约束授权结果。部署时分别配置每个客户端的凭证，并与调用方配置匹配。[服务客户端配置](config.yaml) · [权限权威清单](internal/authorization/permissions.json)
 
-**维护权限时**，修改上述清单，从仓库根运行 `pnpm catalogs:generate` 和 `pnpm catalogs:check` 核对 Go、Rust 和 Web 派生物；再用真实授权请求验证允许、拒绝与退役键。迁移命令同步 PostgreSQL 中的权限元数据，用户和角色分配继续由 IAM 管理。遇到不一致，先比对运行版本的清单、派生常量、服务白名单和数据库权限状态，保留角色分配记录。恢复数据库后的会话处理见下文[运维命令](#运维命令)。
+**维护权限时**，修改上述清单，从仓库根运行 `pnpm catalogs:generate` 和 `pnpm catalogs:check` 核对 Go 和 Web 派生物；再用真实授权请求验证允许、拒绝与退役键。迁移命令同步 PostgreSQL 中的权限元数据，用户和角色分配继续由 IAM 管理。遇到不一致，先比对运行版本的清单、派生常量、服务白名单和数据库权限状态，保留角色分配记录。恢复数据库后的会话处理见下文[运维命令](#运维命令)。
 
 新增调用方时，在 IAM 的 `service_clients` 加入独立凭证和所需 action，在调用方启动时通过 `iamclient.New` 创建客户端并处理初始化错误。将客户端传给本模块路由，按声明的权限调用 `Authorize` 或共享鉴权中间件。重载配置按各自模块的启动方式重启 IAM 和调用方。[客户端实现](../../packages/go/iamclient/client.go) · [Console 路由示例](../console/internal/router/routes.go)
 

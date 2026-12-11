@@ -1,5 +1,7 @@
 # IAM、Console、Ingest 接口日志审查
 
+本文中的提交链接指向当时审查的实现。当前 Ingest 的可执行入口及数据契约见[模块说明](../../../src/apps/ingest/README.md)。
+
 范围为三个 Go 服务完整装配时注册的 52 个 HTTP 方法与路径。按 26 个 IAM、3 个 Console 和 23 个 Ingest 接口逐项核对。表中以模块前缀为基准，探针与指标使用根路径。已沿路由、守卫、处理函数、实际用例及查询检查源码。接口表保留实施前审查与建议；实测场景和覆盖边界见[实施验收记录](plan.md#验证结果)。
 
 ## 实施前发现的诊断缺口
@@ -7,9 +9,9 @@
 | 优先级 | 已确认的路径 | 影响和处理 |
 |---|---|---|
 | 高 | IAM 的 `repository.Open` 设置连接上限后直接建池。现有 `QueryTracer` 仅被单测直接调用 | 运行连接池没有接入这组查询日志，已在排障指南标注现状。先在运行池接通，走正常启动路径测试；在 Ingest 的 pgx 池复用时保持同一脱敏边界。[连接池](../../../src/apps/iam/internal/repository/database.go) · [日志器](../../../src/packages/go/postgresql/logging.go) |
-| 高 | Ingest 的 `ListInputPage` 等查询直接向上返回 PG 错误，`writeRepositoryError` 的兜底一律返回 400 | 数据库断连会被呈现为请求错误。先给绑定、编译和校验失败明确归类，再对依赖不可用和未知内部错误分别处理；不能只把兜底从 400 改成 500。查询边界记录操作、耗时和受控错误。[列表查询](../../../src/apps/ingest/internal/repository/management_lists.go) · [错误映射](../../../src/apps/ingest/internal/handler/admin.go) |
+| 高 | Ingest 的 `ListInputPage` 等查询直接向上返回 PG 错误，`writeRepositoryError` 的兜底一律返回 400 | 数据库断连会被呈现为请求错误。先给绑定、编译和校验失败明确归类，再对依赖不可用和未知内部错误分别处理；不能只把兜底从 400 改成 500。查询边界记录操作、耗时和受控错误。[列表查询](https://github.com/EayonLee/SecPlexus/blob/aea08f1a33a47feba39b9cc22656f50088988242/src/apps/ingest/internal/repository/management_lists.go) · [错误映射](https://github.com/EayonLee/SecPlexus/blob/aea08f1a33a47feba39b9cc22656f50088988242/src/apps/ingest/internal/handler/admin.go) |
 | 高 | IAM 登录及二次认证的 IP 守卫收到任意 `CheckIP` 错误，都写 Warn 和 `ip_rate_limited`；限流器能返回 Redis 不可用 | 429 和依赖故障需要不同处置。真实超额用 Warn；依赖出错用 Error，并用请求号关联相应响应。[路由守卫](../../../src/apps/iam/internal/router/routes.go) · [限流器](../../../src/apps/iam/internal/authentication/ratelimit.go) |
-| 高 | Ingest 刷新器把 `err.Error()` 存为 degraded；就绪检查把这段文本原样记作 reason | 依赖错误细节可能进入日志，探针还会重复放大。保留稳定失败阶段，在首次故障处用受控错误输出；探针复用状态。没有据此认定已泄露凭据。[刷新](../../../src/apps/ingest/internal/bootstrap/sources.go) · [就绪检查](../../../src/apps/ingest/internal/bootstrap/serve.go) |
+| 高 | Ingest 刷新器把 `err.Error()` 存为 degraded；就绪检查把这段文本原样记作 reason | 依赖错误细节可能进入日志，探针还会重复放大。保留稳定失败阶段，在首次故障处用受控错误输出；探针复用状态。没有据此认定已泄露凭据。[刷新](https://github.com/EayonLee/SecPlexus/blob/aea08f1a33a47feba39b9cc22656f50088988242/src/apps/ingest/internal/bootstrap/sources.go) · [就绪检查](../../../src/apps/ingest/internal/bootstrap/serve.go) |
 | 中 | IAM `Authorize` 的事务出错和策略拒绝共用 `iam.authorization_rejected` 的 Warn 分支 | 将查权限失败与确有证据的拒绝区分。值班人员才能判断应该查 PG 还是查用户角色。[授权用例](../../../src/apps/iam/internal/service/service.go) |
 | 中 | Console `Ready` 丢弃 `ValidateActions` 的错误并返回 503；普通鉴权的 RPC 日志不覆盖目录调用 | 首次不可用、原因变化和恢复留痕，区分连接、凭据、解码和目录缺项。恢复时 Info。[处理函数](../../../src/apps/console/internal/handler/server.go) · [目录调用](../../../src/packages/go/iamclient/audit.go) |
 
@@ -67,7 +69,7 @@
 
 ## Ingest · 23 个接口
 
-前缀 `/api/v1/ingest`。PG 存规则、接入和审计出箱，Redis 提供接入观测及限流，ClickHouse 保存标准事件；字段目录来自内嵌契约。[路由](../../../src/apps/ingest/internal/router) · [处理函数](../../../src/apps/ingest/internal/handler) · [规则用例](../../../src/apps/ingest/internal/service/parsing_rule.go) · [管理仓储及 SQL](../../../src/apps/ingest/internal/repository)
+前缀 `/api/v1/ingest`。PG 存规则、接入和审计出箱，Redis 提供接入观测及限流，ClickHouse 保存标准事件；字段目录来自内嵌契约。[路由](../../../src/apps/ingest/internal/router) · [处理函数](../../../src/apps/ingest/internal/handler) · [规则用例](https://github.com/EayonLee/SecPlexus/blob/80e187420472c7b5430c62fe2ab4bc3c5d5314a7/src/apps/ingest/internal/service/parsing_rule.go) · [管理仓储及 SQL](../../../src/apps/ingest/internal/repository)
 
 | 方法及路径 | 主要处理与已有诊断 | 日志决策及排查用途 |
 |---|---|---|
@@ -105,6 +107,6 @@
 | 设备返回 202，但事件没查到 | 看响应里的 accepted/rejected，再查该接入的统计、解析状态和 publish.retry | 未确认部分不能当成已入库。已确认只说明发布成功。到 store-events 查投影隔离、写入、位移提交；查询端再核对事件 ID 与时间窗。从 HTTP 切到消费进程使用批次的实际 Kafka 分区/位移，现状没有证明一条 request_id 可贯穿 Kafka。 |
 | 管理操作成功，审计页面迟迟没有记录 | 先确认管理事务已提交，再看审计出箱可用性、深度和最老等待时间 | 无法读取指标与深度为零含义不同。查 audit.delivery_failed / audit.delivery_rejected；暂时不通与永久拒绝分别处置。重投用原审计 ID 核对，不能重复执行业务变更。 |
 
-后台衔接以[接入刷新](../../../src/apps/ingest/internal/bootstrap/sources.go)、[Kafka 接入](../../../src/apps/ingest/internal/channel/kafkachannel/consumer.go)、[发布确认](../../../src/apps/ingest/internal/service/pipeline/delivery.go)、[存储批处理](../../../src/apps/ingest/internal/consumer/worker.go)和[审计出箱](../../../src/apps/ingest/internal/repository/admin_store.go)为准。建议后台正常批次只记 Debug；分区暂停、首次重试或持续异常摘要用 Warn；不可继续的依赖失败用 Error；首次生效、恢复和停止用 Info。多分区批次的位移必须按实际分区关联，不能把日志中的一段连续区间当成每个事件的交付证明。
+后台衔接以[接入刷新](https://github.com/EayonLee/SecPlexus/blob/aea08f1a33a47feba39b9cc22656f50088988242/src/apps/ingest/internal/bootstrap/sources.go)、[Kafka 接入](https://github.com/EayonLee/SecPlexus/blob/837fefdfab8a436508b88b4b9e5098bed6266efe/src/apps/ingest/internal/channel/kafkachannel/consumer.go)、[发布确认](https://github.com/EayonLee/SecPlexus/blob/80e187420472c7b5430c62fe2ab4bc3c5d5314a7/src/apps/ingest/internal/pipeline/delivery.go)、[存储批处理](https://github.com/EayonLee/SecPlexus/blob/aea08f1a33a47feba39b9cc22656f50088988242/src/apps/ingest/internal/consumer/worker.go)和[审计出箱](https://github.com/EayonLee/SecPlexus/blob/80e187420472c7b5430c62fe2ab4bc3c5d5314a7/src/apps/ingest/internal/repository/admin_store.go)为准。建议后台正常批次只记 Debug；分区暂停、首次重试或持续异常摘要用 Warn；不可继续的依赖失败用 Error；首次生效、恢复和停止用 Info。多分区批次的位移必须按实际分区关联，不能把日志中的一段连续区间当成每个事件的交付证明。
 
 方法参考 Google SRE 的症状与原因分离、OWASP 对主体/动作/结果/敏感值的要求，以及 Prometheus 对队列和离线流水线的监控做法。已存在的请求量、延迟和积压信息优先通过指标和访问日志查看。法规合规、生产容量和故障复现不属于本次静态审查结论。[Google SRE](https://sre.google/sre-book/monitoring-distributed-systems/) · [OWASP Logging Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html#event-attributes) · [Prometheus instrumentation](https://prometheus.io/docs/practices/instrumentation/)

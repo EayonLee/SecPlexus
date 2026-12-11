@@ -31,6 +31,59 @@ async function login(username: string, password: string) {
   return api;
 }
 
+test("只读规则详情仅显示对应事件的样本原值", async ({ page }) => {
+  const admin = await login(environment.SPX_E2E_USERNAME, environment.SPX_E2E_PASSWORD);
+  try {
+    await page.context().addCookies([
+      ...(await admin.storageState()).cookies,
+      { name: "theme_mode", value: "dark", url: baseURL },
+    ]);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/ingest/parsing-rules/fd834b21-9f44-48c3-83cf-ddcaaa49dec3");
+    const sample = page.getByRole("combobox", { name: "日志样本", exact: true });
+    const mapping = page.getByRole("region", { name: "字段映射", exact: true });
+    await expect(mapping.getByRole("button", { name: "HTTP 活动", exact: true })).toHaveAttribute("aria-pressed", "true");
+
+    await sample.click();
+    await page.getByRole("option", { name: /样本 2/ }).click();
+    await expect(mapping.getByRole("button", { name: "DNS 活动", exact: true })).toHaveAttribute("aria-pressed", "true");
+
+    await mapping.getByRole("button", { name: "网络活动", exact: true }).click();
+    await expect(mapping.getByText("当前样本未生成此事件类型。", { exact: true })).toBeVisible();
+    const value = mapping.getByRole("row").filter({ hasText: "activity_id" }).getByRole("cell").nth(2);
+    await expect(value).toHaveText("—");
+
+    await sample.click();
+    await page.getByRole("option", { name: /样本 3/ }).click();
+    await expect(mapping.getByRole("button", { name: "网络活动", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(value).not.toHaveText("—");
+
+    await expect(page.locator("html")).toHaveClass(/dark/);
+    await page.getByRole("button", { name: "VRL 脚本", exact: true }).click();
+    const script = page.getByRole("textbox", { name: "VRL 脚本", exact: true });
+    await expect(script).toBeVisible();
+    await expect(script).not.toBeEditable();
+    const monaco = page.locator("#rule-vrl .monaco-editor");
+    await expect(monaco).toHaveClass(/vs-dark/);
+    await page.getByRole("button", { name: "切换到浅色模式", exact: true }).click();
+    await expect(monaco).toHaveClass(/\bvs\b/);
+    await expect(monaco).not.toHaveClass(/vs-dark/);
+    await page.setViewportSize({ width: 900, height: 800 });
+    await expect.poll(() => mapping.getByRole("table").evaluate((table) => {
+      const container = table.parentElement;
+      return container ? container.scrollWidth - container.clientWidth : Infinity;
+    })).toBeLessThanOrEqual(1);
+
+    await page.setViewportSize({ width: 390, height: 800 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  } finally {
+    await admin.post("/api/v1/iam/auth/logout", {
+      headers: { Origin: baseURL, "X-CSRF-Token": await csrf(admin) },
+    });
+    await admin.dispose();
+  }
+});
+
 test("单页 VRL 先解析字段再设置 OCSF 映射", async ({ page }) => {
   const admin = await login(environment.SPX_E2E_USERNAME, environment.SPX_E2E_PASSWORD);
   await page.context().addCookies((await admin.storageState()).cookies);
@@ -44,16 +97,48 @@ test("单页 VRL 先解析字段再设置 OCSF 映射", async ({ page }) => {
     await main.getByLabel("产品", { exact: true }).fill("Wire transport");
     const sample = main.getByRole("textbox", { name: "样本 1", exact: true });
     await sample.fill('{"src":"192.0.2.7"}');
-    await main.getByText("匹配条件", { exact: true }).click();
-    await main.getByRole("button", { name: "添加条件", exact: true }).click();
-    await main.getByRole("textbox", { name: "每行一个值", exact: true }).fill('"src"');
-    await main.getByRole("button", { name: "测试匹配", exact: true }).click();
-    await expect(main.getByRole("status").filter({ hasText: /^匹配$/ })).toBeVisible();
+    const parsing = main.getByRole("region", { name: "事件解析", exact: true });
+    const samples = parsing.getByRole("region", { name: "日志样本", exact: true });
+    const fields = parsing.getByRole("region", { name: "解析字段", exact: true });
+    const expand = parsing.getByRole("button", { name: "放大脚本编辑器" });
+    await expect(main.getByText("匹配条件", { exact: true })).toHaveCount(0);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(expand).toBeVisible();
+    await expand.click();
+    const dialog = page.getByRole("dialog", { name: "VRL 脚本" });
+    const expanded = dialog.getByRole("textbox", { name: "VRL 脚本", exact: true });
+    await expect(expanded).toBeFocused();
+    await page.keyboard.insertText(". =");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(expand).toBeFocused();
     const editor = main.getByRole("textbox", { name: "VRL 脚本", exact: true });
     const parse = main.getByRole("button", { name: "解析样例日志" });
     const save = main.getByRole("button", { name: "保存", exact: true });
-    await editor.focus();
-    await page.keyboard.insertText(". =");
+    const samplePanel = samples.locator("#rule-sample-inputs");
+    const scriptPanel = parsing.locator("#rule-vrl");
+    const sampleBox = await samplePanel.boundingBox();
+    const editorBox = await scriptPanel.boundingBox();
+    const fieldsBox = await fields.boundingBox();
+    if (!sampleBox || !editorBox || !fieldsBox) throw new Error("Expected the three event parsing areas");
+    expect(editorBox.x).toBeGreaterThanOrEqual(sampleBox.x + sampleBox.width);
+    expect(editorBox.y).toBeCloseTo(sampleBox.y, 0);
+    expect(editorBox.height).toBeCloseTo(sampleBox.height, 0);
+    expect(fieldsBox.y).toBeGreaterThanOrEqual(editorBox.y + editorBox.height);
+    expect(fieldsBox.x).toBeCloseTo(sampleBox.x, 0);
+
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: baseURL });
+    await parsing.getByRole("button", { name: "复制", exact: true }).click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(". =");
+
+    await page.setViewportSize({ width: 600, height: 800 });
+    await expect.poll(async () => {
+      const sampleBounds = await samplePanel.boundingBox();
+      const scriptBounds = await scriptPanel.boundingBox();
+      return !!sampleBounds && !!scriptBounds && scriptBounds.y >= sampleBounds.y + sampleBounds.height;
+    }).toBe(true);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(600);
+    await page.setViewportSize({ width: 1440, height: 900 });
     await parse.click();
     await expect(save).toBeDisabled();
     await main.getByRole("button", { name: /第 1 行，第/ }).click();
@@ -79,6 +164,11 @@ test("单页 VRL 先解析字段再设置 OCSF 映射", async ({ page }) => {
       { path: "/source_ip", value_type: "string", display: "192.0.2.7" },
     ]);
     await expect(parse).toBeDisabled();
+    const sourceSearch = fields.getByRole("searchbox", { name: "搜索源字段" });
+    await sourceSearch.fill("/missing");
+    await expect(fields.getByRole("row").filter({ hasText: "/source_ip" })).toHaveCount(0);
+    await sourceSearch.clear();
+    await expect(fields.getByRole("row").filter({ hasText: "/source_ip" })).toBeVisible();
     await expect(save).toBeDisabled();
     await sample.fill('{"src":"192.0.2.8"}');
     await expect(parse).toBeEnabled();
@@ -144,7 +234,7 @@ test("单页 VRL 先解析字段再设置 OCSF 映射", async ({ page }) => {
   }
 });
 
-test("新增第六条样本和删除尾页最后一条均定位到可编辑的报文", async ({ page }) => {
+test("切换六条样本保留各自草稿，删除后聚焦相邻样本", async ({ page }) => {
   const admin = await login(environment.SPX_E2E_USERNAME, environment.SPX_E2E_PASSWORD);
   try {
     await page.context().addCookies((await admin.storageState()).cookies);
@@ -156,7 +246,7 @@ test("新增第六条样本和删除尾页最后一条均定位到可编辑的�
     await main.getByLabel("规则描述", { exact: true }).fill("Sample pagination");
     const samples = page.getByRole("region", { name: "日志样本", exact: true });
     const add = samples.getByRole("button", { name: "添加样本", exact: true });
-    const pager = samples.getByRole("navigation", { name: "分页导航" });
+    const sampleSelector = samples.getByRole("combobox", { name: "选择样本", exact: true });
     for (let number = 1; number <= 6; number++) {
       if (number > 1) await add.click();
       const field = samples.getByRole("textbox", { name: `样本 ${number}`, exact: true });
@@ -164,14 +254,17 @@ test("新增第六条样本和删除尾页最后一条均定位到可编辑的�
       await field.fill(JSON.stringify({ number }));
     }
     await expect(samples.getByRole("textbox")).toHaveCount(1);
-    await pager.getByRole("button", { name: "上一页" }).click();
-    await expect(samples.getByRole("textbox")).toHaveCount(5);
-    await pager.getByRole("button", { name: "下一页" }).click();
+    await sampleSelector.click();
+    await page.getByRole("option", { name: "样本 1", exact: true }).click();
+    await expect(samples.getByRole("textbox", { name: "样本 1", exact: true })).toHaveValue('{"number":1}');
+    await sampleSelector.click();
+    await page.getByRole("option", { name: "样本 6", exact: true }).click();
     await expect(samples.getByRole("textbox", { name: "样本 6", exact: true })).toHaveValue('{"number":6}');
     await samples.getByRole("button", { name: "移除样本 6", exact: true }).click();
-    await expect(pager).toHaveCount(0);
     await expect(samples.getByRole("textbox", { name: "样本 5", exact: true })).toBeFocused();
     for (let number = 1; number <= 5; number++) {
+      await sampleSelector.click();
+      await page.getByRole("option", { name: `样本 ${number}`, exact: true }).click();
       const row = samples.getByRole("textbox", { name: `样本 ${number}`, exact: true });
       await expect(row).toHaveValue(JSON.stringify({ number }));
     }
@@ -203,7 +296,9 @@ test("已安装的天眼模板可选择、重放并复制 50 条样本", async (
     await expect(main.getByText(template.product_name, { exact: true }).first()).toBeVisible();
     const data = (await (await admin.get(`/api/v1/ingest/parsing-rules/${template.id}`)).json()).data;
     await page.goto(`/ingest/parsing-rules/${template.id}`);
-    await expect(main.getByRole("textbox", { name: "样本 1", exact: true })).toHaveValue(data.samples[0]);
+    await main.getByRole("button", { name: "样本原文", exact: true }).click();
+    const raw = main.locator('pre[data-slot="code-block-content"]');
+    await expect.poll(() => raw.textContent()).toBe(data.samples[0]);
     await expect(main.getByRole("region", { name: "事件预览" })).toContainText("HTTP 活动");
     await main.screenshot({ path: test.info().outputPath("skyeye-workbench-desktop.png") });
     await page.getByRole("button", { name: "切换到深色模式" }).click();
@@ -232,14 +327,18 @@ test("已安装的天眼模板可选择、重放并复制 50 条样本", async (
     await main.getByLabel("名称", { exact: true }).fill(name + "-copy");
     await expect(main.getByRole("button", { name: "添加样本" })).toBeDisabled();
     await expect(main.getByRole("textbox", { name: "样本 1", exact: true })).toHaveValue(samples[0]);
-    const pager = main.getByRole("navigation", { name: "分页导航" });
-    for (let pageNumber = 2; pageNumber <= 5; pageNumber++) await pager.getByRole("button", { name: "下一页" }).click();
+    const sampleSelector = main.getByRole("region", { name: "日志样本", exact: true })
+      .getByRole("combobox", { name: "选择样本", exact: true });
+    await sampleSelector.click();
+    await page.getByRole("option", { name: "样本 25", exact: true }).click();
     await expect(main.getByRole("textbox", { name: "样本 25", exact: true })).toHaveValue(samples[24]);
-    await pager.getByRole("button", { name: "末页", exact: true }).click();
+    await sampleSelector.click();
+    await page.getByRole("option", { name: "样本 50", exact: true }).click();
     await expect(main.getByRole("textbox", { name: "样本 50", exact: true })).toHaveValue(samples[49]);
     const last = main.getByRole("textbox", { name: "样本 50", exact: true });
     await last.fill("好".repeat(22000));
-    await pager.getByRole("button", { name: "首页", exact: true }).click();
+    await sampleSelector.click();
+    await page.getByRole("option", { name: "样本 1", exact: true }).click();
     await expect(last).toHaveCount(0);
     await parseLogsButton.click();
     await expect(last).toBeFocused();

@@ -1,6 +1,6 @@
 # 仓库文件归属审查
 
-本文记录 Go Ingest 时期的目录审查。当前的 Rust 模块和镜像归属见 [Ingest Rust 工程复审](../vrl-parsing-rules/engineering-audit.md#仓库根与镜像)。
+本文记录仓库布局审查时的结论。当前模块结构和镜像归属见 [Go 后端规范](../../development/backend-structure.md)和 [Ingest 实施计划](../ingest-go-migration/plan.md)。
 
 审查范围为工作树中 Git 已跟踪和未忽略的候选文件。逐项核对了 30 个根文件，按用途检查了 7 个一级目录及其调用入口。检查关注工具如何发现配置、哪个模块解释文件、移动后哪些构建和测试会改变。私有环境值与构建缓存不在审查内容内。
 

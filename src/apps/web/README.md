@@ -120,6 +120,8 @@ Inputs display their configured state separately from reception evidence. The de
 
 Search parsing rules by name, description, vendor, or product. Search data inputs by name, vendor, or product and filter by parsing rule, protocol, or status. Both lists default to 20 rows and retain search and pagination in the URL. A rule name opens its read-only workbench. The data input count uses input read permission and opens the input list filtered to that rule. The input filter shares the binding picker's remote search. Layout follows the template's Invoice form and Tasks toolbar.
 
+The read-only detail uses the shared PageHeader, metadata aligned with the Input detail, and a mapping table scoped to one event class. Selecting a saved sample or candidate follows its event class. A different mapping can still be inspected, with sample values visible only when the candidate has that class. Raw samples, parsed fields, and the VRL script expand independently.
+
 The single-page workbench groups identity, samples, VRL, and event preview. Run all entered samples explicitly. The sample list displays up to five at a time, with a maximum of 50. The selected sample controls the event preview. Editing samples, script, vendor, or product invalidates preview results, and late responses from earlier drafts are discarded. Compile diagnostics can focus their position in the script. Previewing a draft and saving require rule write permission. Save revalidates the submitted draft on the server and checks the existing rule version on update.
 
 ### Event field catalog and release compatibility
@@ -189,7 +191,7 @@ Root startup injects the shared environment. Run `make config` from the reposito
 
 数据接入和解析规则是独立菜单。接入向导依次选择来源、填写连接、验证样本和确认。步骤与主表单同宽，在宽屏旁置实时摘要，窄屏随步骤纵向排列。协议选项、连接和诊断字段按各分区可用宽度折行。接入的新建、编辑和详情页共用 `IngestWorkflow`。页首最右侧固定「返回列表」，多步流程将进度条置于正文卡片顶部。右下角依次排列「上一步」「下一步」，确认步骤的「下一步」执行提交。接入详情和编辑沿用创建时的四步向导；详情允许直接切换步骤，连接信息和运行诊断单独展示。详情的样本验证展示绑定规则留存的样本和对应预览；修改接入来源或绑定时，使用拟接入的数据重新试算。查看规则可从该详情直接进入。
 
-解析规则采用单页工作台。基础信息沿用模板 Product Form，解析配置沿用 Invoice 的输入和结果布局，窄正文改为纵排。本地 Monaco 显示 VRL 行号和编译诊断。用户先解析样例取得源字段，再映射到事件类，最后预览标准事件。映射表显示标准字段、源字段、原字段值和默认值。源字段、事件目录、实际执行及保存复核由 Ingest 提供。规则列表保留名称、厂商和产品搜索。
+解析规则采用单页工作台。基础信息沿用模板 Product Form，事件解析沿用 Invoice 的分组布局，日志样本和 VRL 脚本在桌面等高并排，窄正文纵排，结果占下方整行，可按源路径搜索和切换样本。样本区一次编辑一条，直接选择任意样本。Monaco 支持复制、弹窗放大编辑、行号和编译诊断。用户先解析样例取得源字段，再映射到事件类，最后预览标准事件。映射表显示标准字段、源字段、原字段值和默认值。源字段、事件目录、实际执行及保存复核由 Ingest 提供。规则列表保留名称、厂商和产品搜索。
 
 接入可配置原文留存。事件详情从标准事件展示厂商、产品和规则名称，用户点击后才读取原始日志。下载走独立权限和审计。 [工作台设计](../../../docs/plans/ingest-parser-model/workbench.md)
 

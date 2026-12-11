@@ -1,0 +1,102 @@
+name: Publish Ingest VRL
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ingest-vrl-release-${{ github.ref }}
+
+jobs:
+  version:
+    name: Verify the release tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.3.1
+        with:
+          persist-credentials: false
+
+      - name: Match the tag to the runner version
+        run: |
+          python3 - <<'PY'
+          import os
+          import tomllib
+          with open("src/packages/rust/vrl-runner/Cargo.toml", "rb") as manifest:
+              version = tomllib.load(manifest)["package"]["version"]
+          expected = f"refs/tags/ingest-vrl-v{version}"
+          if os.environ["GITHUB_REF"] != expected:
+              raise SystemExit(f"Run this workflow from the {expected} tag")
+          PY
+
+  build:
+    name: Package VRL (${{ matrix.platform }})
+    needs: version
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, platform: linux-amd64, binary: ingest-vrl }
+          - { os: macos-latest, platform: darwin-arm64, binary: ingest-vrl }
+          - { os: windows-latest, platform: windows-amd64, binary: ingest-vrl.exe }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.3.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+
+      - name: Build the locked Rust workspace
+        working-directory: src/packages/rust
+        run: cargo build --locked --release -p spx-vrl-runner --bin ingest-vrl
+
+      - name: Package and test the installed runner
+        shell: bash
+        env:
+          SPX_PACKAGE_PLATFORM: ${{ matrix.platform }}
+          SPX_PACKAGE_BINARY: ${{ matrix.binary }}
+        run: |
+          mkdir -p dist/package dist/installed
+          cp "src/packages/rust/target/release/$SPX_PACKAGE_BINARY" dist/package/
+          cp LICENSE dist/package/
+          archive="dist/ingest-vrl-$SPX_PACKAGE_PLATFORM.tar.gz"
+          tar -czf "$archive" -C dist/package "$SPX_PACKAGE_BINARY" LICENSE
+          tar -xzf "$archive" -C dist/installed
+          PATH="$PWD/dist/installed:$PATH" go run ./src/apps/ingest/cmd check-runner
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ingest-vrl-dist-${{ matrix.platform }}
+          path: dist/ingest-vrl-${{ matrix.platform }}.tar.gz
+          if-no-files-found: error
+
+  publish:
+    name: Publish the versioned packages
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: ingest-vrl-dist-*
+          merge-multiple: true
+
+      - name: Publish the release and its checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          packages=(ingest-vrl-{linux-amd64,darwin-arm64,windows-amd64}.tar.gz)
+          sha256sum "${packages[@]}" > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --verify-tag --latest=false \
+            --title "Ingest VRL ${GITHUB_REF_NAME#ingest-vrl-v}" \
+            --notes "SecPlexus Ingest VRL runner built from $GITHUB_SHA. Verify the archive against SHA256SUMS before installing." \
+            "${packages[@]}" SHA256SUMS

@@ -1,9 +1,16 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef } from "react";
 
+import { cn } from "cn";
+import { Maximize2Icon } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { editor, languages, MarkerSeverity } from "monaco-editor";
-import { useTheme } from "next-themes";
+
+import { Button } from "@/components/ui/button";
+import { CodeBlockCopyButton } from "@/components/ui/code-block";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 
 const language = "spx-vrl";
 
@@ -47,29 +54,52 @@ export function VrlCodeEditor({
   diagnostics,
   focus,
   onChange,
+  className,
 }: {
   value: string;
   readOnly: boolean;
   label: string;
   diagnostics: { line: number; column: number; message: string }[];
   focus?: { line: number; column: number };
-  onChange: (value: string) => void;
+  onChange?: (value: string) => void;
+  className?: string;
 }) {
-  const container = useRef<HTMLDivElement>(null);
+  const t = useTranslations("RuleWorkbench");
+  const inline = useRef<HTMLDivElement>(null);
+  const host = useRef<HTMLDivElement>(null);
   const instance = useRef<editor.IStandaloneCodeEditor>(null);
-  const update = useEffectEvent(onChange);
-  const initial = useEffectEvent(() => value);
-  const { resolvedTheme } = useTheme();
+  const update = useEffectEvent((next: string) => onChange?.(next));
+  const theme = usePreferencesStore((state) => state.resolvedThemeMode === "dark" ? "vs-dark" : "vs");
+  const initial = useEffectEvent(() => ({ value, readOnly, label, theme }));
+
+  // Keep the same editor and model between views so cursor, scroll and undo survive.
+  const attachExpanded = useCallback((target: HTMLDivElement | null) => {
+    const parent = target ?? inline.current;
+    if (parent && host.current) {
+      parent.append(host.current);
+      instance.current?.layout();
+    }
+  }, []);
 
   useEffect(() => {
-    if (!container.current) return;
+    if (!inline.current) return;
+    const mount = document.createElement("div");
+    mount.className = "size-full";
+    inline.current.append(mount);
+    host.current = mount;
     self.MonacoEnvironment ??= {
       getWorker: () =>
         new Worker(new URL("monaco-editor/editor/editor.worker.js", import.meta.url), { type: "module" }),
     };
-    const model = editor.createModel(initial(), language);
-    const view = editor.create(container.current, {
+    const config = initial();
+    const model = editor.createModel(config.value, language);
+    const view = editor.create(mount, {
       model,
+      theme: config.theme,
+      ariaLabel: config.label,
+      readOnly: config.readOnly,
+      domReadOnly: config.readOnly,
+      editContext: !config.readOnly,
       automaticLayout: true,
       minimap: { enabled: false },
       scrollBeyondLastLine: false,
@@ -84,6 +114,8 @@ export function VrlCodeEditor({
       changed.dispose();
       view.dispose();
       model.dispose();
+      mount.remove();
+      host.current = null;
       instance.current = null;
     };
   }, []);
@@ -93,10 +125,10 @@ export function VrlCodeEditor({
     const model = view?.getModel();
     if (!view || !model) return;
     if (model.getValue() !== value) model.setValue(value);
-    view.updateOptions({ ariaLabel: label, readOnly });
+    view.updateOptions({ ariaLabel: label, readOnly, domReadOnly: readOnly, editContext: !readOnly });
   }, [label, readOnly, value]);
 
-  useEffect(() => editor.setTheme(resolvedTheme === "dark" ? "vs-dark" : "vs"), [resolvedTheme]);
+  useEffect(() => editor.setTheme(theme), [theme]);
 
   useEffect(() => {
     const model = instance.current?.getModel();
@@ -128,5 +160,46 @@ export function VrlCodeEditor({
     view.focus();
   }, [focus]);
 
-  return <div ref={container} id="rule-vrl" className="h-64 min-w-0 overflow-hidden rounded-lg border border-input" />;
+  const surface = (
+    <div
+      ref={inline}
+      id="rule-vrl"
+      className={cn("border-input h-64 min-w-0 overflow-hidden rounded-lg border", className)}
+    />
+  );
+  if (readOnly) return surface;
+
+  return (
+    <Dialog>
+      <div className="grid min-w-0 content-start gap-2">
+        <div className="flex min-h-8 items-center justify-between gap-2">
+          <h3 className="text-sm font-medium">{label}</h3>
+          <div className="flex items-center gap-1">
+            <CodeBlockCopyButton type="button" size="icon-sm" value={value} disabled={!value} />
+            <DialogTrigger asChild>
+              <Button type="button" variant="ghost" size="icon-sm" aria-label={t("expandScript")}>
+                <Maximize2Icon />
+              </Button>
+            </DialogTrigger>
+          </div>
+        </div>
+        {surface}
+      </div>
+      <DialogContent
+        className="h-[min(80dvh,56rem)] grid-rows-[auto_minmax(0,1fr)] sm:max-w-[min(calc(100%-2rem),72rem)]"
+        aria-describedby={undefined}
+        onOpenAutoFocus={(event) => {
+          if (!instance.current) return;
+          event.preventDefault();
+          instance.current.focus();
+        }}
+      >
+        <DialogHeader className="flex min-h-8 flex-row items-center justify-between pr-8">
+          <DialogTitle>{label}</DialogTitle>
+          <CodeBlockCopyButton type="button" size="icon-sm" value={value} disabled={!value} />
+        </DialogHeader>
+        <div ref={attachExpanded} className="border-input min-w-0 overflow-hidden rounded-lg border" />
+      </DialogContent>
+    </Dialog>
+  );
 }

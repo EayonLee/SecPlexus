@@ -73,6 +73,10 @@ func (c *Client) Authorize(ctx context.Context, original *http.Request, action s
 			log.Debug("IAM authorization call finished", "event", "rpc.completed", "decision_id", decision.DecisionID, "duration_ms", time.Since(started).Milliseconds())
 			return
 		}
+		if errors.Is(ctx.Err(), context.Canceled) && errors.Is(err, context.Canceled) {
+			log.DebugContext(ctx, "IAM authorization call canceled", "event", "rpc.canceled", "reason", "canceled", "duration_ms", time.Since(started).Milliseconds())
+			return
+		}
 		var failure *Error
 		if errors.As(err, &failure) {
 			level := slog.LevelWarn

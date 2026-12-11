@@ -1,5 +1,7 @@
 # 混合日志实施计划
 
+本页保留早期接入与解析产品的决策依据。当前规则工作台使用[单页 VRL 规则契约](../ingest-parser-model/spec.md)，服务架构与验收使用[Go 迁移计划](../ingest-go-migration/plan.md)。
+
 旧契约和多行合并的后续处理见 [解析规则清理](../ingest-rule-cleanup/plan.md)。
 
 1. 在真实处理入口验证同一来源的流量、认证失败、部分解析和未分类结果。

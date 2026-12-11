@@ -100,3 +100,27 @@ func TestURLConfiguration(t *testing.T) {
 		}
 	}
 }
+
+func TestCallerCancellationPreservesCauseWithoutErrorLog(t *testing.T) {
+	var logs bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("unexpected request") }))
+	defer server.Close()
+	client, err := New(server.URL, strings.Repeat("x", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err = client.Authorize(ctx, httptest.NewRequest("GET", "/items", nil), "iam.users.read")
+	var failure *Error
+	if !errors.Is(err, context.Canceled) || !errors.As(err, &failure) || failure.Code != result.CodeServiceUnavailable {
+		t.Fatalf("lost caller cancellation: %v", err)
+	}
+	if strings.Contains(logs.String(), `"level":"ERROR"`) || !strings.Contains(logs.String(), `"reason":"canceled"`) {
+		t.Fatalf("wrong cancellation logs: %s", &logs)
+	}
+}

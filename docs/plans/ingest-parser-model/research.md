@@ -11,18 +11,18 @@
 
 ## 对 SecPlexus 的推导
 
-- **规则定义。** 建议在 `RuleDefinition.parser` 内用唯一的 `type` 判别字段，当前唯一变体为 `{"type":"vrl","source":"…"}`，在 Rust 用内部标记枚举接收。类型和参数一次验证、修改和快照。单变体直接由枚举匹配即可。接入协议负责接收和分帧，规则负责从单条报文生成有序候选，事件模块继续逐项校验 OCSF。Ingest 的 VRL 白名单已有 `parse_json`、`parse_regex` 和 `split`，通用 CSV 引号和字段规则有独立语义。将来有明确用例时，再选择在 VRL 中加函数或定义新变体，并给新变体规定映射和诊断。[本地 VRL 契约](../../../src/apps/ingest/src/parsing_rules/vrl.rs) · [接收与候选](../../../src/apps/ingest/src/inputs/receive.rs) · [OCSF 校验](../../../src/apps/ingest/src/events.rs)
-- **持久化。** 建议规则行和 Kafka 位点快照各保存一份同形的 JSONB 定义。规则列表沿用现有元数据投影。数据库约束应检查对象、已知标签和源码是非空 JSON 字符串，用 `IS TRUE` 等方式使缺字段写入失败。脚本编译和预算由 Ingest 执行边界校验。未发布的开发版本直接以新结构初始化空库，在可重置的隔离开发资源上验证基线及内置规则安装。 [本地基线](../../../src/apps/ingest/migrations/pg/202612010001_baseline.sql) · [列表查询](../../../src/apps/ingest/sql/queries/parsing_rules/list_rules.sql)
-- **重放。** 新基线运行后，Kafka 重试按分区位点读取当时冻结的规则定义、版本和执行契约，后续编辑从新位点生效。保留分区水位行锁和原子写入边界，快照随分区和实际配置变更增长。缓存依赖同一规则版本的定义不可变，执行契约变化时应核对缓存身份。 [位点快照](../../../src/apps/ingest/src/repository/kafka.rs) · [编译缓存](../../../src/apps/ingest/src/inputs/execution.rs)
-- **事件身份。** RFC 9562 要求同一命名空间和同一规范化名称生成相同的名称型 UUID。建议新基线定义独立于解析类型及执行契约的版本化 UUIDv5 名称，按接入、主题 UUID、分区和位点定位原始报文，并区分报文级诊断和有序候选。用新基线内同一位点重放后的标识验证稳定性。 [Kafka 事件标识](../../../src/apps/ingest/src/inputs/kafka_record.rs) · [RFC 9562 §5.5](https://www.rfc-editor.org/rfc/rfc9562.html#section-5.5) · [RFC 9562 §6.5](https://www.rfc-editor.org/rfc/rfc9562.html#section-6.5)
+- **规则定义。** 建议在 `RuleDefinition.parser` 内用唯一的 `type` 判别字段，当前唯一变体为 `{"type":"vrl","source":"…"}`，由 Go 的解析类型和规则定义接收。类型和参数一次验证、修改和快照。接入协议负责接收和分帧，规则负责从单条报文生成有序候选，事件模块继续逐项校验 OCSF。Ingest 的 VRL 白名单已有 `parse_json`、`parse_regex` 和 `split`，通用 CSV 引号和字段规则有独立语义。将来有明确用例时，再选择在 VRL 中加函数或定义新变体，并给新变体规定映射和诊断。[本地 VRL 契约](../../../src/packages/rust/vrl-runner/src/engine.rs) · [接收与候选](../../../src/apps/ingest/internal/service/ingestion/record.go) · [OCSF 校验](../../../src/apps/ingest/internal/service/event)
+- **持久化。** 建议规则行和 Kafka 位点快照各保存一份同形的 JSONB 定义。规则列表沿用现有元数据投影。数据库约束应检查对象、已知标签和源码是非空 JSON 字符串，用 `IS TRUE` 等方式使缺字段写入失败。脚本编译和预算由 Ingest 执行边界校验。未发布的开发版本直接以新结构初始化空库，在可重置的隔离开发资源上验证基线及内置规则安装。 [本地基线](../../../src/apps/ingest/migrations/postgresql/202612010001_baseline.sql) · [列表查询](../../../src/apps/ingest/internal/repository/queries/parsing_rules.sql)
+- **重放。** 新基线运行后，Kafka 重试按分区位点读取当时冻结的规则定义、版本和执行契约，后续编辑从新位点生效。保留分区水位行锁和原子写入边界，快照随分区和实际配置变更增长。缓存依赖同一规则版本的定义不可变，执行契约变化时应核对缓存身份。 [位点快照](../../../src/apps/ingest/internal/repository/kafka_execution.go) · [编译缓存](../../../src/apps/ingest/internal/service/ingestion/rule_cache.go)
+- **事件身份。** RFC 9562 要求同一命名空间和同一规范化名称生成相同的名称型 UUID。建议新基线定义独立于解析类型及执行契约的版本化 UUIDv5 名称，按接入、主题 UUID、分区和位点定位原始报文，并区分报文级诊断和有序候选。用新基线内同一位点重放后的标识验证稳定性。 [Kafka 事件标识](../../../src/apps/ingest/internal/repository/kafka_execution.go) · [RFC 9562 §5.5](https://www.rfc-editor.org/rfc/rfc9562.html#section-5.5) · [RFC 9562 §6.5](https://www.rfc-editor.org/rfc/rfc9562.html#section-6.5)
 
 本次核对上游文档和本地源码。空库初始化、真实 PostgreSQL 约束和新基线的 Kafka 重试仍需在实现验收中实测。
 
 ## 工作台与完整规则定义补充
 
-登录后参考页的可见证据和界面取舍在[工作台对标](workbench.md)。解析前匹配、带类型标签的解析器配置和解析后映射组成同一个 `RuleDefinition`，把整份定义作为一次编辑与一次 Kafka 位点快照的单元。解析器枚举的选择依据仍来自 Vector。OpenTelemetry 的 router 显示内容筛选可位于解析前，其「首个路由命中」和无命中处理属于该项目的产品语义。SecPlexus 的单接入、单规则用一个匹配判定和独立的 skipped 状态。 [Vector codec](https://github.com/vectordotdev/vector/blob/v0.50.0/lib/codecs/src/decoding/mod.rs#L226-L311) · [Stanza router](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/v0.142.0/pkg/stanza/docs/operators/router.md)
+登录后参考页的可见证据和界面取舍在[工作台对标](workbench.md)。带类型标签的解析器配置和解析后映射组成同一个 `RuleDefinition`，把整份定义作为一次编辑与一次 Kafka 位点快照的单元。解析器枚举的选择依据仍来自 Vector。[Vector codec](https://github.com/vectordotdev/vector/blob/v0.50.0/lib/codecs/src/decoding/mod.rs#L226-L311)
 
-- **正则**采用 Rust `regex` 引擎支持的表达式。官方实现明确排除反向引用和前后瞻，并公开有限搜索复杂度。条件会在保存准备阶段预编译，模式大小、报文字节和配置项数量仍设上限。 [Rust regex 上游](https://github.com/rust-lang/regex/blob/fde4946d4a3cb367338a21493ec91ec7106a12b4/src/lib.rs)
+VRL 脚本内的正则由执行器编译。单页表单不提供独立的解析前匹配条件。
 - **源字段路径**采用 JSON Pointer，避免带点号的厂商键与嵌套层次歧义。标准字段路径沿用 OCSF 和目录选择。 [JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901) · [OCSF 1.10.0 字典](https://github.com/ocsf/ocsf-schema/blob/v1.10.0/dictionary.json)
 - **事件类**由固定 OCSF 上游提供字段、枚举和继承规则，运营推荐补充放平台清单。上游 HTTP 活动包含按方法定义的活动枚举；它和参考界面中「HTTP类」的可见标签没有可证明的契约对应关系。 [OCSF 1.10.0 HTTP Activity](https://github.com/ocsf/ocsf-schema/blob/v1.10.0/events/network/http_activity.json)
 
@@ -63,11 +63,11 @@ Vector 的 Remap 按配置编译、执行解析和生成多个事件，对失败
 
 结论是单规则、VRL、OCSF 映射和独立原文的设计可以承接观察到的输入形态。当前实现还需要补齐函数、适用标准类、独立原文和设备语料。真实支持声明须到具体设备、协议、版本与日志类型。
 
-### 当前代码的确认结果
+### 已纳入的函数与样例
 
-- 曜鉴样例脚本实际可见 `parse_syslog` 和 `parse_csv`。当前 Rust Ingest 允许 `parse_json`、`parse_key_value`、`parse_regex` 等，另两项尚未开放。本地分别试编译两个函数，都得到 VRL 105 未定义函数诊断。实施复用官方 VRL 函数并增加带引号 CSV、转义、字段列数、不同 Syslog 头等场景。VRL `parse_csv` 只处理一个 CSV 记录，含引号的跨行记录需先验证传输分帧是否完整。现有 NDS 语料使用专用 Syslog 脚本，分别验收。 [本地函数清单](../../../src/apps/ingest/src/parsing_rules/vrl.rs) · [VRL CSV](https://vector.dev/docs/reference/vrl/functions/#parse_csv) · [VRL Syslog](https://vector.dev/docs/reference/vrl/functions/#parse_syslog)
-- 当前目录有 14 类，支持 HTTP、DNS、网络、认证、进程、文件、检测发现等。邮件确有上游 Email Activity，本地目录尚未启用。取得真实邮件样本后，按发送、接收、扫描及实际来源映射，首批验证方向、发件人、收件人和消息标识。DLP、WAF、EDR 是设备领域标识。文件访问、网络活动和实际检测事实各自按证据选类。来源上报「疑似」时应与平台确认的处置结果分开。 [本地目录](../../../src/apps/ingest/schema/events/event-contract.json) · [OCSF Email Activity](https://github.com/ocsf/ocsf-schema/blob/v1.10.0/events/network/email_activity.json)
-- 本地现行实现运行 `check_rule`、`parsing`、`skyeye_rule` 三个 Cargo 测试目标，8 项通过。`skyeye_rule` 比对 13 条天眼 Kafka JSON 和 15 条 NDS Syslog 夹具的预期结果。这些覆盖现有规则及独立夹具，其他来源需新样本、新映射及真实协议回放。 [语料测试](../../../src/apps/ingest/tests/skyeye_rule.rs)
+上游 VRL 提供 `parse_syslog`、`parse_csv`、`parse_json`、`parse_key_value`、`parse_regex`。本平台在[执行器允许清单](../../../src/packages/rust/vrl-runner/src/engine.rs)中逐项启用。CSV 引号和字段内分隔符由解析器处理，跨行记录必须先正确分帧。[VRL CSV](https://vector.dev/docs/reference/vrl/functions/#parse_csv) · [VRL Syslog](https://vector.dev/docs/reference/vrl/functions/#parse_syslog)
+
+[Go 语料回归](../../../src/apps/ingest/internal/service/parsingrule/skyeye_integration_test.go)对照天眼 Kafka JSON、NDS Syslog 的独立预期结果。其他来源的支持范围取决于现场可获取的协议、版本和完整报文。
 
 ## 下游能力与字段归属
 

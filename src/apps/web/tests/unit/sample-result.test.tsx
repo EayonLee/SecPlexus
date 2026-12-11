@@ -14,13 +14,11 @@ test("keeps sample and output diagnostics at their original positions", () => {
     compile_diagnostics: [],
     samples: [
       {
-        skipped: false,
         candidates: [],
         events: [],
         diagnostics: [{ code: "message_too_large", actual: 90000, limit: 65536 }],
       },
       {
-        skipped: false,
         events: [{ class_uid: 4001 }],
         candidates: [{ index: 1, class_uid: 4001, fields: [] }],
         diagnostics: [{ index: 0, issue: { code: "invalid_field", field: "src_endpoint.ip" } }],

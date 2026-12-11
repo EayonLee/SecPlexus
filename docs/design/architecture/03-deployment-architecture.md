@@ -18,10 +18,10 @@
 src/apps/web/            Next.js/React/shadcn，Node进程提供页面及公开API代理
 src/apps/iam/            Go身份与授权服务，config.yaml
 src/apps/console/        Go安全运营业务服务，config.yaml
-src/apps/ingest/         Rust 数据接入服务，发布事件到 Kafka，含独立的事件写入命令
+src/apps/ingest/         Go 数据接入服务，发布事件到 Kafka，含独立的事件写入命令
 src/apps/llm-gateway/    Go模型网关：供应商凭据、模型清单、统一调用出口（规划中）
 src/packages/go/        Go 应用复用的实现
-src/packages/rust/      Rust 应用复用的 crate
+src/packages/rust/      官方 VRL 执行器与编译适配
 src/packages/contracts/ 平台级跨语言契约
 scripts/                根启动、构建、停止及配置工具
 deploy/compose/          开发 Compose 与基础组件

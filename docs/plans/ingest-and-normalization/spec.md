@@ -1,5 +1,7 @@
 # 数据接入与归一化（ingest）
 
+本页保留早期接入与解析产品的决策依据。当前规则工作台使用[单页 VRL 规则契约](../ingest-parser-model/spec.md)，服务架构与验收使用[Go 迁移计划](../ingest-go-migration/plan.md)。
+
 状态：首版主链路已实施。当前配置、路由与 Kafka topic 以 [Ingest README](../../../src/apps/ingest/README.md) 为准，首版验收见[首版收尾](../ingest-closeout/plan.md)，当前 Web 入口与工作流见[控制台数据接入](../ingest-console-redesign/spec.md)。本计划记录接收、OCSF 解析映射和 Kafka 发布。告警提升与合并、ClickHouse 存储属于下游方案。
 
 ## 背景与调研依据
@@ -390,7 +392,7 @@ constants:
 **解析引擎（代码，不自研 DSL）**：
 
 - 引擎 = Go 包 `internal/normalizer` 的求值器：格式探测 → dot-path 读写 → severity 值表归一 → 时间格式解析 → unmapped 收集 → parse.outcome/parse_errors 标注。
-- **不引入 VRL/Lua/表达式语言**。行业事实：Vector 用 VRL（Rust 编译进二进制，Go 无法复用）；Fluent Bit 用 Lua（图灵完备，审计面大）；Logstash filter 是 JRuby。我们的声明式 YAML + Go 求值器覆盖全部 18 家场景（spec 已排除图灵完备 DSL），这是**有意的能力边界**，不是缺失。
+早期声明式求值方案已经结束。当前 Go 服务在同一镜像中调用随版本固定的官方 VRL 执行器，见[运行契约](../ingest-go-migration/spec.md)。
 - 库依赖维持原判：`leodido/go-syslog/v4`（RFC 解析）、`ubyte-source/go-cef`（CEF）、KV 自写（多分隔符探测）。grok 场景（`elastic/go-grok`）仅在真实样本证明需要时引入。
 
 **解析规则管理（内置=文件，自定义=数据库，同一 schema 统一加载）**：

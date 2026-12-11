@@ -12,7 +12,7 @@ Ingest 内置规则包维护成对的脱敏输入和独立审定的预期结果�
 
 ## 文件归属与评审
 
-目录为 `src/apps/ingest/schema/parsing_rules/testdata/skyeye/<format>/`。按输入线格式分目录，Kafka JSON 使用 `kafka-json/`，NDS V4 Syslog 使用 `syslog-kv/`。同一用例使用固定英文短名，如 `dns-response-noerror.input.log` 与 `dns-response-noerror.expected.json`。负例也按观察点命名，如 `unknown-envelope`。现有解析器语料用于测试通用语法，内置规则测试则可读取发布的解析定义。[现有语法语料](../../../src/apps/ingest/internal/service/parsingrule/parser/testdata/corpus/README.md)
+目录为 `src/apps/ingest/schema/parsing_rules/testdata/skyeye/<format>/`。按输入线格式分目录，Kafka JSON 使用 `kafka-json/`，NDS V4 Syslog 使用 `syslog-kv/`。同一用例使用固定英文短名，如 `dns-response-noerror.input.log` 与 `dns-response-noerror.expected.json`。负例也按观察点命名，如 `unknown-envelope`。现有解析器语料用于测试通用语法，内置规则测试则可读取发布的解析定义。[现有语法语料](https://github.com/EayonLee/SecPlexus/blob/80e187420472c7b5430c62fe2ab4bc3c5d5314a7/src/apps/ingest/internal/parsingrule/parser/testdata/corpus/README.md)
 
 - **输入**每文件保存一条完整报文的原始字节，含决定分支的外层封装。用安全替代值保留嵌套结构、编码、数组顺序、空值和大整数拼写。复核嵌套正文与可解码字段后才纳入用例；只有内层对象的材料仅可证明内部字段结构。[迁移需求](spec.md)
 - **预期**由审阅者根据该条脱敏报文、已确认的设备字段语义及平台锁定的 OCSF 目录独立核对。成功用例写明预期分支、事件数量、标准类及字段的 JSON 类型和值，另列必须缺失的路径；未命中用例断言没有业务分支命中，并核对平台现行的基础事件回退与 no_matching_branch 诊断。对生成的事件标识、接收时间等运行值按契约检查类型、格式或范围。期望变更须能指明对应的源语义或契约变化。[字段和值的语义准入](spec.md#字段和值的语义准入) · [平台事件契约](../../../src/apps/ingest/schema/events/event-contract.json)

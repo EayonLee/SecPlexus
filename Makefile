@@ -72,7 +72,7 @@ catalogs-generate:
 # 工作流本身的静态分析（zizmor）只在 CI 运行：本地可用 `uvx zizmor .`。
 security:
 	@go run github.com/zricethezav/gitleaks/v8@v8.28.0 dir . --config .gitleaks.toml --redact --no-banner
-	@go run github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.7.1 scan source --lockfile=go.mod --lockfile=pnpm-lock.yaml --lockfile=Cargo.lock --config osv-scanner.toml
+	@go run github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.7.1 scan source --lockfile=go.mod --lockfile=pnpm-lock.yaml --lockfile=src/packages/rust/Cargo.lock --config osv-scanner.toml
 
 # sqlc 从 goose 迁移生成类型化查询；生成物必须与 SQL 同步（CI 用 sqlc-check 拦截漂移）。
 sqlc:
