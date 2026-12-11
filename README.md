@@ -24,7 +24,7 @@ legacy console. It replaces the brain, not the limbs.
 <div align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License" /></a>
   <a href="https://github.com/EayonLee/SecPlexus/actions/workflows/ci.yml"><img src="https://github.com/EayonLee/SecPlexus/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status" /></a>
-  <img src="https://img.shields.io/badge/Go-1.27.4-00ADD8?logo=go&amp;logoColor=white" alt="Go 1.27.4" />
+  <img src="https://img.shields.io/badge/Go-1.27.5-00ADD8?logo=go&amp;logoColor=white" alt="Go 1.27.5" />
   <img src="https://img.shields.io/badge/Next.js-16.4.3-000000?logo=nextdotjs&amp;logoColor=white" alt="Next.js 16.4.3" />
   <img src="https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&amp;logoColor=white" alt="PostgreSQL 16" />
   <img src="https://img.shields.io/badge/Redis-7-DC382D?logo=redis&amp;logoColor=white" alt="Redis 7" />
@@ -178,7 +178,7 @@ The diagram shows the target architecture. The current implementation includes I
 
 | Tool | Version / requirement |
 | --- | --- |
-| Go | 1.27.4 |
+| Go | 1.27.5 |
 | Ingest VRL runner | Install the prebuilt `ingest-vrl` on PATH for native Ingest development. The image includes it. [Installation](src/apps/ingest/README.md#本地-vrl-执行器) |
 | Node.js | 22.12 or newer; 24 recommended |
 | pnpm | 10.32.1 |

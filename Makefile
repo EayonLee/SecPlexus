@@ -2,11 +2,11 @@
 
 # 工具版本与工具链集中在这里；升级工具是独立 PR，不要分散到各 target。
 #
-# 环境事实：本机安装的 go 可能是 1.24.x，而 go.mod 声明 go 1.27.3，平时靠 GOTOOLCHAIN=auto 下载。
+# 环境事实：本机安装的 go 可能是 1.24.x，而 go.mod 声明 go 1.27.5，平时靠 GOTOOLCHAIN=auto 下载。
 # golangci-lint 要求"构建它的 Go 版本 >= 被分析模块的 Go 版本"，否则报
 # "Go language version used to build golangci-lint is lower than the targeted Go version"。
 # 所以这里显式指定同一工具链，不依赖 auto 选择。
-GOTOOLCHAIN := go1.27.4
+GOTOOLCHAIN := go1.27.5
 GOLANGCI_LINT_VERSION := v2.15.0
 GOVULNCHECK_VERSION := v1.9.0
 SQLC_VERSION := v1.31.1
