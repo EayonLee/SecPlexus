@@ -121,11 +121,13 @@ for (const scenario of cases) {
         const detail = await page.context().newPage();
         await detail.goto(href);
         const detailMain = detail.getByRole("main");
-        await expect(detailMain.getByLabel("名称", { exact: true })).toHaveValue(ruleName);
+        await expect(detailMain.getByRole("heading", { level: 1, name: ruleName, exact: true })).toBeVisible();
+        await expect(detailMain.getByRole("textbox", { name: "名称", exact: true })).toHaveCount(0);
         const method = detailMain.getByRole("row").filter({ hasText: "http_request.http_method" });
         await expect(method.getByRole("cell", { name: "/method", exact: true })).toBeVisible();
         await expect(method.getByRole("combobox")).toHaveCount(0);
         await detailMain.getByRole("button", { name: "编辑", exact: true }).click();
+        await expect(detailMain.getByRole("textbox", { name: "名称", exact: true })).toHaveValue(ruleName);
         const source = method.getByRole("combobox", { name: "源字段", exact: true });
         await expect(source).toHaveValue("/method");
         await expect(source).toBeEnabled();
